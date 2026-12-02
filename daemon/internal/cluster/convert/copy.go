@@ -267,13 +267,29 @@ func (c *Converter) pushStep(ctx context.Context, r *Record, local hacopy.Ref, s
 // pullFromStorage copies a cluster workload's datasets into this
 // server's incoming copy.
 func (c *Converter) pullFromStorage(ctx context.Context, r *Record, local hacopy.Ref, actor cluster.Actor, report func(done, total int64)) error {
+	return c.pull(ctx, r, local, pullSource{Workload: r.Ref(), Conv: r.ID}, actor, report)
+}
+
+// pullSource is what a "make local" copies back: the cluster workload (its
+// placement names the pool), or one of the storage server's shared
+// folders going back with its app (its pool named, decision 530), and the
+// conversion id this server receives it under.
+type pullSource struct {
+	Workload cluster.WorkloadRef
+	Pool     string
+	Conv     string
+}
+
+// pull copies src's datasets into this server's incoming copy (local,
+// under src.Conv) until every snapshot is there.
+func (c *Converter) pull(ctx context.Context, r *Record, local hacopy.Ref, src0 pullSource, actor cluster.Actor, report func(done, total int64)) error {
 	for round := 0; round < 3; round++ {
-		src, err := c.Storage.HATree(ctx, storagesvc.HARequest{Workload: r.Ref()})
+		src, err := c.Storage.HATree(ctx, storagesvc.HARequest{Workload: src0.Workload, Pool: src0.Pool})
 		if err != nil {
 			return err
 		}
 		var dst hacopy.Tree
-		if err := c.Priv.Call(ctx, hacopy.OpTree, hacopy.TreeArgs{Ref: local, Conv: r.ID}, &dst); err != nil {
+		if err := c.Priv.Call(ctx, hacopy.OpTree, hacopy.TreeArgs{Ref: local, Conv: src0.Conv}, &dst); err != nil {
 			return err
 		}
 		steps, err := plan(src, &dst)
@@ -287,7 +303,7 @@ func (c *Converter) pullFromStorage(ctx context.Context, r *Record, local hacopy
 		r.BytesTotal = total
 		done := treeBytes(&dst)
 		for _, st := range steps {
-			n, err := c.pullStep(ctx, r, local, st, actor, func(n int64) { report(done+n, total) })
+			n, err := c.pullStep(ctx, local, src0, st, actor, func(n int64) { report(done+n, total) })
 			done += n
 			if err != nil {
 				return err
@@ -297,14 +313,14 @@ func (c *Converter) pullFromStorage(ctx context.Context, r *Record, local hacopy
 	return errors.New("the copy didn't catch up with the source")
 }
 
-func (c *Converter) pullStep(ctx context.Context, r *Record, local hacopy.Ref, st step, actor cluster.Actor, tick func(int64)) (int64, error) {
+func (c *Converter) pullStep(ctx context.Context, local hacopy.Ref, src pullSource, st step, actor cluster.Actor, tick func(int64)) (int64, error) {
 	var ss hacopy.StreamStart
-	f, err := c.Priv.CallFile(ctx, hacopy.OpRecv, hacopy.RecvArgs{Ref: local, Conv: r.ID, Child: st.Child, Label: st.To}, &ss)
+	f, err := c.Priv.CallFile(ctx, hacopy.OpRecv, hacopy.RecvArgs{Ref: local, Conv: src.Conv, Child: st.Child, Label: st.To}, &ss)
 	if err != nil {
 		return 0, err
 	}
 	defer f.Close()
-	open, err := c.Storage.HAOpenSend(ctx, storagesvc.HAStreamRequest{Workload: r.Ref(), Child: st.Child, From: st.From, To: st.To,
+	open, err := c.Storage.HAOpenSend(ctx, storagesvc.HAStreamRequest{Workload: src.Workload, Pool: src.Pool, Conv: src.Conv, Child: st.Child, From: st.From, To: st.To,
 		Token: st.Token, Actor: actor})
 	if err != nil {
 		c.cancelLocal(ss.Stream)

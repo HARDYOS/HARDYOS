@@ -218,9 +218,6 @@ func TestShareAdopt(t *testing.T) {
 	if _, err := r.Adopt(ctx, AdoptArgs{Ref: ref, Conv: "abcdefgh12s0"}); err == nil {
 		t.Fatal("adopted without its settings")
 	}
-	if _, err := r.Adopt(ctx, AdoptArgs{Ref: Ref{Kind: KindShare, ID: "media", Pool: "nas", Side: SideLocal}, Conv: "abcdefgh12s0", Share: set}); err == nil {
-		t.Fatal("adopted on this server's own side")
-	}
 	bad := *set
 	bad.Name = "Media\tx"
 	if _, err := r.Adopt(ctx, AdoptArgs{Ref: ref, Conv: "abcdefgh12s0", Share: &bad}); err == nil {
@@ -248,5 +245,102 @@ func TestShareAdopt(t *testing.T) {
 	// Asked again (its answer lost): the same, still held.
 	if _, err := r.Adopt(ctx, AdoptArgs{Ref: ref, Conv: "abcdefgh12s0", Share: set}); err != nil || f.ds["nas/shares/media"]["canmount"] != "noauto" {
 		t.Fatalf("again: %v %v", err, f.ds["nas/shares/media"])
+	}
+}
+
+// A storage server's shared folder that isn't used in the cluster is sent
+// only while the asking conversion holds it (review L4).
+func TestShareSendNeedsItsHold(t *testing.T) {
+	f := newFake()
+	f.add("nas", "filesystem")
+	f.add("nas/shares", "filesystem")
+	f.add("nas/shares/media", "filesystem", shares.PropShare, "1", propHAHold, "otherconv1234")
+	r := &Root{Runner: f}
+	ref := Ref{Kind: KindShare, ID: "media", Pool: "nas", Side: SideCluster}
+	if _, _, err := r.Send(context.Background(), SendArgs{Ref: ref, To: "s1", Held: "abcdefgh12s0"}); err == nil || !strings.Contains(err.Error(), "isn't held") {
+		t.Fatalf("sent under another conversion's hold: %v", err)
+	}
+}
+
+// "Make local again" brings a shared folder back (decision 533): the
+// compute server adopts it held (read-only, unmounted, its conversion's
+// mark), with checked settings, never over one of its own folders.
+func TestShareAdoptLocal(t *testing.T) {
+	f := newFake()
+	f.add("tank", "filesystem")
+	f.add("tank/hardyos-ha-incoming", "filesystem")
+	f.add("tank/hardyos-ha-incoming/abcdefgh12s0", "filesystem", PropIncoming, "share:media")
+	f.add("tank/hardyos-ha-incoming/abcdefgh12s0/share-media", "filesystem")
+	taken := errors.New("this server has a shared folder called Media already")
+	r := &Root{Runner: f, ShareTaken: func(context.Context, string, string) error { return taken }, ShareChanged: func(context.Context) {}}
+	ctx := context.Background()
+	ref := Ref{Kind: KindShare, ID: "media", Pool: "tank", Side: SideLocal}
+	set := &shares.Settings{Name: "Media", Services: shares.DefaultServices()}
+	if _, err := r.Adopt(ctx, AdoptArgs{Ref: ref, Conv: "abcdefgh12s0"}); err == nil {
+		t.Fatal("adopted without its settings")
+	}
+	if _, err := r.Adopt(ctx, AdoptArgs{Ref: ref, Conv: "abcdefgh12s0", Share: set}); err == nil {
+		t.Fatal("adopted over one of this server's shared folders")
+	}
+	taken = nil
+	if _, err := r.Adopt(ctx, AdoptArgs{Ref: ref, Conv: "abcdefgh12s0", Share: set}); err != nil {
+		t.Fatal(err)
+	}
+	p := f.ds["tank/shares/media"]
+	if p == nil || p[propHAHold] != "abcdefgh12s0" || p["readonly"] != "on" || p["canmount"] != "noauto" || p[shares.PropShare] != "1" || p["org.hardyos:role"] != "" {
+		t.Fatalf("not adopted held as this server's shared folder: %v", p)
+	}
+	for _, c := range f.cmds {
+		if c == "zfs mount tank/shares/media" {
+			t.Fatal("mounted while held")
+		}
+	}
+}
+
+// The storage server's shared folder going back with "make local"
+// (decision 533) is parked only while that very conversion holds it (never
+// with another's hold, never one nobody holds), never while compute
+// servers still have it exported, and refused when written after its
+// final snapshot.
+func TestShareParkHeldByMakeLocal(t *testing.T) {
+	f := newFake()
+	f.add("nas", "filesystem")
+	f.add("nas/shares", "filesystem")
+	f.add("nas/shares/media", "filesystem", shares.PropShare, "1", "written", "4096", "readonly", "on", "canmount", "noauto")
+	busy := false
+	r := &Root{Runner: f, ShareBusy: func(context.Context, string, string) (bool, error) { return busy, nil }}
+	ctx := context.Background()
+	ref := Ref{Kind: KindShare, ID: "media", Pool: "nas", Side: SideCluster}
+	a := ParkArgs{Ref: ref, Confirm: "media", Conv: "abcdefgh12s0", Since: SnapPrefix + "abcdefgh12s0-final1", RefuseChanged: true}
+	if _, err := r.Park(ctx, a); err == nil {
+		t.Fatal("parked a shared folder nobody holds")
+	}
+	f.ds["nas/shares/media"][propHAHold] = "otherconv1234"
+	if _, err := r.Park(ctx, a); err == nil {
+		t.Fatal("parked one another conversion holds")
+	}
+	f.ds["nas/shares/media"][propHAHold] = "abcdefgh12s0"
+	if _, err := r.Park(ctx, a); !errors.Is(err, ErrChanged) {
+		t.Fatalf("parked one written after its final snapshot: %v", err)
+	}
+	f.ds["nas/shares/media"]["written"] = "0"
+	soon := a
+	soon.KeepUntil = time.Now().Add(2 * time.Hour).Unix()
+	if _, err := r.Park(ctx, soon); err == nil {
+		t.Fatal("the only good copy was put aside with an expiry")
+	}
+	busy = true
+	if _, err := r.Park(ctx, a); !errors.Is(err, ErrBusy) {
+		t.Fatalf("parked while exported: %v", err)
+	}
+	busy = false
+	res, err := r.Park(ctx, a)
+	if err != nil || res.Changed {
+		t.Fatalf("parked %+v %v", res, err)
+	}
+	// Asked again (its answer lost): the same copy.
+	again, err := r.Park(ctx, a)
+	if err != nil || again.Name != res.Name {
+		t.Fatalf("again %+v %v", again, err)
 	}
 }

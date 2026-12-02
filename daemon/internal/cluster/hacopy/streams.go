@@ -253,6 +253,9 @@ type SendArgs struct {
 	From  string `json:"from,omitempty"`
 	To    string `json:"to,omitempty"`
 	Token string `json:"token,omitempty"`
+	// Held sends a shared folder only while that conversion holds it (the
+	// storage server's folder that isn't used in the cluster, decision 538).
+	Held string `json:"held,omitempty"`
 }
 
 // Send starts zfs send of one of the workload's datasets and returns the
@@ -260,6 +263,9 @@ type SendArgs struct {
 func (r *Root) Send(ctx context.Context, a SendArgs) (*StreamStart, *os.File, error) {
 	if _, err := r.checkSource(ctx, a.Ref); err != nil {
 		return nil, nil, err
+	}
+	if a.Held != "" && (a.Kind != KindShare || !convRE.MatchString(a.Held) || r.localProp(ctx, a.Dataset(), propHAHold) != a.Held) {
+		return nil, nil, invalid("%s isn't held by that conversion", a.ID)
 	}
 	ds, err := a.Ref.dataset(a.Child)
 	if err != nil {

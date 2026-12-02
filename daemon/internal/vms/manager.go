@@ -129,6 +129,11 @@ type Manager struct {
 	// streamDial replaces dialling a VM to fill the ARP table (tests).
 	streamDial func(ctx context.Context, addr string) error
 
+	// streamSeen is when each published VM was first seen running here
+	// (the one there first keeps a port set two share, decision 535).
+	streamSeenMu sync.Mutex
+	streamSeen   map[string]time.Time
+
 	streamMu      sync.Mutex
 	streamSynced  bool            // the forwarding rules were set at least once
 	streamApplied string          // the ruleset in place ("" none)

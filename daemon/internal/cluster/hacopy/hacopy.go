@@ -654,10 +654,13 @@ func (r *Root) Adopt(ctx context.Context, a AdoptArgs) (*AdoptResult, error) {
 	}
 	var set *shares.Settings
 	if a.Kind == KindShare {
-		// A shared folder only ever moves to the storage server (with its
-		// app); it comes back by Undo, which puts this server's copy back.
-		if a.Side != SideCluster || a.Share == nil {
-			return nil, invalid("a shared folder is adopted on the storage server, with its settings")
+		// A shared folder moves to the storage server with its app (decision
+		// 500), and back to a compute server with "Make local again"
+		// (decision 530): either way it is adopted held, with its settings
+		// checked like a person's input, never over a folder whose id or
+		// name the server has.
+		if a.Share == nil {
+			return nil, invalid("a shared folder is adopted with its settings")
 		}
 		s, err := a.Share.Check()
 		if err != nil {
@@ -1120,16 +1123,32 @@ func (r *Root) Park(ctx context.Context, a ParkArgs) (*ParkResult, error) {
 		// conversion holds it (unmounted, read-only, out of file sharing).
 		return nil, invalid("%s isn't held by this conversion", a.ID)
 	}
+	// heldFor is the hold a storage server's shared folder must still carry
+	// to count as never shared from there (decisions 508, 533).
+	heldFor := a.Expect
 	if a.Kind == KindShare && a.Side == SideCluster {
 		// The storage server's own shared folder: only one a conversion
-		// adopted (its mark), and only once no compute server mounts it.
-		if a.Expect == "" {
-			return nil, invalid("only a shared folder a conversion moved here is put aside")
+		// adopted (its mark), or one a "make local" holds itself (its own
+		// hold: out of file sharing, read-only, unmounted; decision 533),
+		// and only once no compute server mounts it.
+		hold := r.localProp(ctx, a.Dataset(), propHAHold)
+		switch {
+		case a.Expect != "":
+		case a.Conv != "" && hold == a.Conv:
+			heldFor = a.Conv
+			// Put aside while its app hasn't run from the copy that came
+			// back: it may be the only good copy, so it gets its expiry only
+			// later (ha.parked.keep), never here.
+			if a.KeepUntil > 0 {
+				return nil, invalid("%s is put aside without an expiry; it gets one once its app ran from the copy that came back", a.ID)
+			}
+		default:
+			return nil, invalid("only a shared folder a conversion moved here, or one a conversion holds, is put aside")
 		}
 		// One its conversion let go of (or no longer holds) was shared from
 		// here and may have been written: never given an expiry, whatever
 		// the conversion's record says (decision 508).
-		if a.KeepUntil > 0 && r.localProp(ctx, a.Dataset(), propHAHold) != a.Expect {
+		if a.KeepUntil > 0 && hold != heldFor {
 			return nil, invalid("%s was shared from this server; it is kept until an administrator deletes it", a.ID)
 		}
 		if r.ShareBusy == nil {
@@ -1167,7 +1186,7 @@ func (r *Root) Park(ctx context.Context, a ParkArgs) (*ParkResult, error) {
 			return nil, &ErrInvalid{fmt.Errorf("%w (%s); it wasn't put aside", ErrChanged, a.Since)}
 		}
 	}
-	if a.Kind == KindShare && a.Side == SideCluster && r.localProp(ctx, top, propHAHold) != a.Expect {
+	if a.Kind == KindShare && a.Side == SideCluster && r.localProp(ctx, top, propHAHold) != heldFor {
 		// Shared from here (its conversion let go of it): counts as changed.
 		res.Changed = true
 	}

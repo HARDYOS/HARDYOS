@@ -33,6 +33,8 @@ type stubVMs struct {
 	bridge string
 	tokens map[string]string
 	vnc    string // socket of the fake VNC server
+	// clashes are the streaming port-set clashes root reports.
+	clashes []vms.StreamingClash
 }
 
 func (d *stubVMs) rec(op string, raw json.RawMessage) {

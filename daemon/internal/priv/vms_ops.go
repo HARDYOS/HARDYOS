@@ -55,6 +55,11 @@ const (
 	// Game streaming (decisions 400-409).
 	OpVMsStreamingInfo    = "vms.streaming.info"
 	OpVMsStreamingPublish = "vms.streaming.publish"
+	// OpVMsStreamingClashes lists port sets published VMs running here
+	// share (after a failover); OpVMsStreamingReslot moves one of them to
+	// a free set (decision 535: a VM that still clashes only, named).
+	OpVMsStreamingClashes = "vms.streaming.clashes"
+	OpVMsStreamingReslot  = "vms.streaming.reslot"
 )
 
 // VMCatalogResult lists the verified images.
@@ -234,6 +239,14 @@ func RegisterVMs(s *Server, m *vms.Manager) {
 	s.Handle(OpVMsStreamingPublish, typed(func(ctx context.Context, a vms.StreamingPublishArgs) (any, error) {
 		v, err := m.SetStreamingRemote(ctx, a)
 		return v, vmsErr(err)
+	}))
+	s.Handle(OpVMsStreamingClashes, typed(func(ctx context.Context, _ struct{}) (any, error) {
+		l, err := m.StreamingClashes(ctx)
+		return StreamingClashesResult{Clashes: l}, vmsErr(err)
+	}))
+	s.Handle(OpVMsStreamingReslot, typed(func(ctx context.Context, a vms.StreamingReslotArgs) (any, error) {
+		res, err := m.ReslotStreaming(ctx, a)
+		return res, vmsErr(err)
 	}))
 	s.Handle(OpVMsUSBAttach, typed(func(ctx context.Context, a vms.USBArgs) (any, error) {
 		v, err := m.AttachUSB(ctx, a)
