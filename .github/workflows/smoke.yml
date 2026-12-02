@@ -5,7 +5,8 @@
 #
 # Everything is signed with a key made for this run only: its public key is
 # built into this ISO and nothing else, so these builds can never update a
-# real HardyOS server.
+# real HardyOS server. The "Upgrade from v0.4.0" job updates a server on the
+# last release to this build (os/upgrade-test.sh).
 name: Smoke test
 
 on:
@@ -96,4 +97,89 @@ jobs:
           name: hardyos-test-updates
           path: dist/updates/*.hupd
           compression-level: 0
+          retention-days: 7
+
+  # A server on the last release, set up like a family server, updated to
+  # this build the way an owner does it (an uploaded .hupd), restarted and
+  # checked (os/upgrade-test.sh). v0.4.0 is built from its tag with a
+  # signing key made for this job only and kept with that build in the
+  # Actions cache: nothing else trusts it.
+  upgrade:
+    name: Upgrade from v0.4.0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      OLD_TAG: v0.4.0
+      OLD_VERSION: 0.4.0
+    steps:
+      - name: free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache: false
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: versions
+        run: |
+          echo "VERSION=0.5.0~ci${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          echo "BASE=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
+          echo "OLD=$RUNNER_TEMP/old" >> "$GITHUB_ENV"
+      - name: the old release's tree
+        run: git worktree add --detach "$OLD" "$OLD_TAG"
+      - name: cached old release build
+        id: base
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/base
+          key: upgrade-base-v0.4.0-1
+      - name: build the old release (with this job's test key)
+        if: steps.base.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$BASE"
+          (cd daemon && go run ./cmd/hardyrelease keygen -key "$BASE/test.key" -pub "$BASE/test.pub" -comment "ci-upgrade-test")
+          cp "$BASE/test.pub" "$OLD/daemon/internal/update/keys/zz-ci-test.pub"
+          (cd "$OLD" && make deb VERSION="$OLD_VERSION" && VERSION="$OLD_VERSION" os/build-iso.sh)
+          mv "$OLD/dist/hardyos-$OLD_VERSION-amd64.iso" "$BASE/old.iso"
+          sudo docker volume rm hardyos-live-build || true
+      - name: the test app, packed by the old release
+        run: cd "$OLD/daemon" && go run ./cmd/hardyctl app-pack -o "$RUNNER_TEMP/upgtest.hardyapp" "$GITHUB_WORKSPACE/os/upgrade/testapp"
+      - name: build this version and sign its update with the test key
+        run: |
+          make deb VERSION="$VERSION"
+          os/build-iso.sh
+          (cd daemon && go run ./cmd/hardyrelease bundle -key "$BASE/test.key" -version "$VERSION" \
+            -rootfs "../dist/hardyos-$VERSION-amd64.squashfs" -out "$RUNNER_TEMP/new.hupd" -notes "Upgrade test")
+          rm -f dist/*.iso dist/*.squashfs
+      - name: QEMU, KVM, SMB and NFS clients
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf libarchive-tools jq smbclient nfs-common >/dev/null
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: upgrade test
+        env:
+          UPGRADE_WORK: ${{ runner.temp }}/upgrade
+        run: os/upgrade-test.sh "$BASE/old.iso" "$RUNNER_TEMP/new.hupd" "$RUNNER_TEMP/upgtest.hardyapp"
+      - name: upgrade logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-logs
+          path: |
+            ${{ runner.temp }}/upgrade/*.log
+            ${{ runner.temp }}/upgrade/*.txt
           retention-days: 7
