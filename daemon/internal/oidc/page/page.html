@@ -29,6 +29,13 @@
   {{- if .PasskeyOptions}}
   {{template "passkey" .}}
   <p class="or muted small">or with your password</p>
+  {{- else if .PasskeyStart}}
+  <form method="post" action="{{.Base}}/login/passkey-start" class="form" novalidate>
+    <input type="hidden" name="id" value="{{.ID}}">
+    <input type="hidden" name="csrf" value="{{.PasskeyStartCSRF}}">
+    <button type="submit" class="btn secondary">Sign in with a passkey</button>
+  </form>
+  <p class="or muted small">or with your password</p>
   {{- end}}
   <form method="post" action="{{.Base}}/login" class="form" novalidate>
     <input type="hidden" name="id" value="{{.ID}}">
@@ -165,7 +172,7 @@
 </body>
 </html>
 {{- define "passkey"}}
-  <form method="post" action="{{.Base}}{{.PasskeyAction}}" class="form" id="passkey-form" data-mode="{{.PasskeyMode}}" data-options="{{.PasskeyOptions}}" novalidate>
+  <form method="post" action="{{.Base}}{{.PasskeyAction}}" class="form" id="passkey-form" data-mode="{{.PasskeyMode}}" data-options="{{.PasskeyOptions}}"{{if .PasskeyAutostart}} data-autostart="1"{{end}} novalidate>
     <input type="hidden" name="id" value="{{.ID}}">
     <input type="hidden" name="challenge" value="{{.Challenge}}">
     <input type="hidden" name="csrf" value="{{.PasskeyCSRF}}">

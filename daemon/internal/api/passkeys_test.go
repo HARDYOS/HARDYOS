@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -404,8 +405,10 @@ func TestProviderPasskeyPages(t *testing.T) {
 	// provider's own script allowed on that page only.
 	b2 := e.browser(t, secret)
 	_, body, _ := b2.nav(t, "GET", "https://board.home.example.net/", nil)
-	if !strings.Contains(body, `action="/login/passkey-signin"`) {
-		t.Fatalf("login page without passwordless: %.800s", body)
+	// The login page only offers the button: loading it starts no ceremony
+	// and runs no script.
+	if !strings.Contains(body, `action="/login/passkey-start"`) || strings.Contains(body, `action="/login/passkey-signin"`) || strings.Contains(body, "<script") {
+		t.Fatalf("login page: %.800s", body)
 	}
 	form := ssoForm(body)
 	form.Set("username", "kid")
@@ -440,6 +443,11 @@ func TestProviderPasskeyPages(t *testing.T) {
 	// Passwordless from the login page in a new browser.
 	b3 := e.browser(t, secret)
 	_, body, _ = b3.nav(t, "GET", "https://board.home.example.net/", nil)
+	start := pkStartForm(t, body)
+	code, body = b3.ssoPost(t, "/login/passkey-start", start)
+	if code != 200 || !strings.Contains(body, `data-autostart="1"`) {
+		t.Fatalf("passkey start = %d %.600s", code, body)
+	}
 	opts, fields = passkeyForm(t, body)
 	ans, _ = a.Get(opts, sso.Origin)
 	pf = ssoForm("")
@@ -458,5 +466,150 @@ func TestProviderPasskeyPages(t *testing.T) {
 	}
 	if got := auditActions(e.admin, "auth.passkey.use"); len(got) < 2 {
 		t.Fatalf("audit %v", got)
+	}
+	// Starts are bounded per address: pressing the button over and over
+	// is refused, not stored.
+	b4 := e.browser(t, secret)
+	_, body, _ = b4.nav(t, "GET", "https://board.home.example.net/", nil)
+	start = pkStartForm(t, body)
+	limited := false
+	for range 40 {
+		if code, _ = b4.ssoPost(t, "/login/passkey-start", start); code == 429 {
+			limited = true
+			break
+		}
+	}
+	if !limited {
+		t.Fatal("passkey starts on the provider never limited")
+	}
+}
+
+var pkStartRE = regexp.MustCompile(`(?s)<form method="post" action="/login/passkey-start"[^>]*>(.*?)</form>`)
+
+// pkStartForm is the login page's passkey button form.
+func pkStartForm(t *testing.T, body string) url.Values {
+	t.Helper()
+	m := pkStartRE.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("no passkey button in %.600s", body)
+	}
+	return ssoForm(m[1])
+}
+
+// With Remote Access off (no base in its settings) passkeys keep working
+// on the hostnames' base; turning Remote Access off or changing its base
+// warns about accounts that would lose their only working factors
+// (review M2).
+func TestPasskeyBaseFallbackAndWarning(t *testing.T) {
+	e := newMFAEnv(t)
+	s := e.server
+	ctx := t.Context()
+	s.hosts.mu.Lock()
+	s.hosts.active, s.hosts.base, s.hosts.desktop = true, "home.example.net", "nas"
+	s.hosts.mu.Unlock()
+	_ = s.cfg.DB.SetSetting(ctx, publish.SettingBaseDomain, "")
+	r := httptest.NewRequest("GET", "https://nas.home.example.net/", nil).WithContext(ctx)
+	if rp, why := s.passkeyRP(r); why != "" || rp.ID != "home.example.net" {
+		t.Fatalf("hostnames' base not used: %+v %q", rp, why)
+	}
+	// kid has only a passkey for home.example.net.
+	kid, _ := s.users.GetByName(ctx, "kid")
+	c := e.client(t)
+	e.login(t, c, "", "kid", "kidpassword1")
+	s.passkeyRPOverride = func(*http.Request) (auth.RP, string) { return pkTestRP, "" }
+	addPasskey(t, c, "", "kidpassword1", webauthntest.New(), "Phone", false)
+	s.passkeyRPOverride = nil
+	_ = s.cfg.DB.SetSetting(ctx, publish.SettingBaseDomain, "home.example.net")
+	// Turning Remote Access off keeps the hostnames' base: no warning.
+	w := httptest.NewRecorder()
+	if !s.passkeysKeepWorking(w, r, publish.Settings{Enabled: false}, false) {
+		t.Fatalf("warned although the hostnames keep the base: %s", w.Body)
+	}
+	// Without the hostnames, it would stop them.
+	s.hosts.mu.Lock()
+	s.hosts.active = false
+	s.hosts.mu.Unlock()
+	w = httptest.NewRecorder()
+	if s.passkeysKeepWorking(w, r, publish.Settings{Enabled: false}, false) {
+		t.Fatal("no warning when passkeys stop")
+	}
+	var er ErrorResponse
+	_ = json.Unmarshal(w.Body.Bytes(), &er)
+	if w.Code != 409 || er.Code != "passkeys_would_stop" || len(er.Details) != 1 || !strings.HasPrefix(er.Details[0], "kid (1 passkeys, 10 recovery codes left)") {
+		t.Fatalf("warning = %d %+v", w.Code, er)
+	}
+	// Another base: the same; acknowledged: goes on.
+	w = httptest.NewRecorder()
+	if s.passkeysKeepWorking(w, r, publish.Settings{Enabled: true, BaseDomain: "other.example.org"}, false) || w.Code != 409 {
+		t.Fatalf("base change = %d", w.Code)
+	}
+	if !s.passkeysKeepWorking(httptest.NewRecorder(), r, publish.Settings{Enabled: true, BaseDomain: "other.example.org"}, true) {
+		t.Fatal("acknowledged change refused")
+	}
+	// The preview for the Remote Access page.
+	var imp PasskeyImpact
+	if code := e.admin.do("GET", "/api/v1/auth/passkeys/impact?base=", nil, &imp); code != 200 || imp.Current != "home.example.net" || imp.Next != "" ||
+		len(imp.Accounts) != 1 || imp.Accounts[0].UserID != kid.ID {
+		t.Fatalf("impact = %d %+v", code, imp)
+	}
+	if code := c.do("GET", "/api/v1/auth/passkeys/impact?base=", nil, nil); code != 403 {
+		t.Fatalf("impact for a user = %d", code)
+	}
+}
+
+// Last-factor checks at the API count only passkeys that work (M1), and a
+// passwordless sign-in records the sign-in (L3).
+func TestPasskeyAdminKeepsWorkingFactorAndLastLogin(t *testing.T) {
+	e := newPasskeyEnv(t)
+	c := e.client(t)
+	e.login(t, c, "", "cade", "supersecret1")
+	e.totp.enroll(t, "cade")
+	c = e.client(t)
+	e.login(t, c, "", "cade", "supersecret1")
+	addPasskey(t, c, "", "supersecret1", webauthntest.New(), "Old", false)
+	// The base moves: that passkey no longer works, so TOTP must stay.
+	e.server.passkeyRPOverride = func(*http.Request) (auth.RP, string) {
+		return auth.RP{ID: "new.example.org", Origin: "https://nas.new.example.org"}, ""
+	}
+	var er ErrorResponse
+	if code := c.do("POST", "/api/v1/auth/2fa/disable", map[string]string{"password": "supersecret1", "code": e.totp.code(t, "cade")}, &er); code != 403 || er.Code != "required" {
+		t.Fatalf("admin disable with an old-RP passkey = %d %+v", code, er)
+	}
+	// Passwordless sign-in updates last_login_at.
+	e2 := newPasskeyEnv(t)
+	a := webauthntest.New()
+	k := e2.client(t)
+	e2.login(t, k, "", "kid", "kidpassword1")
+	addPasskey(t, k, "", "kidpassword1", a, "Phone", true)
+	_, _ = e2.server.cfg.DB.ExecContext(t.Context(), `UPDATE users SET last_login_at = NULL WHERE username = 'kid'`)
+	var po PasskeyOptions
+	k2 := e2.client(t)
+	k2.do("POST", "/api/v1/auth/passkey/options", nil, &po)
+	ans, _ := a.Get(po.Options, pkTestRP.Origin)
+	if code := k2.do("POST", "/api/v1/auth/passkey/login", map[string]any{"token": po.Token, "credential": json.RawMessage(ans)}, nil); code != 200 {
+		t.Fatalf("passwordless = %d", code)
+	}
+	u, _ := e2.server.users.GetByName(t.Context(), "kid")
+	if u.LastLoginAt == nil {
+		t.Fatal("last_login_at not recorded")
+	}
+}
+
+// Passwordless starts count per address with IPv6 grouped by /64 (M3).
+func TestPasswordlessStartsPerSlash64(t *testing.T) {
+	e := newPasskeyEnv(t)
+	c := e.client(t)
+	limited := false
+	for i := range 40 {
+		if code := doFrom(c, "2001:db8:5:6::"+itoa(i+1), "POST", "/api/v1/auth/passkey/options", nil, nil); code == 429 {
+			limited = true
+			break
+		}
+	}
+	if !limited {
+		t.Fatal("rotating addresses inside one /64 never limited")
+	}
+	if code := doFrom(c, "2001:db8:5:7::1", "POST", "/api/v1/auth/passkey/options", nil, nil); code != 200 {
+		t.Fatalf("another /64 = %d", code)
 	}
 }

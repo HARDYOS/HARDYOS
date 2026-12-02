@@ -27,9 +27,9 @@
     errBox.hidden = false;
   }
 
-  form.addEventListener("submit", function (ev) {
+  function start(ev) {
     if (out.value) return; // the answer is in: post it
-    ev.preventDefault();
+    if (ev) ev.preventDefault();
     if (!window.PublicKeyCredential || !navigator.credentials) {
       show("This browser can't use passkeys here.");
       return;
@@ -75,5 +75,9 @@
       else if (e && e.name === "NotAllowedError") show("The passkey request was cancelled or timed out. Try again.");
       else show("The passkey didn't work here. Try again, or use another way to sign in.");
     });
-  });
+  }
+  form.addEventListener("submit", start);
+  // Started with the passkey button: open the prompt at once (the button
+  // stays for browsers that want another tap).
+  if (form.getAttribute("data-autostart") === "1") start(null);
 })();

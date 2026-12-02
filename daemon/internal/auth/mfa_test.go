@@ -464,7 +464,7 @@ func TestMFAAdminGraceAndReset(t *testing.T) {
 		t.Fatal("service password allowed while enrollment is due")
 	}
 	f.enroll(t, f.adm)
-	if err := f.m.Disable(ctx, f.adm); !errors.Is(err, ErrAdminMustKeep) {
+	if err := f.m.Disable(ctx, f.adm, ""); !errors.Is(err, ErrAdminMustKeep) {
 		t.Fatal("admin turned 2FA off")
 	}
 	if err := f.m.Reset(ctx, f.adm.ID, true); err != nil {
@@ -477,7 +477,7 @@ func TestMFAAdminGraceAndReset(t *testing.T) {
 	if ok, _ := f.m.PasswordAllowed(ctx, f.u, false); ok {
 		t.Fatal("service password allowed with 2FA on")
 	}
-	if err := f.m.Disable(ctx, f.u); err != nil {
+	if err := f.m.Disable(ctx, f.u, ""); err != nil {
 		t.Fatal(err)
 	}
 	if ok, _ := f.m.Enabled(ctx, f.u.ID); ok {

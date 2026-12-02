@@ -377,6 +377,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/passkeys/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who would lose their passkeys if Remote Access's base domain changed (admin)
+         * @description Accounts without an authenticator app whose working passkeys are for the current base domain and that would have none for the new one (they keep recovery codes). `base` empty means Remote Access off (the hostnames' base is used while they stay active).
+         */
+        get: operations["passkeyImpact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/passkeys/register": {
         parameters: {
             query?: never;
@@ -7600,6 +7620,19 @@ export interface components {
             /** @description Only when this passkey turned two-factor sign-in on (shown once) */
             recoveryCodes?: string[];
         };
+        PasskeyImpact: {
+            /** @description The relying party ID passkeys use now ("" none) */
+            current: string;
+            /** @description The one they would use after the change */
+            next: string;
+            accounts: {
+                /** Format: int64 */
+                userId: number;
+                username: string;
+                passkeys: number;
+                recoveryCodesLeft: number;
+            }[];
+        };
         RemoveUserPasskeysRequest: {
             /** @description The account's username */
             confirm: string;
@@ -9986,6 +10019,8 @@ export interface components {
             publicShareLinks?: boolean;
             /** @description A NetBird access token (service user, Network Admin). Absent keeps the saved one; empty removes it */
             token?: string;
+            /** @description Go on although accounts whose only working second factors are passkeys would lose them (409 passkeys_would_stop lists them in details) */
+            acknowledgePasskeys?: boolean;
         };
         PublishConfig: {
             /** @enum {string} */
@@ -11035,7 +11070,7 @@ export interface components {
             confirm: string;
         };
         PasswordRequest: {
-            /** @description The signed-in administrator's own password */
+            /** @description The signed-in person's own password, checked again (rate-limited per account) */
             password: string;
         };
         BackupItem: {
@@ -13153,6 +13188,28 @@ export interface operations {
             };
         };
     };
+    passkeyImpact: {
+        parameters: {
+            query?: {
+                base?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The impact */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyImpact"];
+                };
+            };
+        };
+    };
     registerPasskey: {
         parameters: {
             query?: never;
@@ -13177,6 +13234,24 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             409: components["responses"]["Conflict"];
+            /** @description Too many wrong passwords; see Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `busy`: too many passkey requests waiting, or `domain_unavailable` while the password is checked */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     registerPasskeyConfirm: {
@@ -13204,6 +13279,24 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             409: components["responses"]["Conflict"];
+            /** @description Too many wrong passwords; see Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `busy`: too many passkey requests waiting, or `domain_unavailable` while the password is checked */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     updatePasskey: {
@@ -13233,6 +13326,24 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            /** @description Too many wrong passwords; see Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `busy`: too many passkey requests waiting, or `domain_unavailable` while the password is checked */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     removePasskey: {
@@ -13260,6 +13371,24 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description Too many wrong passwords; see Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `busy`: too many passkey requests waiting, or `domain_unavailable` while the password is checked */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getTwoFactor: {
@@ -18665,6 +18794,15 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description `passkeys_would_stop`: the base domain changes or Remote Access turns off, and the accounts in details would lose their only working second factors (passkeys belong to the base domain); send acknowledgePasskeys to go on */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };

@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/hardyos/hardyos/daemon/internal/auth/webauthntest"
+	"github.com/hardyos/hardyos/daemon/internal/store"
 )
 
 var (
@@ -232,7 +235,7 @@ func TestPasskeyPasswordless(t *testing.T) {
 	ctx := context.Background()
 	pk := f.register(t, f.u, testRP, f.a, false)
 	discover := func(a *webauthntest.Authenticator) (int64, error) {
-		opts, err := f.p.BeginDiscoverable(testRP, "d")
+		opts, err := f.p.BeginDiscoverable(testRP, "d", "203.0.113.1")
 		if err != nil {
 			return 0, err
 		}
@@ -322,7 +325,7 @@ func TestPasskeyNamesLimitsAndPolicy(t *testing.T) {
 	}
 	// An administrator may turn off the authenticator app when a passkey
 	// is left, and the recovery codes stay.
-	if err := f.m.Disable(ctx, f.adm); err != nil {
+	if err := f.m.Disable(ctx, f.adm, testRP.ID); err != nil {
 		t.Fatalf("disable with a passkey: %v", err)
 	}
 	if st, _ := f.m.Status(ctx, f.adm); st.RecoveryCodesLeft != 9 {
@@ -407,5 +410,136 @@ func TestCeremonyExpiry(t *testing.T) {
 	c.DropUser(1)
 	if c.Take("k") != nil {
 		t.Error("dropped ceremony taken")
+	}
+}
+
+// Keeping a second factor counts only passkeys that work: made for the
+// current relying party and not clone-warned (review M1).
+func TestPasskeyLastFactorCountsUsableOnly(t *testing.T) {
+	f := newPK(t)
+	ctx := context.Background()
+	f.enroll(t, f.adm)
+	old := RP{ID: "old.example.org", Origin: "https://nas.old.example.org"}
+	f.register(t, f.adm, old, webauthntest.New(), false)
+	// TOTP + a passkey for an old base: the authenticator app must stay.
+	if err := f.m.Disable(ctx, f.adm, testRP.ID); !errors.Is(err, ErrAdminMustKeep) {
+		t.Fatalf("disable with only an old-RP passkey: %v", err)
+	}
+	// No relying party at all: nothing counts.
+	if err := f.m.Disable(ctx, f.adm, ""); !errors.Is(err, ErrAdminMustKeep) {
+		t.Fatalf("disable without an RP: %v", err)
+	}
+	// One working and one cloned passkey, no TOTP: the working one stays.
+	g := newPK(t)
+	working := g.register(t, g.adm, testRP, g.a, false)
+	a2 := webauthntest.New()
+	cloned := g.register(t, g.adm, testRP, a2, false)
+	_, _ = g.m.DB.ExecContext(ctx, `UPDATE user_webauthn SET clone_warning_at = ? WHERE id = ?`, store.Now(), cloned.ID)
+	if err := g.p.RemoveKeepingFactor(ctx, g.adm, working.ID, testRP.ID); !errors.Is(err, ErrLastFactor) {
+		t.Fatalf("removed the only working passkey: %v", err)
+	}
+	if err := g.p.RemoveKeepingFactor(ctx, g.adm, cloned.ID, testRP.ID); err != nil {
+		t.Fatalf("remove the cloned one: %v", err)
+	}
+	// A user (not an administrator) may remove their last one.
+	k := g.register(t, g.u, testRP, webauthntest.New(), false)
+	if err := g.p.RemoveKeepingFactor(ctx, g.u, k.ID, testRP.ID); err != nil {
+		t.Fatalf("user remove: %v", err)
+	}
+	// Who would be left without a working factor if the base changed.
+	lose, err := g.p.LosingAccounts(ctx, testRP.ID, "")
+	if err != nil || len(lose) != 1 || lose[0].Username != "owner" || lose[0].Passkeys != 1 {
+		t.Fatalf("losing accounts %+v %v", lose, err)
+	}
+	if lose, _ := g.p.LosingAccounts(ctx, testRP.ID, testRP.ID); len(lose) != 0 {
+		t.Fatalf("same RP %+v", lose)
+	}
+	// An authenticator app means not losing.
+	if lose, _ := f.p.LosingAccounts(ctx, old.ID, ""); len(lose) != 0 {
+		t.Fatalf("with TOTP %+v", lose)
+	}
+}
+
+// The check and the removal are one step: two requests racing to remove
+// an administrator's two factors leave one (review L1).
+func TestPasskeyLastFactorConcurrent(t *testing.T) {
+	for round := range 5 {
+		f := newPK(t)
+		ctx := context.Background()
+		f.enroll(t, f.adm)
+		pk := f.register(t, f.adm, testRP, f.a, false)
+		var wg sync.WaitGroup
+		var errDisable, errRemove error
+		wg.Add(2)
+		go func() { defer wg.Done(); errDisable = f.m.Disable(ctx, f.adm, testRP.ID) }()
+		go func() { defer wg.Done(); errRemove = f.p.RemoveKeepingFactor(ctx, f.adm, pk.ID, testRP.ID) }()
+		wg.Wait()
+		if (errDisable == nil) == (errRemove == nil) {
+			t.Fatalf("round %d: disable %v, remove %v", round, errDisable, errRemove)
+		}
+		if on, _ := f.m.Active(ctx, f.adm.ID); !on {
+			t.Fatalf("round %d: administrator left without a second factor", round)
+		}
+		st, _ := f.m.Status(ctx, f.adm)
+		if !st.Enabled && st.Passkeys == 0 {
+			t.Fatalf("round %d: no factor", round)
+		}
+	}
+	// Two passkeys, both removed at once: one stays.
+	f := newPK(t)
+	ctx := context.Background()
+	p1 := f.register(t, f.adm, testRP, f.a, false)
+	p2 := f.register(t, f.adm, testRP, webauthntest.New(), false)
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i, id := range []int64{p1.ID, p2.ID} {
+		wg.Add(1)
+		go func() { defer wg.Done(); errs[i] = f.p.RemoveKeepingFactor(ctx, f.adm, id, testRP.ID) }()
+	}
+	wg.Wait()
+	if (errs[0] == nil) == (errs[1] == nil) {
+		t.Fatalf("both or neither removed: %v", errs)
+	}
+	if n, _ := f.p.Count(ctx, f.adm.ID); n != 1 {
+		t.Fatalf("%d passkeys left", n)
+	}
+}
+
+// One source can't fill the passwordless store (review M3).
+func TestDiscoverStorePerSource(t *testing.T) {
+	f := newPK(t)
+	for i := range DiscoverPerSource + 5 {
+		if _, err := f.p.BeginDiscoverable(testRP, fmt.Sprintf("d%d", i), "2001:db8:1:2::"+fmt.Sprint(i+1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The same /64: only the newest DiscoverPerSource wait; the oldest went.
+	if f.p.Discover.Take("d0") != nil {
+		t.Error("oldest ceremony of a busy source kept")
+	}
+	if f.p.Discover.Take(fmt.Sprintf("d%d", DiscoverPerSource+4)) == nil {
+		t.Error("newest ceremony dropped")
+	}
+	// Another address isn't affected.
+	if _, err := f.p.BeginDiscoverable(testRP, "other", "198.51.100.7"); err != nil {
+		t.Fatal(err)
+	}
+	if f.p.Discover.Take("other") == nil {
+		t.Error("another source's ceremony dropped")
+	}
+	// Full: the oldest is evicted instead of refusing.
+	c := &Ceremonies{Evict: true}
+	for i := range maxCeremonies + 3 {
+		if err := c.PutFrom(fmt.Sprint(i), fmt.Sprint(i), &Ceremony{}); err != nil {
+			t.Fatalf("put %d: %v", i, err)
+		}
+	}
+	if len(c.m) != maxCeremonies {
+		t.Fatalf("store size %d", len(c.m))
+	}
+	// The second-factor store still refuses rather than evict (its keys
+	// belong to people who typed a right password).
+	if (&Ceremonies{}).Evict {
+		t.Fatal("main store evicts")
 	}
 }

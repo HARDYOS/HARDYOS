@@ -527,8 +527,10 @@ func (s *Server) handle2FADisable(w http.ResponseWriter, r *http.Request, u *aut
 	}
 	if u.IsAdmin() {
 		// Administrators keep a second factor: the authenticator app can go
-		// only when a passkey is left (decision 544).
-		if n, err := s.passkeys.Count(r.Context(), u.ID); err != nil || n == 0 {
+		// only when a passkey that works is left (made for this server's
+		// base domain, not clone-warned; decision 544). Checked again,
+		// atomically, by MFA.Disable.
+		if n, err := s.passkeys.UsableExcept(r.Context(), u.ID, s.rpIDNow(r), 0); err != nil || n == 0 {
 			writeError(w, http.StatusForbidden, "required", auth.ErrAdminMustKeep.Error())
 			return
 		}
@@ -541,7 +543,7 @@ func (s *Server) handle2FADisable(w http.ResponseWriter, r *http.Request, u *aut
 		s.writeCodeError(w, err)
 		return
 	}
-	if err := s.mfa.Disable(r.Context(), u); err != nil {
+	if err := s.mfa.Disable(r.Context(), u, s.rpIDNow(r)); err != nil {
 		writeError(w, http.StatusForbidden, "required", err.Error())
 		return
 	}

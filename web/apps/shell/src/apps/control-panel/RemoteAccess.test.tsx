@@ -89,7 +89,7 @@ const check: RemoteCheck = {
   groups: [{ id: "g-all", name: "All" }, { id: "g-family", name: "Family" }],
 };
 
-function serve(calls: Call[], status: RemoteStatus) {
+function serve(calls: Call[], status: RemoteStatus, opts: { passkeysWouldStop?: boolean } = {}) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: Request | string, init?: RequestInit) => {
@@ -101,6 +101,9 @@ function serve(calls: Call[], status: RemoteStatus) {
       const job = (kind: string) => json({ job: { id: "job-1", kind, title: kind, state: "queued", progress: 0, message: "" }, warnings: [] }, 202);
       if (path === "/remote" && req.method === "GET") return json(status);
       if (path === "/remote/check") return json(check);
+      if (opts.passkeysWouldStop && path === "/remote/publishing" && !(body as { acknowledgePasskeys?: boolean } | null)?.acknowledgePasskeys) {
+        return json({ code: "passkeys_would_stop", message: "Passkeys are made for home.example.net; after turning Remote Access off they stop working.", details: ["kid (1 passkeys, 10 recovery codes left)"] }, 409);
+      }
       if (path.startsWith("/remote/") || path.endsWith("/publish")) return job("remote");
       if (path === "/jobs/job-1") return json({ id: "job-1", kind: "x", title: "x", state: "succeeded", progress: 100, message: "", error: "" });
       return json({ code: "not_found", message: path }, 404);
@@ -183,6 +186,18 @@ describe("RemoteAccess", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.filter((c) => c.path === "/remote/publishing").length).toBe(2));
     expect((calls.filter((c) => c.path === "/remote/publishing")[1]?.body as Record<string, unknown>).token).toBe("nbp_new");
+  });
+
+  it("warns before passkeys stop working and saves only when confirmed", async () => {
+    const calls: Call[] = [];
+    serve(calls, joined, { passkeysWouldStop: true });
+    renderIn(<RemoteAccess />);
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("heading", { name: "Passkeys will stop working" })).toBeTruthy();
+    expect(screen.getByText("kid (1 passkeys, 10 recovery codes left)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save anyway" }));
+    await waitFor(() => expect(calls.filter((c) => c.path === "/remote/publishing").length).toBe(2));
+    expect((calls.filter((c) => c.path === "/remote/publishing")[1]?.body as Record<string, unknown>).acknowledgePasskeys).toBe(true);
   });
 
   it("lists what's published", async () => {

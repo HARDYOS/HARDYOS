@@ -39,15 +39,9 @@ func (s *Server) passkeyRP(r *http.Request) (auth.RP, string) {
 	if s.passkeys == nil || s.cfg.DB == nil {
 		return auth.RP{}, "passkeys aren't available on this server"
 	}
-	ctx := r.Context()
-	base, _ := s.cfg.DB.GetSetting(ctx, publish.SettingBaseDomain)
-	base = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(base), "."))
+	base, desk := s.passkeyBase(r.Context())
 	if base == "" {
-		return auth.RP{}, "passkeys need a base domain (Control Panel › Remote Access) and the server's hostnames; use your authenticator app or a recovery code here"
-	}
-	desk := "nas"
-	if v, err := s.cfg.DB.GetSetting(ctx, publish.SettingDesktopName); err == nil && v != "" {
-		desk = strings.ToLower(v)
+		return auth.RP{}, "passkeys need a base domain (Control Panel › Remote Access or Hostnames) and the server's hostnames; use your authenticator app or a recovery code here"
 	}
 	desktop := desk + "." + base
 	host, port, err := net.SplitHostPort(r.Host)
@@ -122,6 +116,7 @@ func (s *Server) passkeyRoutes() {
 	m.Handle("POST /api/v1/auth/passkeys/{id}/remove", s.authed(s.handlePasskeyRemove))
 
 	m.Handle("GET /api/v1/users/{id}/passkeys", s.admin(s.handleUserPasskeys))
+	m.Handle("GET /api/v1/auth/passkeys/impact", s.admin(s.handlePasskeyImpact))
 	m.Handle("POST /api/v1/users/{id}/passkeys/remove", s.admin(s.handleUserPasskeysRemove))
 }
 
@@ -296,7 +291,7 @@ func (s *Server) handlePasswordlessOptions(w http.ResponseWriter, r *http.Reques
 	}
 	// Starting one costs nothing but memory: at most 30 per address in 5
 	// minutes (decision 545).
-	if ok, wait := s.pkOpts.Try("opts:" + s.clientIP(r)); !ok {
+	if ok, wait := s.pkOpts.Try("opts:" + auth.AddrKey(s.clientIP(r))); !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many passkey requests; try again in a few minutes")
 		return
@@ -307,7 +302,7 @@ func (s *Server) handlePasswordlessOptions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	tok := randomToken()
-	opts, err := s.passkeys.BeginDiscoverable(rp, auth.CeremonyKey("discover", tok))
+	opts, err := s.passkeys.BeginDiscoverable(rp, auth.CeremonyKey("discover", tok), s.clientIP(r))
 	if err != nil {
 		s.writePasskeyError(w, err)
 		return
@@ -349,8 +344,19 @@ func (s *Server) handlePasswordlessLogin(w http.ResponseWriter, r *http.Request)
 			err = auth.ErrDisabledHere
 		}
 		if err == nil && u.Source == auth.SourceDomain {
-			// The directory still has the account, turned on and not locked.
-			err = s.signin.CheckDomainAccount(ctx, u)
+			// As a password sign-in would: the directory must still have the
+			// account, usable and the same object, and its groups and role
+			// are refreshed (no domain controller: refused).
+			var fresh *auth.User
+			if fresh, err = s.signin.SyncDomainAccount(ctx, u.Principal); err == nil {
+				if fresh.ID != u.ID {
+					err = auth.ErrAccountReplaced
+				} else {
+					u = fresh
+				}
+			}
+		} else if err == nil {
+			s.users.TouchLogin(ctx, u.ID)
 		}
 	}
 	if err != nil {
@@ -672,7 +678,9 @@ func (s *Server) handlePasskeyRemove(w http.ResponseWriter, r *http.Request, u *
 			internalError(s, w, err)
 			return
 		}
-		if !st.Enabled && st.Passkeys <= 1 {
+		// Another passkey that works (this base, not clone-warned) or the
+		// authenticator app must be left; checked again atomically below.
+		if n, err := s.passkeys.UsableExcept(ctx, u.ID, s.rpIDNow(r), id); err != nil || (!st.Enabled && n == 0) {
 			s.writePasskeyError(w, auth.ErrLastFactor)
 			return
 		}
@@ -680,7 +688,7 @@ func (s *Server) handlePasskeyRemove(w http.ResponseWriter, r *http.Request, u *
 	if !s.reauth(w, r, u, req.Password, "auth.passkey.remove") {
 		return
 	}
-	if err := s.passkeys.Remove(ctx, u.ID, id); err != nil {
+	if err := s.passkeys.RemoveKeepingFactor(ctx, u, id, s.rpIDNow(r)); err != nil {
 		s.writePasskeyError(w, err)
 		return
 	}
@@ -793,4 +801,117 @@ func (s *Server) handleUserPasskeysRemove(w http.ResponseWriter, r *http.Request
 	}
 	s.record(r, admin, "users.passkey.remove", t.Username, audit.Success, detail)
 	writeJSON(w, http.StatusOK, s.withMFA(ctx, t))
+}
+
+// passkeyBase is the relying party ID passkeys use on this server (""
+// when there is none) and the desktop's label: Remote Access's base
+// domain, or, while Remote Access has none (turned off), the base the
+// hostnames are active for (decision 542).
+func (s *Server) passkeyBase(ctx context.Context) (base, desk string) {
+	if s.cfg.DB == nil {
+		return "", ""
+	}
+	base, _ = s.cfg.DB.GetSetting(ctx, publish.SettingBaseDomain)
+	base = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(base), "."))
+	desk = "nas"
+	if v, err := s.cfg.DB.GetSetting(ctx, publish.SettingDesktopName); err == nil && v != "" {
+		desk = strings.ToLower(v)
+	}
+	if base == "" {
+		if active, hbase, hdesk := s.hosts.snapshot(); active {
+			base = hbase
+			if hdesk != "" {
+				desk = strings.ToLower(hdesk)
+			}
+		}
+	}
+	return base, desk
+}
+
+// rpIDNow is the relying party ID passkeys work for on this server now
+// (whatever address the request came to): what "a passkey that works" is
+// measured against when an administrator must keep a second factor. ""
+// (no base domain): no passkey counts (decision 544).
+func (s *Server) rpIDNow(r *http.Request) string {
+	if s.passkeyRPOverride != nil {
+		if rp, why := s.passkeyRPOverride(r); why == "" {
+			return rp.ID
+		}
+		return ""
+	}
+	base, _ := s.passkeyBase(r.Context())
+	return base
+}
+
+// passkeyBaseAfter is the relying party ID passkeys would use once Remote
+// Access is saved as set: its base while publishing is on, else the base
+// the hostnames are active for (they stay active only for the same base).
+func (s *Server) passkeyBaseAfter(set publish.Settings) string {
+	base := ""
+	if set.Enabled {
+		base = strings.ToLower(strings.TrimSuffix(set.BaseDomain, "."))
+	}
+	if active, hbase, _ := s.hosts.snapshot(); active && (base == "" || base == hbase) {
+		return hbase
+	}
+	return base
+}
+
+// PasskeyImpact is what a Remote Access change would do to passkeys.
+type PasskeyImpact struct {
+	Current  string               `json:"current"`
+	Next     string               `json:"next"`
+	Accounts []auth.LosingAccount `json:"accounts"`
+}
+
+func (s *Server) passkeyImpact(r *http.Request, set publish.Settings) (*PasskeyImpact, error) {
+	cur, _ := s.passkeyBase(r.Context())
+	next := s.passkeyBaseAfter(set)
+	accts, err := s.passkeys.LosingAccounts(r.Context(), cur, next)
+	if err != nil {
+		return nil, err
+	}
+	return &PasskeyImpact{Current: cur, Next: next, Accounts: accts}, nil
+}
+
+// passkeysKeepWorking refuses (409 passkeys_would_stop, the accounts in
+// details) a Remote Access change that would leave accounts whose only
+// working second factors are passkeys without them, unless acknowledged.
+// They keep their recovery codes (decision 542).
+func (s *Server) passkeysKeepWorking(w http.ResponseWriter, r *http.Request, set publish.Settings, ack bool) bool {
+	if s.passkeys == nil || ack {
+		return true
+	}
+	imp, err := s.passkeyImpact(r, set)
+	if err != nil {
+		internalError(s, w, err)
+		return false
+	}
+	if len(imp.Accounts) == 0 {
+		return true
+	}
+	var details []string
+	for _, a := range imp.Accounts {
+		details = append(details, fmt.Sprintf("%s (%d passkeys, %d recovery codes left)", a.Username, a.Passkeys, a.RecoveryCodesLeft))
+	}
+	where := "turning Remote Access off"
+	if imp.Next != "" {
+		where = "moving to " + imp.Next
+	}
+	writeJSON(w, http.StatusConflict, ErrorResponse{Code: "passkeys_would_stop",
+		Message: fmt.Sprintf("Passkeys are made for %s; after %s they stop working, and these accounts have no other working second factor (they can still use recovery codes). Save again to go on anyway.", imp.Current, where),
+		Details: details})
+	return false
+}
+
+// handlePasskeyImpact previews it (admin): ?base= the base Remote Access
+// would have ("" = off).
+func (s *Server) handlePasskeyImpact(w http.ResponseWriter, r *http.Request, _ *auth.User) {
+	base := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("base")))
+	imp, err := s.passkeyImpact(r, publish.Settings{Enabled: base != "", BaseDomain: base})
+	if err != nil {
+		internalError(s, w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, imp)
 }

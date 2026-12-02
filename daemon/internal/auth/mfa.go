@@ -114,7 +114,11 @@ func (o Origin) bucket(kind string, uid int64) string {
 }
 
 // addrKey is an address as limits count it: IPv4 as is, IPv6 by /64.
-func addrKey(ip string) string {
+func addrKey(ip string) string { return AddrKey(ip) }
+
+// AddrKey is an address as limits count it: IPv4 as is, IPv6 by /64
+// ("unknown" when it isn't one).
+func AddrKey(ip string) string {
 	a, err := netip.ParseAddr(ip)
 	if err != nil {
 		return "unknown"
@@ -835,23 +839,37 @@ func replaceRecoveryCodes(ctx context.Context, tx *sql.Tx, uid int64, hashes []s
 	return nil
 }
 
-// Disable turns u's authenticator app off. Without passkeys that turns
-// two-factor sign-in off, which administrators can't (ErrAdminMustKeep);
-// with passkeys the recovery codes stay (decision 544). The record of
-// wrong codes from outside stays.
-func (m *MFA) Disable(ctx context.Context, u *User) error {
-	pk, err := passkeyCount(ctx, m.DB, u.ID)
-	if err != nil {
-		return err
-	}
-	if u.IsAdmin() && pk == 0 {
-		return ErrAdminMustKeep
-	}
+// Disable turns u's authenticator app off. Administrators must keep a
+// second factor that works: a passkey usable for rpID (made for it, not
+// clone-warned; "" where no relying party is available: none), otherwise
+// ErrAdminMustKeep (decision 544). With any passkey left the account still
+// has two-factor sign-in and the recovery codes stay. The check and the
+// change run under the account's factor lock, in one transaction. The
+// record of wrong codes from outside stays.
+func (m *MFA) Disable(ctx context.Context, u *User, rpID string) error {
+	unlock := lockFactors(u.ID)
+	defer unlock()
 	tx, err := m.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	var pk int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_webauthn WHERE user_id = ?`, u.ID).Scan(&pk); err != nil {
+		return err
+	}
+	if u.IsAdmin() {
+		n, err := usablePasskeys(ctx, tx, u.ID, rpID, 0)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrAdminMustKeep
+		}
+	}
+	if err != nil {
+		return err
+	}
 	if pk == 0 {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM user_recovery_codes WHERE user_id = ?`, u.ID); err != nil {
 			return err

@@ -110,7 +110,7 @@ func (p *Provider) servePage(w http.ResponseWriter, r *http.Request, rest, base 
 			return true
 		}
 		p.secondFactorPost(w, r, base, strings.TrimPrefix(rest, "/login/"))
-	case rest == "/login/passkey" || rest == "/login/passkey-enroll" || rest == "/login/passkey-signin":
+	case rest == "/login/passkey" || rest == "/login/passkey-enroll" || rest == "/login/passkey-signin" || rest == "/login/passkey-start":
 		w.Header().Set("Content-Security-Policy", pageCSP)
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodPost {
@@ -222,6 +222,12 @@ type page struct {
 	PasskeyNote    string
 	TOTP           bool
 	PasskeyEnroll  bool
+	// PasskeyStart: the login page offers the passkey button (its form
+	// starts a passwordless ceremony); PasskeyAutostart asks the script
+	// to open the browser's prompt right away.
+	PasskeyStart     bool
+	PasskeyStartCSRF string
+	PasskeyAutostart bool
 }
 
 func (p *Provider) render(w http.ResponseWriter, status int, pg *page) {
@@ -482,6 +488,13 @@ func fresh(a *authRequest, authTime, now time.Time) bool {
 }
 
 func (p *Provider) loginForm(w http.ResponseWriter, r *http.Request, status int, base string, a *authRequest, c *Client, browser, username, msg string) {
+	p.loginFormWith(w, r, status, base, a, c, browser, username, msg, "")
+}
+
+// loginFormWith is loginForm; passkeyOptions (a passwordless ceremony the
+// person just started with the passkey button) puts the passkey form on
+// the page, else only the button that starts one (decision 545).
+func (p *Provider) loginFormWith(w http.ResponseWriter, r *http.Request, status int, base string, a *authRequest, c *Client, browser, username, msg, passkeyOptions string) {
 	domain := p.cfg.SignIn.Domain != nil
 	notice := ""
 	if !p.loadSettings(context.Background()).localAccounts {
@@ -490,8 +503,9 @@ func (p *Provider) loginForm(w http.ResponseWriter, r *http.Request, status int,
 	p.render(w, status, &page{Kind: "login", Base: base, Title: "Sign in to " + c.Name, Heading: "Sign in",
 		Lead: "to continue to " + c.Name, Client: c.Name, AppHost: appHost(a.RedirectURI), ID: a.ID,
 		CSRF: p.mac("login", a.ID, browser), Username: username, Error: msg, Notice: notice, Domain: domain,
-		PasskeyOptions: p.passwordlessBox(r, a, browser), PasskeyMode: "get", PasskeyAction: "/login/passkey-signin",
-		PasskeyCSRF: p.mac("passkey-signin", a.ID, browser)})
+		PasskeyOptions: passkeyOptions, PasskeyMode: "get", PasskeyAction: "/login/passkey-signin", PasskeyAutostart: passkeyOptions != "",
+		PasskeyCSRF: p.mac("passkey-signin", a.ID, browser), PasskeyStart: passkeyOptions == "" && p.passkeysHere(r),
+		PasskeyStartCSRF: p.mac("passkey-start", a.ID, browser)})
 }
 
 func appHost(redirect string) string {

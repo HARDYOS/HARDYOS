@@ -1,7 +1,7 @@
 import type { RemoteCheck, RemoteStatus } from "@hardy/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, errorMessage, unwrap } from "../../api";
+import { ApiFailure, api, errorMessage, unwrap } from "../../api";
 import { dateTime } from "../../format";
 import { GlobeIcon } from "../../icons";
 import { Alert, Badge, Button, Card, EmptyState, ErrorBox, Field, Loading, PageHeader, Select, TextInput, Toggle } from "../../ui";
@@ -155,8 +155,9 @@ function PublishingCard({ st }: { st: RemoteStatus }) {
   const [mode, setMode] = useState(s.defaultMode);
   const [shareLinks, setShareLinks] = useState(s.publicShareLinks);
   const [token, setToken] = useState("");
+  const [passkeyWarning, setPasskeyWarning] = useState<{ message: string; accounts: string[]; forget?: boolean } | null>(null);
   const save = useMutation({
-    mutationFn: (opts: { forget?: boolean }) =>
+    mutationFn: (opts: { forget?: boolean; acknowledgePasskeys?: boolean }) =>
       jobDone(
         unwrap(
           api.PUT("/remote/publishing", {
@@ -169,10 +170,16 @@ function PublishingCard({ st }: { st: RemoteStatus }) {
               defaultMode: mode,
               publicShareLinks: shareLinks,
               token: opts.forget ? "" : token.trim() || undefined,
+              acknowledgePasskeys: opts.acknowledgePasskeys || undefined,
             },
           }),
         ),
       ),
+    onError: (e, opts) => {
+      // Passkeys belong to the base domain: say who would lose their only
+      // working second factor, and save only once confirmed.
+      if (e instanceof ApiFailure && e.code === "passkeys_would_stop") setPasskeyWarning({ message: e.message, accounts: e.details, forget: opts.forget });
+    },
     onSuccess: () => {
       setToken("");
       toast("success", "Saved the publishing settings");
@@ -231,7 +238,26 @@ function PublishingCard({ st }: { st: RemoteStatus }) {
         <Field label="NetBird API address" hint="Empty: the NetBird server above.">
           {(id) => <TextInput id={id} value={apiUrl} placeholder={st.client.managementUrl} onChange={(e) => setApiUrl(e.target.value)} />}
         </Field>
-        {save.isError && <Alert tone="bad">{errorMessage(save.error)}</Alert>}
+        {save.isError && !passkeyWarning && <Alert tone="bad">{errorMessage(save.error)}</Alert>}
+        {passkeyWarning && (
+          <ConfirmDialog
+            title="Passkeys will stop working"
+            confirmLabel="Save anyway"
+            onClose={() => setPasskeyWarning(null)}
+            onConfirm={async () => {
+              const forget = passkeyWarning.forget;
+              setPasskeyWarning(null);
+              await save.mutateAsync({ forget, acknowledgePasskeys: true });
+            }}
+          >
+            <p>{passkeyWarning.message}</p>
+            <ul aria-label="Accounts that lose their passkeys">
+              {passkeyWarning.accounts.map((a) => (
+                <li key={a}>{a}</li>
+              ))}
+            </ul>
+          </ConfirmDialog>
+        )}
         <div className="row">
           <Button variant="primary" busy={save.isPending} disabled={!baseOk || !validLabel(desktop) || needsToken || (enabled && !base)} onClick={() => save.mutate({})}>
             Save

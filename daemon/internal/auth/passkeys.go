@@ -46,7 +46,10 @@ const (
 	// options).
 	passkeyTimeout = 3 * time.Minute
 	maxCeremonies  = 5000
-	maxPasskeyName = 64
+	// DiscoverPerSource passwordless ceremonies may wait per address (IPv6
+	// per /64); a new one evicts that address's oldest.
+	DiscoverPerSource = 10
+	maxPasskeyName    = 64
 	// MaxCredentialJSON bounds a browser's answer.
 	MaxCredentialJSON = 64 << 10
 )
@@ -110,6 +113,7 @@ type Ceremony struct {
 	RP      RP
 	Session webauthn.SessionData
 	expires time.Time
+	source  string
 }
 
 // Ceremonies holds started ceremonies by key (what they are bound to: a
@@ -118,6 +122,13 @@ type Ceremonies struct {
 	mu  sync.Mutex
 	m   map[string]*Ceremony
 	Now func() time.Time
+	// PerSource, when set, is how many ceremonies one source (an address,
+	// IPv6 by /64) may have waiting: a new one evicts that source's
+	// oldest. Evict makes a full store drop its oldest ceremony instead of
+	// refusing. The passwordless store, which anyone can fill, has both
+	// (decision 545).
+	PerSource int
+	Evict     bool
 }
 
 func (c *Ceremonies) now() time.Time {
@@ -128,7 +139,10 @@ func (c *Ceremonies) now() time.Time {
 }
 
 // Put stores cer under key, replacing what was there.
-func (c *Ceremonies) Put(key string, cer *Ceremony) error {
+func (c *Ceremonies) Put(key string, cer *Ceremony) error { return c.PutFrom(key, "", cer) }
+
+// PutFrom is Put for a ceremony started by source (see PerSource).
+func (c *Ceremonies) PutFrom(key, source string, cer *Ceremony) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.m == nil {
@@ -140,12 +154,43 @@ func (c *Ceremonies) Put(key string, cer *Ceremony) error {
 			delete(c.m, k)
 		}
 	}
-	if _, ok := c.m[key]; !ok && len(c.m) >= maxCeremonies {
-		return ErrTooManyCeremonies
+	delete(c.m, key)
+	if c.PerSource > 0 && source != "" {
+		for c.count(source) >= c.PerSource {
+			c.evictOldest(source)
+		}
 	}
-	cer.expires = now.Add(CeremonyTTL)
+	if len(c.m) >= maxCeremonies {
+		if !c.Evict {
+			return ErrTooManyCeremonies
+		}
+		c.evictOldest("")
+	}
+	cer.source, cer.expires = source, now.Add(CeremonyTTL)
 	c.m[key] = cer
 	return nil
+}
+
+func (c *Ceremonies) count(source string) int {
+	n := 0
+	for _, v := range c.m {
+		if v.source == source {
+			n++
+		}
+	}
+	return n
+}
+
+// evictOldest drops the ceremony that expires first (of source, or of
+// anyone when source is "").
+func (c *Ceremonies) evictOldest(source string) {
+	oldest := ""
+	for k, v := range c.m {
+		if (source == "" || v.source == source) && (oldest == "" || v.expires.Before(c.m[oldest].expires)) {
+			oldest = k
+		}
+	}
+	delete(c.m, oldest)
 }
 
 // Take removes and returns the ceremony under key (nil: none, or
@@ -212,7 +257,7 @@ func (p *Passkeys) init() {
 			p.Ceremonies = &Ceremonies{}
 		}
 		if p.Discover == nil {
-			p.Discover = &Ceremonies{Now: p.Ceremonies.Now}
+			p.Discover = &Ceremonies{Now: p.Ceremonies.Now, PerSource: DiscoverPerSource, Evict: true}
 		}
 		p.lim = &LoginLimiter{MaxFailures: 10, Window: 15 * time.Minute, Lockout: 15 * time.Minute}
 		p.caps = &LoginLimiter{MaxFailures: 30, Window: 15 * time.Minute, Lockout: 15 * time.Minute}
@@ -688,7 +733,7 @@ func (p *Passkeys) used(ctx context.Context, uid int64, rows []*pkRow, cred *web
 // BeginDiscoverable starts a passwordless sign-in at rp (no account yet:
 // the authenticator offers its passkeys for rp), bound to key. User
 // verification is required.
-func (p *Passkeys) BeginDiscoverable(rp RP, key string) (json.RawMessage, error) {
+func (p *Passkeys) BeginDiscoverable(rp RP, key, source string) (json.RawMessage, error) {
 	p.init()
 	wa, err := p.webAuthn(rp, protocol.VerificationRequired)
 	if err != nil {
@@ -698,7 +743,7 @@ func (p *Passkeys) BeginDiscoverable(rp RP, key string) (json.RawMessage, error)
 	if err != nil {
 		return nil, err
 	}
-	if err := p.Discover.Put(key, &Ceremony{Kind: "discover", RP: rp, Session: *sess}); err != nil {
+	if err := p.Discover.PutFrom(key, AddrKey(source), &Ceremony{Kind: "discover", RP: rp, Session: *sess}); err != nil {
 		return nil, err
 	}
 	return options(assertion.Response)
@@ -811,4 +856,114 @@ func protoDetail(err error) string {
 		return clip(pe.Details, 160)
 	}
 	return clip(err.Error(), 160)
+}
+
+// ---- keeping a second factor ---------------------------------------------------------
+
+// factorLocks serialize changes to one account's second factors (turning
+// the authenticator off, removing a passkey), so two requests can't each
+// see the other's factor and remove both (decision 544).
+var factorLocks sync.Map // user id -> *sync.Mutex
+
+func lockFactors(uid int64) func() {
+	v, _ := factorLocks.LoadOrStore(uid, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// usablePasskeys counts uid's passkeys that work for rpID (made for it and
+// not turned off by a clone warning), other than except. No relying party
+// ("") means none work.
+func usablePasskeys(ctx context.Context, q rowQuerier, uid int64, rpID string, except int64) (int, error) {
+	if rpID == "" {
+		return 0, nil
+	}
+	var n int
+	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_webauthn WHERE user_id = ? AND rp_id = ? AND clone_warning_at IS NULL AND id != ?`,
+		uid, rpID, except).Scan(&n)
+	return n, err
+}
+
+// RemoveKeepingFactor removes one of u's passkeys. For an administrator it
+// refuses (ErrLastFactor) unless a second factor that works is left: an
+// authenticator app, or another passkey usable for rpID ("" where no
+// relying party is available). Check and delete run under the account's
+// factor lock, in one transaction.
+func (p *Passkeys) RemoveKeepingFactor(ctx context.Context, u *User, id int64, rpID string) error {
+	unlock := lockFactors(u.ID)
+	defer unlock()
+	tx, err := p.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if u.IsAdmin() {
+		var totp int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_totp WHERE user_id = ? AND enabled_at IS NOT NULL AND secret IS NOT NULL`, u.ID).Scan(&totp); err != nil {
+			return err
+		}
+		n, err := usablePasskeys(ctx, tx, u.ID, rpID, id)
+		if err != nil {
+			return err
+		}
+		if totp == 0 && n == 0 {
+			return ErrLastFactor
+		}
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM user_webauthn WHERE user_id = ? AND id = ?`, u.ID, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrPasskeyNotFound
+	}
+	return tx.Commit()
+}
+
+// UsableExcept is usablePasskeys for callers outside the package.
+func (p *Passkeys) UsableExcept(ctx context.Context, uid int64, rpID string, except int64) (int, error) {
+	return usablePasskeys(ctx, p.DB, uid, rpID, except)
+}
+
+// LosingAccount is an account whose only working second factors are
+// passkeys that would stop working (the relying party changes or goes):
+// it keeps its recovery codes.
+type LosingAccount struct {
+	UserID            int64  `json:"userId"`
+	Username          string `json:"username"`
+	Passkeys          int    `json:"passkeys"`
+	RecoveryCodesLeft int    `json:"recoveryCodesLeft"`
+}
+
+// LosingAccounts lists the accounts without an authenticator app that have
+// passkeys working for fromRP and none for toRP ("" when passkeys would
+// work nowhere).
+func (p *Passkeys) LosingAccounts(ctx context.Context, fromRP, toRP string) ([]LosingAccount, error) {
+	out := []LosingAccount{}
+	if fromRP == "" || fromRP == toRP {
+		return out, nil
+	}
+	rows, err := p.DB.QueryContext(ctx, `SELECT u.id, u.username, COUNT(w.id),
+		(SELECT COUNT(*) FROM user_recovery_codes rc WHERE rc.user_id = u.id AND rc.used_at IS NULL)
+		FROM users u JOIN user_webauthn w ON w.user_id = u.id AND w.rp_id = ? AND w.clone_warning_at IS NULL
+		WHERE NOT EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id AND t.enabled_at IS NOT NULL AND t.secret IS NOT NULL)
+		  AND NOT EXISTS (SELECT 1 FROM user_webauthn w2 WHERE w2.user_id = u.id AND w2.rp_id = ? AND w2.clone_warning_at IS NULL)
+		GROUP BY u.id ORDER BY u.username`, fromRP, toRP)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a LosingAccount
+		if err := rows.Scan(&a.UserID, &a.Username, &a.Passkeys, &a.RecoveryCodesLeft); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }

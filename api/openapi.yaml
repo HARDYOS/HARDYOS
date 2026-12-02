@@ -445,6 +445,20 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/PasskeyList" }
+  /auth/passkeys/impact:
+    get:
+      operationId: passkeyImpact
+      summary: Who would lose their passkeys if Remote Access's base domain changed (admin)
+      description: "Accounts without an authenticator app whose working passkeys are for the current base domain and that would have none for the new one (they keep recovery codes). `base` empty means Remote Access off (the hostnames' base is used while they stay active)."
+      tags: [users]
+      parameters:
+        - { name: base, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: The impact
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasskeyImpact" }
   /auth/passkeys/register:
     post:
       operationId: registerPasskey
@@ -463,6 +477,16 @@ paths:
               schema: { $ref: "#/components/schemas/PasskeyOptions" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "429":
+          description: Too many wrong passwords; see Retry-After
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: "`busy`: too many passkey requests waiting, or `domain_unavailable` while the password is checked"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /auth/passkeys/register/confirm:
     post:
       operationId: registerPasskeyConfirm
@@ -483,6 +507,16 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "429":
+          description: Too many wrong passwords; see Retry-After
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: "`busy`: too many passkey requests waiting, or `domain_unavailable` while the password is checked"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /auth/passkeys/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
@@ -504,6 +538,16 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429":
+          description: Too many wrong passwords; see Retry-After
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: "`busy`: too many passkey requests waiting, or `domain_unavailable` while the password is checked"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /auth/passkeys/{id}/remove:
     parameters:
       - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
@@ -522,6 +566,16 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429":
+          description: Too many wrong passwords; see Retry-After
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: "`busy`: too many passkey requests waiting, or `domain_unavailable` while the password is checked"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /auth/2fa:
     get:
       operationId: getTwoFactor
@@ -4478,6 +4532,11 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: "`passkeys_would_stop`: the base domain changes or Remote Access turns off, and the accounts in details would lose their only working second factors (passkeys belong to the base domain); send acknowledgePasskeys to go on"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /remote/check:
     get:
@@ -8467,6 +8526,22 @@ components:
       properties:
         passkey: { $ref: "#/components/schemas/Passkey" }
         recoveryCodes: { type: array, items: { type: string }, description: Only when this passkey turned two-factor sign-in on (shown once) }
+    PasskeyImpact:
+      type: object
+      required: [current, next, accounts]
+      properties:
+        current: { type: string, description: The relying party ID passkeys use now ("" none) }
+        next: { type: string, description: The one they would use after the change }
+        accounts:
+          type: array
+          items:
+            type: object
+            required: [userId, username, passkeys, recoveryCodesLeft]
+            properties:
+              userId: { type: integer, format: int64 }
+              username: { type: string }
+              passkeys: { type: integer }
+              recoveryCodesLeft: { type: integer }
     RemoveUserPasskeysRequest:
       type: object
       required: [confirm]
@@ -10844,6 +10919,7 @@ components:
         defaultMode: { type: string, enum: ["", "off", netbird, public] }
         publicShareLinks: { type: boolean }
         token: { type: string, writeOnly: true, description: "A NetBird access token (service user, Network Admin). Absent keeps the saved one; empty removes it" }
+        acknowledgePasskeys: { type: boolean, description: "Go on although accounts whose only working second factors are passkeys would lose them (409 passkeys_would_stop lists them in details)" }
     PublishConfig:
       type: object
       required: [mode, auth, groups, hardyosSignIn, hasSecret, default]
@@ -11887,7 +11963,7 @@ components:
       type: object
       required: [password]
       properties:
-        password: { type: string, description: The signed-in administrator's own password }
+        password: { type: string, description: "The signed-in person's own password, checked again (rate-limited per account)" }
     BackupItem:
       type: object
       required: [kind]

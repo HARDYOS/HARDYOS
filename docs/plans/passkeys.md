@@ -54,8 +54,16 @@ cluster's entry-node gate (475).
   the gateway always. LAN IPs, bare hostnames (`https://nas`), the
   self-signed certificate and plain http get "passkeys work at
   https://<desktop>.<base>" and the authenticator app / recovery codes.
+- While Remote Access has no base (turned off), the base the hostnames
+  are active for is used, so turning Remote Access off doesn't break
+  passkeys while the hostnames stay on.
 - Base domain changed: old passkeys keep counting as a factor (the account
   still needs a second step) but don't work; the list shows their RP ID.
+  Saving Remote Access with another base, or off without the hostnames
+  keeping the base, answers 409 `passkeys_would_stop` with the accounts
+  whose only working factors are passkeys (they keep recovery codes); the
+  Remote Access page shows them and saves again with `acknowledgePasskeys`.
+  `GET /auth/passkeys/impact?base=` previews it.
 
 ## 4. Cluster
 
@@ -94,9 +102,19 @@ cluster's entry-node gate (475).
   (`auth.Ceremonies`, in memory, 5 minutes, single use: taken on the first
   answer, right or wrong), bound to what started them (sign-in challenge,
   desktop session, provider request + browser) and to user, RP and origin.
-  Passwordless ceremonies have their own store (anyone can start them;
-  30 starts per address in 5 minutes) so filling it never blocks a second
-  factor.
+  Passwordless ceremonies have their own store, started only by the
+  passkey button (the provider's login page has a small form that posts
+  `/login/passkey-start` and shows the page again with the options; page
+  loads start nothing), 30 starts per address (IPv6 per /64) in 5 minutes
+  on both paths, 10 waiting per address (the oldest is evicted), and a
+  full store evicts its oldest instead of refusing.
+- Keeping a second factor (admin turning TOTP off, removing a passkey)
+  counts only passkeys that work: current RP ID, not clone-warned; none
+  without a base domain. Check and change are one transaction under a
+  per-account lock.
+- Passwordless sign-ins record `last_login_at`, and a domain account is
+  synced from the directory like a password sign-in (refused without a
+  domain controller).
 - Replay: single-use challenges, and the counter is compare-and-set; a
   counter that doesn't go up (other than authenticators that always send 0)
   marks a clone warning, turns that passkey off, notifies administrators

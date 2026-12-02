@@ -444,6 +444,10 @@ type RemotePublishingRequest struct {
 	// PublicShareLinks keeps files.<base> published with no active link.
 	PublicShareLinks bool    `json:"publicShareLinks"`
 	Token            *string `json:"token,omitempty"`
+	// AcknowledgePasskeys goes on although some accounts' only working
+	// second factors are passkeys that would stop working (409
+	// passkeys_would_stop lists them; decision 542).
+	AcknowledgePasskeys bool `json:"acknowledgePasskeys,omitempty"`
 }
 
 func (s *Server) remoteAvailable(w http.ResponseWriter) (*publish.Publisher, bool) {
@@ -499,6 +503,9 @@ func (s *Server) handleRemotePublishing(w http.ResponseWriter, r *http.Request, 
 		// The saved token must never be sent to an address it wasn't pasted
 		// for.
 		writeError(w, http.StatusBadRequest, "token_required", "paste the NetBird access token again when changing NetBird's API address")
+		return
+	}
+	if !s.passkeysKeepWorking(w, r, set, req.AcknowledgePasskeys) {
 		return
 	}
 	s.submit(w, r, u, JobKindRemoteSettings, "Save the publishing settings", p, "remote.publishing", detail, nil)

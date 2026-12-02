@@ -152,8 +152,10 @@ second factor (a passkey alone is enough).
   › Hostnames, with their certificate) and through Remote Access. At a LAN
   address (`https://192.168.1.10`), a plain name (`https://nas`) or with
   the self-signed certificate, browsers refuse passkeys: use your
-  authenticator app or a recovery code there. If the base domain changes,
-  add your passkeys again.
+  authenticator app or a recovery code there. With Remote Access turned
+  off, the hostnames' domain is used. If the base domain changes, add your
+  passkeys again: Control Panel › Remote Access warns first and lists the
+  people who would be left with only their recovery codes.
 - **Several servers in a cluster**: each server keeps its own passkeys. On
   the cluster desktop you sign in once on one server, so its passkey is
   enough; to sign in on another server directly, add a passkey there too

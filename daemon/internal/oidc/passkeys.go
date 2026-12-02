@@ -75,18 +75,42 @@ func (box passkeyBox) apply(pg *page, action string) {
 	}
 }
 
-// passwordlessBox starts a passwordless ceremony for the login form of
-// request a in browser b (one at a time per request and browser).
-func (p *Provider) passwordlessBox(r *http.Request, a *authRequest, b string) string {
+// PasswordlessStarts is how many passwordless sign-ins one address (IPv6
+// per /64) may start in 5 minutes on the provider's pages.
+const PasswordlessStarts = 30
+
+// passkeysHere reports whether passkeys work for r.
+func (p *Provider) passkeysHere(r *http.Request) bool {
+	_, why := p.rp(r)
+	return why == ""
+}
+
+// passwordlessStart starts a passwordless ceremony when the person pressed
+// the passkey button on the login page (never on a page load, so loading
+// pages fills nothing), bounded per address, one at a time per request
+// and browser, and shows the page again with the options.
+func (p *Provider) passwordlessStart(w http.ResponseWriter, r *http.Request, base string, a *authRequest, c *Client, b string) {
+	if !sameOrigin(r) || !p.macOK(r.PostForm.Get("csrf"), "passkey-start", a.ID, b) {
+		p.problem(w, base, http.StatusForbidden, "This form has expired", "Go back to the app and sign in again.")
+		return
+	}
+	ip := p.cfg.ClientIP(r)
+	if ok, wait := p.pkStarts.Try("start:" + auth.AddrKey(ip)); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+		p.loginForm(w, r, http.StatusTooManyRequests, base, a, c, b, "", "Too many passkey sign-ins were started from here. Try again in a few minutes, or use your password.")
+		return
+	}
 	rp, why := p.rp(r)
 	if why != "" {
-		return ""
+		p.loginForm(w, r, http.StatusConflict, base, a, c, b, "", sentence(why))
+		return
 	}
-	opts, err := p.cfg.Passkeys.BeginDiscoverable(rp, passwordlessKey(a.ID, b))
+	opts, err := p.cfg.Passkeys.BeginDiscoverable(rp, passwordlessKey(a.ID, b), ip)
 	if err != nil {
-		return ""
+		p.loginForm(w, r, http.StatusServiceUnavailable, base, a, c, b, "", "Can't start a passkey sign-in right now. Use your password.")
+		return
 	}
-	return string(opts)
+	p.loginFormWith(w, r, http.StatusOK, base, a, c, b, "", "", string(opts))
 }
 
 func passwordlessKey(id, browser string) string {
@@ -119,6 +143,10 @@ func (p *Provider) passkeyPost(w http.ResponseWriter, r *http.Request, base, ste
 	}
 	if step == "passkey-signin" {
 		p.passwordlessPost(w, r, base, a, c, b)
+		return
+	}
+	if step == "passkey-start" {
+		p.passwordlessStart(w, r, base, a, c, b)
 		return
 	}
 	tok := r.PostForm.Get("challenge")
@@ -260,10 +288,29 @@ func (p *Provider) passwordlessPost(w http.ResponseWriter, r *http.Request, base
 			err = auth.ErrDisabledHere
 		case u.IdentitySource() != auth.SourceDomain && !p.loadSettings(ctx).localAccounts:
 			err = auth.ErrLocalAccount
-		case p.adminRefused(r, u):
+		case u.IdentitySource() == auth.SourceDomain:
+			// As a password sign-in would: the directory must have the account,
+			// usable and the same object, and its groups and role are
+			// refreshed. No domain controller to ask: refused.
+			if p.cfg.SignIn == nil || p.cfg.SignIn.Domain == nil {
+				err = auth.ErrNoLocalDC
+				break
+			}
+			var fresh *auth.User
+			if fresh, err = p.cfg.SignIn.SyncDomainAccount(ctx, u.Principal); err == nil {
+				if fresh.ID != u.ID {
+					err = auth.ErrAccountReplaced
+				} else {
+					u = fresh
+				}
+			}
+		default:
+			if p.cfg.SignIn != nil && p.cfg.SignIn.Users != nil {
+				p.cfg.SignIn.Users.TouchLogin(ctx, u.ID)
+			}
+		}
+		if err == nil && p.adminRefused(r, u) {
 			err = errors.New("an administrator from a public address")
-		case u.IdentitySource() == auth.SourceDomain && p.cfg.SignIn != nil && p.cfg.SignIn.Domain != nil:
-			err = p.cfg.SignIn.CheckDomainAccount(ctx, u)
 		}
 	}
 	if err != nil {
