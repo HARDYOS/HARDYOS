@@ -99,7 +99,8 @@ export interface paths {
          *
          *     Two-factor sign-in (decisions 440-449): when the password is right
          *     but a second step is needed, the answer is 202 with a challenge:
-         *     `totp` (an authenticator or recovery code, `POST /auth/login/2fa`),
+         *     `totp` (an authenticator or recovery code, `POST /auth/login/2fa`, or
+         *     a passkey, `POST /auth/login/passkey`, decisions 540-549),
          *     `enroll` (an administrator past the grace period at home sets one
          *     up now, `POST /auth/login/enroll`), or `setup_code` (from outside
          *     without two-factor sign-in: only an administrator's one-time setup
@@ -228,6 +229,226 @@ export interface paths {
          * @description Every other session of the account ends. The recovery codes are shown only here.
          */
         post: operations["loginEnrollConfirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/login/passkey/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start the passkey ceremony of a second step again
+         * @description For a `totp` challenge of an account with a passkey that works at this address (the 202 answer already carries the first options). 409 `passkey_unavailable` where passkeys don't work (decision 542).
+         */
+        post: operations["loginPasskeyOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/login/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish a sign-in with a passkey as the second factor
+         * @description Passkeys (decisions 540-549) satisfy the two-factor rule wherever an
+         *     authenticator code does. The answer must be for this challenge's
+         *     ceremony (single use, 5 minutes), from this address's origin, signed
+         *     by one of the account's passkeys, with a counter that went up (a
+         *     counter that went back turns the passkey off: `passkey_refused`).
+         *     Failures count per account and place like codes (decision 545).
+         */
+        post: operations["loginPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/login/enroll/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start adding a passkey during sign-in (instead of an authenticator)
+         * @description For an `enroll` challenge, or a `setup_code` challenge with the administrator's one-time code.
+         */
+        post: operations["loginEnrollPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/login/enroll/passkey/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn on two-factor sign-in with a first passkey and sign in
+         * @description Every other session of the account ends. The recovery codes are shown only here.
+         */
+        post: operations["loginEnrollPasskeyConfirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkey/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a sign-in with a passkey and no password
+         * @description No account is named; the authenticator offers its passkeys for this server. At most 30 starts per address in 5 minutes; failed sign-ins count in the password sign-in's address buckets.
+         */
+        post: operations["passwordlessOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkey/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish a sign-in with a passkey and no password
+         * @description Only a passkey its owner allowed to sign in on its own, and only when the authenticator verified the person now (PIN, fingerprint, face); then it counts as both factors (decision 541). A turned-off, locked or expired account is refused.
+         */
+        post: operations["passwordlessLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your passkeys, and whether they work at this address */
+        get: operations["listPasskeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkeys/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start adding a passkey (password checked again) */
+        post: operations["registerPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkeys/register/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep the new passkey
+         * @description Attestation "none"; only the credential id, public key, counter, model (AAGUID), transports and flags are kept. The first second factor of an account turns two-factor sign-in on, ends every other session and returns recovery codes (shown once).
+         */
+        post: operations["registerPasskeyConfirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkeys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename a passkey, or let it sign in without the password (password checked again to turn that on) */
+        patch: operations["updatePasskey"];
+        trace?: never;
+    };
+    "/auth/passkeys/{id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove one of your passkeys (password checked again)
+         * @description Every other session ends. An administrator can't remove their only second factor (403 `required`); anyone else left without one has two-factor sign-in off.
+         */
+        post: operations["removePasskey"];
         delete?: never;
         options?: never;
         head?: never;
@@ -550,6 +771,47 @@ export interface paths {
         post?: never;
         /** Revoke an account's app password (admin, audited) */
         delete: operations["deleteUserAppPassword"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{id}/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        /** An account's passkeys (admin) */
+        get: operations["listUserPasskeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{id}/passkeys/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove an account's passkeys (admin, typed confirmation, audited)
+         * @description One passkey or all of them. The account is signed out everywhere and its app sign-ins are revoked; an administrator left without a second factor sets one up at the next sign-in (no new grace period).
+         */
+        post: operations["removeUserPasskeys"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -7199,7 +7461,12 @@ export interface components {
             password: string;
         };
         TwoFactorStatus: {
+            /** @description An authenticator app is set up */
             enabled: boolean;
+            /** @description How many passkeys the account has */
+            passkeys: number;
+            /** @description The account has a second factor (an authenticator app or a passkey): two-factor sign-in is on */
+            active: boolean;
             /** Format: date-time */
             enabledAt: string | null;
             recoveryCodesLeft: number;
@@ -7229,10 +7496,21 @@ export interface components {
         LoginChallenge: {
             /** @description Send it with the next step; good for 10 minutes and 5 tries */
             challenge: string;
-            /** @enum {string} */
+            /**
+             * @description `totp` means a second factor: an authenticator code, a passkey or a recovery code (see factors)
+             * @enum {string}
+             */
             step: "totp" | "enroll" | "setup_code";
             /** Format: date-time */
             expiresAt: string;
+            /** @description The factors the account has for a `totp` step, or may set up for an enrollment step */
+            factors: ("totp" | "passkey" | "recovery")[];
+            /** @description Options for navigator.credentials.get when one of the account's passkeys works at this address (POST /auth/login/passkey) */
+            passkey?: {
+                [key: string]: unknown;
+            };
+            /** @description Why passkeys don't work at this address */
+            passkeyNote?: string;
         };
         SecondFactorRequest: {
             challenge: string;
@@ -7243,6 +7521,93 @@ export interface components {
             challenge: string;
             /** @description Needed for a `setup_code` challenge */
             setupCode?: string;
+        };
+        ChallengeRequest: {
+            challenge: string;
+        };
+        PasskeyOptions: {
+            /** @description The publicKey member for navigator.credentials.create or get (binary members base64url-encoded) */
+            options: {
+                [key: string]: unknown;
+            };
+            /** @description A passwordless sign-in's token (send it back with the answer) */
+            token?: string;
+        };
+        LoginPasskeyRequest: {
+            challenge: string;
+            /** @description The PublicKeyCredential as JSON (binary members base64url) */
+            credential: {
+                [key: string]: unknown;
+            };
+        };
+        PasswordlessRequest: {
+            token: string;
+            credential: {
+                [key: string]: unknown;
+            };
+        };
+        PasskeyConfirmRequest: {
+            /** @description The sign-in challenge (only at sign-in) */
+            challenge?: string;
+            name: string;
+            /** @description Let it sign in on its own (needs user verification now and at every such sign-in) */
+            passwordless?: boolean;
+            credential: {
+                [key: string]: unknown;
+            };
+        };
+        PasskeyUpdateRequest: {
+            name?: string;
+            passwordless?: boolean;
+            /** @description Needed to turn passwordless on */
+            password?: string;
+        };
+        Passkey: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            passwordless: boolean;
+            /** @description The authenticator verified the person when it was added (only then can it be passwordless) */
+            userVerified: boolean;
+            /** @description Backup-eligible (a phone or password-manager passkey rather than a security key) */
+            synced: boolean;
+            /** @description The authenticator model's id (empty when it gives none) */
+            aaguid: string;
+            transports: string[];
+            /** @description The base domain it was made for; it works only on names under it */
+            rpId: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt: string | null;
+            lastUsedIp: string;
+            /**
+             * Format: date-time
+             * @description Its counter went backwards (it may have been copied); it no longer works
+             */
+            cloneWarningAt: string | null;
+        };
+        PasskeyList: {
+            passkeys: components["schemas"]["Passkey"][];
+            /** @description Passkeys can be added and used at this address */
+            available: boolean;
+            rpId?: string;
+            /** @description Why they can't here */
+            note?: string;
+        };
+        PasskeyAdded: {
+            passkey: components["schemas"]["Passkey"];
+            /** @description Only when this passkey turned two-factor sign-in on (shown once) */
+            recoveryCodes?: string[];
+        };
+        RemoveUserPasskeysRequest: {
+            /** @description The account's username */
+            confirm: string;
+            /**
+             * Format: int64
+             * @description Only this passkey (absent: all)
+             */
+            passkeyId?: number;
         };
         QRCode: {
             /** @description Modules on a side */
@@ -12565,6 +12930,338 @@ export interface operations {
             };
         };
     };
+    loginPasskeyOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChallengeRequest"];
+            };
+        };
+        responses: {
+            /** @description Options for navigator.credentials.get */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    loginPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginPasskeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in; session cookie set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description `passkey_refused` or `challenge_expired` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `passkey_expired` (start again) or `passkey_unavailable` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Too many failed passkey answers from this place; see Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    loginEnrollPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginEnrollRequest"];
+            };
+        };
+        responses: {
+            /** @description Options for navigator.credentials.create */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    loginEnrollPasskeyConfirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in; session cookie set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    passwordlessOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Options for navigator.credentials.get and the token to send back */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            /** @description Too many; see Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    passwordlessLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordlessRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in; session cookie set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description `passkey_refused` or `bad_credentials` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: components["responses"]["Conflict"];
+            /** @description Too many failed sign-ins; see Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listPasskeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Passkeys */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyList"];
+                };
+            };
+        };
+    };
+    registerPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Options for navigator.credentials.create */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    registerPasskeyConfirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyAdded"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updatePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passkey"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    removePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     getTwoFactor: {
         parameters: {
             query?: never;
@@ -13058,6 +13755,57 @@ export interface operations {
                 };
                 content?: never;
             };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listUserPasskeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Passkeys */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passkey"][];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    removeUserPasskeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveUserPasskeysRequest"];
+            };
+        };
+        responses: {
+            /** @description The account afterwards */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            400: components["responses"]["Invalid"];
             404: components["responses"]["NotFound"];
         };
     };

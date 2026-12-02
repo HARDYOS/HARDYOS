@@ -110,6 +110,14 @@ func (p *Provider) servePage(w http.ResponseWriter, r *http.Request, rest, base 
 			return true
 		}
 		p.secondFactorPost(w, r, base, strings.TrimPrefix(rest, "/login/"))
+	case rest == "/login/passkey" || rest == "/login/passkey-enroll" || rest == "/login/passkey-signin":
+		w.Header().Set("Content-Security-Policy", pageCSP)
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return true
+		}
+		p.passkeyPost(w, r, base, strings.TrimPrefix(rest, "/login/"))
 	case rest == "/consent":
 		w.Header().Set("Content-Security-Policy", pageCSP)
 		w.Header().Set("Cache-Control", "no-store")
@@ -153,7 +161,8 @@ func (p *Provider) servePage(w http.ResponseWriter, r *http.Request, rest, base 
 
 func (p *Provider) asset(w http.ResponseWriter, r *http.Request, name string) {
 	types := map[string]string{"style.css": "text/css; charset=utf-8", "mark.svg": "image/svg+xml",
-		"jakarta-400.woff2": "font/woff2", "jakarta-600.woff2": "font/woff2", "jakarta-700.woff2": "font/woff2"}
+		"jakarta-400.woff2": "font/woff2", "jakarta-600.woff2": "font/woff2", "jakarta-700.woff2": "font/woff2",
+		"passkey.js": "text/javascript; charset=utf-8"}
 	ct, ok := types[name]
 	if !ok || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		http.NotFound(w, r)
@@ -201,9 +210,25 @@ type page struct {
 	Secret    string
 	Codes     []string
 	SetupCode bool
+	// Passkeys (decisions 540-549): the options for
+	// navigator.credentials (JSON, read by assets/passkey.js), "get" or
+	// "create", where the answer is posted, its form's CSRF value, why
+	// passkeys don't work here, whether the account has an authenticator
+	// app, and whether the setup page may offer a passkey.
+	PasskeyOptions string
+	PasskeyMode    string
+	PasskeyAction  string
+	PasskeyCSRF    string
+	PasskeyNote    string
+	TOTP           bool
+	PasskeyEnroll  bool
 }
 
 func (p *Provider) render(w http.ResponseWriter, status int, pg *page) {
+	if pg.PasskeyOptions != "" {
+		// Only pages that offer a passkey run the provider's own script.
+		w.Header().Set("Content-Security-Policy", pageCSPPasskey)
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := pageTmpl.Execute(w, pg); err != nil {
@@ -407,7 +432,7 @@ func (p *Provider) loginPage(w http.ResponseWriter, r *http.Request, base string
 			return
 		}
 	}
-	p.loginForm(w, http.StatusOK, base, a, c, b, loginHint(a.LoginHint), "")
+	p.loginForm(w, r, http.StatusOK, base, a, c, b, loginHint(a.LoginHint), "")
 }
 
 func loginHint(h string) string {
@@ -456,7 +481,7 @@ func fresh(a *authRequest, authTime, now time.Time) bool {
 	return now.Sub(authTime) <= time.Duration(*a.MaxAge)*time.Second
 }
 
-func (p *Provider) loginForm(w http.ResponseWriter, status int, base string, a *authRequest, c *Client, browser, username, msg string) {
+func (p *Provider) loginForm(w http.ResponseWriter, r *http.Request, status int, base string, a *authRequest, c *Client, browser, username, msg string) {
 	domain := p.cfg.SignIn.Domain != nil
 	notice := ""
 	if !p.loadSettings(context.Background()).localAccounts {
@@ -464,7 +489,9 @@ func (p *Provider) loginForm(w http.ResponseWriter, status int, base string, a *
 	}
 	p.render(w, status, &page{Kind: "login", Base: base, Title: "Sign in to " + c.Name, Heading: "Sign in",
 		Lead: "to continue to " + c.Name, Client: c.Name, AppHost: appHost(a.RedirectURI), ID: a.ID,
-		CSRF: p.mac("login", a.ID, browser), Username: username, Error: msg, Notice: notice, Domain: domain})
+		CSRF: p.mac("login", a.ID, browser), Username: username, Error: msg, Notice: notice, Domain: domain,
+		PasskeyOptions: p.passwordlessBox(r, a, browser), PasskeyMode: "get", PasskeyAction: "/login/passkey-signin",
+		PasskeyCSRF: p.mac("passkey-signin", a.ID, browser)})
 }
 
 func appHost(redirect string) string {
@@ -518,7 +545,7 @@ func (p *Provider) loginPost(w http.ResponseWriter, r *http.Request, base string
 			if public {
 				msg = fmt.Sprintf("Too many failed sign-ins. Try again in %d seconds.", int(math.Ceil(wait.Seconds())))
 			}
-			p.loginForm(w, http.StatusTooManyRequests, base, a, c, b, name, msg)
+			p.loginForm(w, r, http.StatusTooManyRequests, base, a, c, b, name, msg)
 			return
 		}
 	}
@@ -535,7 +562,7 @@ func (p *Provider) loginPost(w http.ResponseWriter, r *http.Request, base string
 		p.audit(ctx, ip, u, "oidc.signin", c.Name, audit.Denied, "an administrator from a public address"+publicNote(public))
 		lim.Fail(prefix + "ip:" + ip)
 		lim.Fail(prefix + userKey)
-		p.loginForm(w, http.StatusUnauthorized, base, a, c, b, name, uniformFailure)
+		p.loginForm(w, r, http.StatusUnauthorized, base, a, c, b, name, uniformFailure)
 		return
 	}
 	if err != nil {
@@ -565,7 +592,7 @@ func (p *Provider) loginPost(w http.ResponseWriter, r *http.Request, base string
 			lim.Fail(prefix + userKey)
 		}
 		p.audit(ctx, ip, nil, "oidc.signin", c.Name, audit.Failure, strings.ReplaceAll(code, "_", " ")+" ("+name+")"+publicNote(public))
-		p.loginForm(w, status, base, a, c, b, name, msg)
+		p.loginForm(w, r, status, base, a, c, b, name, msg)
 		return
 	}
 	lim.Succeed(prefix + "ip:" + ip)
@@ -625,7 +652,7 @@ func (p *Provider) proceed(w http.ResponseWriter, r *http.Request, base string, 
 			Heading: "You can't use " + c.Name, Lead: sentence(err.Error()), Link: back, LinkText: "Back to " + c.Name})
 		return
 	}
-	sub, err := p.subjectFor(ctx, u, strings.HasPrefix(how, "password"))
+	sub, err := p.subjectFor(ctx, u, strings.HasPrefix(how, "password") || strings.HasPrefix(how, "passkey"))
 	if errors.Is(err, auth.ErrAccountReplaced) {
 		// This browser's sign-in was the previous owner of the name's.
 		p.endSession(w, r)
@@ -637,10 +664,7 @@ func (p *Provider) proceed(w http.ResponseWriter, r *http.Request, base string, 
 		p.problem(w, base, http.StatusServiceUnavailable, "Can't sign you in right now", sentence(ErrNoSubject.Error()))
 		return
 	}
-	amr := []string{"pwd"}
-	if mfa {
-		amr = append(amr, "otp", "mfa")
-	}
+	amr := amrFor(how, mfa)
 	a.UserID, a.Subject, a.AuthTime, a.AMR = u.ID, sub, authTime.UTC(), amr
 	a.Outside = p.outside(r)
 	// A sign-in for an app on another device (Immich's phone app, through

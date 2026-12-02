@@ -163,8 +163,6 @@ enroll their own authenticator.
 - Two-factor changes are synchronous and audited under decision 69's exception
   (no job). Enrollment starts are audited too.
 
-## 7. Passkeys later
+## 7. Passkeys
 
-`auth.MFA.Verify` takes a typed factor (`FactorTOTP`, `FactorRecovery`). A
-`FactorWebAuthn` and a `user_webauthn` table slot in beside them, and the
-challenge's `step` already tells the sign-in pages what to ask for.
+Built in Phase 10: see [passkeys.md](passkeys.md) (decisions 540-549).

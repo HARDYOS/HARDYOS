@@ -199,6 +199,12 @@ type Server struct {
 	mfa        *auth.MFA
 	appPw      *auth.AppPasswords
 	challenges *auth.Challenges
+	// passkeys are WebAuthn passkeys (decisions 540-549);
+	// passkeyRPOverride replaces passkeyRP in tests.
+	passkeys          *auth.Passkeys
+	passkeyRPOverride func(*http.Request) (auth.RP, string)
+	// pkOpts bounds passwordless starts per address.
+	pkOpts *auth.LoginLimiter
 	// inside knows this server's LAN networks and router (inside.go).
 	inside insideNets
 }

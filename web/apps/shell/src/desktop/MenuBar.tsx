@@ -224,7 +224,7 @@ function UserMenu({ user }: { user: User }) {
             </button>
           )}
           <button type="button" role="menuitem" className="menu-item" onClick={() => { setOpen(false); setTwoFactor(true); }}>
-            <ShieldIcon size={16} /> Two-factor sign-in
+            <ShieldIcon size={16} /> Security
             {grace && <span className="menu-item__note">{grace}</span>}
           </button>
           <button type="button" role="menuitem" className="menu-item" onClick={() => logout.mutate()}>

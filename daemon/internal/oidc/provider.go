@@ -154,6 +154,12 @@ type Config struct {
 	// provider's pages: everything signed in before ends (desktop, app
 	// windows, WebDAV, Office). nil: EndSessions.
 	SecondFactorSet func(ctx context.Context, userID int64)
+	// Passkeys are WebAuthn passkeys (decisions 540-549) and PasskeyRP the
+	// relying party for a request, or why passkeys don't work there (nil:
+	// nowhere). The pages that use them load one script of the provider's
+	// own; every other page stays script-free.
+	Passkeys  *auth.Passkeys
+	PasskeyRP func(r *http.Request) (auth.RP, string)
 	// Insecure allows an http:// issuer (development without TLS).
 	Insecure bool
 	Log      *slog.Logger

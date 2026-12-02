@@ -7,6 +7,7 @@ import { KeyIcon, PlusIcon, ShieldIcon, TrashIcon } from "../icons";
 import { Alert, Badge, Button, Field, IconButton, Loading, TextInput } from "../ui";
 import { ConfirmDialog, Dialog } from "../ui/Dialog";
 import { toast } from "../ui/toasts";
+import { NewPasskeyForm, PasskeysSection } from "./Passkeys";
 import { SCOPE_LABELS, codeReady, recoveryCodesText, totpReady } from "./twoFactorRules";
 
 /** The enrollment QR code, drawn from the server's path data (no image requests). */
@@ -114,13 +115,13 @@ export function EnrollSteps({
 type Action = "enroll" | "replace" | "recovery" | "disable";
 
 const ACTION_TITLES: Record<Action, string> = {
-  enroll: "Set up two-factor sign-in",
+  enroll: "Set up an authenticator app",
   replace: "Set up a new authenticator",
   recovery: "New recovery codes",
-  disable: "Turn off two-factor sign-in",
+  disable: "Turn off the authenticator app",
 };
 
-/** Your account's two-factor sign-in and app passwords (account menu). */
+/** Account menu › Security: two-factor sign-in (authenticator app and passkeys) and app passwords. */
 export function TwoFactorDialog({ user, onClose }: { user: User; onClose: () => void }) {
   const qc = useQueryClient();
   const status = useQuery({ queryKey: ["2fa"], queryFn: () => unwrap(api.GET("/auth/2fa")) });
@@ -157,7 +158,7 @@ export function TwoFactorDialog({ user, onClose }: { user: User; onClose: () => 
         refresh();
       }
       if ("disabled" in r) {
-        toast("success", "Two-factor sign-in is off");
+        toast("success", "The authenticator app is off");
         setAction(null);
         refresh();
       }
@@ -192,7 +193,7 @@ export function TwoFactorDialog({ user, onClose }: { user: User; onClose: () => 
   else if (codes) body = <RecoveryCodesView codes={codes} who={who} />;
   else if (enrollment) body = <EnrollSteps enrollment={enrollment} busy={confirm.isPending} error={confirm.error} onConfirm={(c) => confirm.mutate(c)} />;
   else if (action) {
-    const needsCode = action !== "enroll";
+    const needsCode = action !== "enroll" && !!st?.enabled;
     body = (
       <form
         className="stack"
@@ -203,7 +204,9 @@ export function TwoFactorDialog({ user, onClose }: { user: User; onClose: () => 
       >
         <p className="small muted" style={{ margin: 0 }}>
           {action === "disable"
-            ? "Signing in from outside your home network won't work any more until you set it up again."
+            ? st && st.passkeys > 0
+              ? "Your passkeys and recovery codes keep working."
+              : "Signing in from outside your home network won't work any more until you set it up again."
             : "Enter your password to go on."}
         </p>
         <Field label="Password">
@@ -228,7 +231,7 @@ export function TwoFactorDialog({ user, onClose }: { user: User; onClose: () => 
       <div className="stack">
         <div className="row tfa-status">
           <ShieldIcon size={20} />
-          {st.enabled ? <Badge tone="good">On</Badge> : <Badge tone={st.required ? "warn" : "neutral"}>Off</Badge>}
+          {st.active ? <Badge tone="good">Two-factor sign-in on</Badge> : <Badge tone={st.required ? "warn" : "neutral"}>Two-factor sign-in off</Badge>}
           {st.locked && <Badge tone="bad">Codes from outside off</Badge>}
         </div>
         {st.notice && (
@@ -242,6 +245,7 @@ export function TwoFactorDialog({ user, onClose }: { user: User; onClose: () => 
             two-factor sign-in). Recovery codes work everywhere.
           </p>
         )}
+        <strong>Authenticator app</strong>
         {st.enabled ? (
           <p className="small muted" style={{ margin: 0 }}>
             Turned on {relativeTime(st.enabledAt)} · <span className="num">{st.recoveryCodesLeft}</span> recovery codes left
@@ -254,9 +258,10 @@ export function TwoFactorDialog({ user, onClose }: { user: User; onClose: () => 
           </p>
         ) : (
           <p className="small muted" style={{ margin: 0 }}>
-            After your password, HardyOS asks for a code from an app on your phone. It's needed whenever you sign in from outside your home network
-            {st.required ? ", and administrators must always use it" : ""}.
-            {st.graceUntil ? ` Set it up by ${dateTime(st.graceUntil)}.` : ""}
+            After your password, HardyOS asks for a code from an app on your phone, or for a passkey. A second factor is needed whenever you sign in from
+            outside your home network{st.required ? ", and administrators must always have one" : ""}.
+            {st.graceUntil ? ` Set one up by ${dateTime(st.graceUntil)}.` : ""}
+            {st.active ? ` ${st.recoveryCodesLeft} recovery codes left.` : ""}
           </p>
         )}
         <div className="row">
@@ -264,25 +269,29 @@ export function TwoFactorDialog({ user, onClose }: { user: User; onClose: () => 
             <>
               <Button onClick={() => setAction("recovery")}>New recovery codes</Button>
               <Button onClick={() => setAction("replace")}>New phone</Button>
-              {!st.required && (
+              {(!st.required || st.passkeys > 0) && (
                 <Button variant="danger" onClick={() => setAction("disable")}>
                   Turn off
                 </Button>
               )}
             </>
           ) : (
-            <Button variant="primary" onClick={() => setAction("enroll")}>
-              Set up two-factor sign-in
-            </Button>
+            <>
+              <Button variant={st.active ? "secondary" : "primary"} onClick={() => setAction("enroll")}>
+                Set up an authenticator app
+              </Button>
+              {st.active && <Button onClick={() => setAction("recovery")}>New recovery codes</Button>}
+            </>
           )}
         </div>
-        {user.source === "domain" && <AppPasswords enrolled={st.enabled} />}
+        <PasskeysSection user={user} onCodes={setCodes} />
+        {user.source === "domain" && <AppPasswords enrolled={st.active} />}
       </div>
     );
   }
 
   return (
-    <Dialog title={action ? ACTION_TITLES[action] : "Two-factor sign-in"} onClose={onClose} width={520}
+    <Dialog title={action ? ACTION_TITLES[action] : "Security"} onClose={onClose} width={560}
       footer={codes ? <Button variant="primary" onClick={reset}>I've saved them</Button> : <Button onClick={onClose}>Close</Button>}
     >
       {body}
@@ -421,6 +430,8 @@ export function EnrollRequired({ user, onSignOut }: { user: User; onSignOut: () 
   const [password, setPassword] = useState("");
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
+  const [withPasskey, setWithPasskey] = useState(false);
+  const passkeys = useQuery({ queryKey: ["passkeys"], queryFn: () => unwrap(api.GET("/auth/passkeys")) });
   const start = useMutation({
     mutationFn: () => unwrap(api.POST("/auth/2fa/enroll", { body: { password } })),
     onSuccess: (e) => {
@@ -440,7 +451,7 @@ export function EnrollRequired({ user, onSignOut }: { user: User; onSignOut: () 
       <div className="lock-card glass lock-card--wide" aria-label="Set up two-factor sign-in">
         <div className="lock-card__heading">
           <h1>Set up two-factor sign-in</h1>
-          <p>Administrators must use an authenticator app. Set it up now to continue to the desktop.</p>
+          <p>Administrators must use two-factor sign-in: an authenticator app or a passkey. Set one up now to continue to the desktop.</p>
         </div>
         {codes ? (
           <>
@@ -451,6 +462,18 @@ export function EnrollRequired({ user, onSignOut }: { user: User; onSignOut: () 
           </>
         ) : enrollment ? (
           <EnrollSteps enrollment={enrollment} busy={confirm.isPending} error={confirm.error} onConfirm={(c) => confirm.mutate(c)} />
+        ) : withPasskey ? (
+          <NewPasskeyForm
+            needPassword
+            submitLabel="Add passkey"
+            onCancel={() => setWithPasskey(false)}
+            start={async (pw) => (await unwrap(api.POST("/auth/passkeys/register", { body: { password: pw } }))).options as Record<string, unknown>}
+            finish={async (name, passwordless, credential) => {
+              const r = await unwrap(api.POST("/auth/passkeys/register/confirm", { body: { name, passwordless, credential } }));
+              if (r.recoveryCodes?.length) setCodes(r.recoveryCodes);
+              else void qc.invalidateQueries({ queryKey: ["me"] });
+            }}
+          />
         ) : (
           <form
             className="stack"
@@ -464,8 +487,17 @@ export function EnrollRequired({ user, onSignOut }: { user: User; onSignOut: () 
             </Field>
             {start.error && <Alert tone="bad">{errorMessage(start.error)}</Alert>}
             <Button type="submit" variant="primary" className="btn--block btn--lg" busy={start.isPending} disabled={!password}>
-              Continue
+              Set up an authenticator app
             </Button>
+            {passkeys.data?.available ? (
+              <Button className="btn--block" onClick={() => setWithPasskey(true)}>
+                Use a passkey instead
+              </Button>
+            ) : passkeys.data?.note ? (
+              <p className="small muted" style={{ margin: 0 }}>
+                {passkeys.data.note}
+              </p>
+            ) : null}
           </form>
         )}
         <Button onClick={onSignOut}>Sign out</Button>

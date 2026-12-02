@@ -125,6 +125,48 @@ them), then set it up again at the next sign-in from home. Setting up a new
 phone yourself also signs out everything else, apps included. After restoring a server from the recovery kit your
 authenticator keeps working (the keys come back with it).
 
+### Passkeys and security keys
+
+A **passkey** (on your phone or computer, or in a password manager) or a
+**security key** (YubiKey and the like) works instead of the code from your
+authenticator app, everywhere one is asked for: the desktop, the sign-in
+page in front of apps, from outside, and for administrators who must have a
+second factor (a passkey alone is enough).
+
+- Add them in the account menu › **Security** › *Passkeys* › **Add**: give
+  it a name, enter your password, and confirm on the device. Rename or
+  remove them there (removing asks for your password and signs out
+  everything else).
+- Your first passkey turns two-factor sign-in on if it wasn't: you get **10
+  recovery codes** (save them), and everything else signed in is signed out.
+- **Sign in without a password**: tick *Also sign in with this passkey
+  alone* (or turn it on later; that asks for your password). Then *Sign in
+  with a passkey* on the sign-in screen (or the sign-in page in front of
+  apps) needs no username or password. It only works if the passkey checks
+  your PIN, fingerprint or face, every time; a security key without a PIN
+  can't do it. Password and code keep working.
+- **Where they work**: passkeys belong to your base domain (Control Panel ›
+  Remote Access, e.g. `home.example.net`) and work only at
+  `https://<desktop>.<base>` (for example `https://nas.home.example.net`)
+  and `https://sso.<base>`, at home once the hostnames are on (Control Panel
+  › Hostnames, with their certificate) and through Remote Access. At a LAN
+  address (`https://192.168.1.10`), a plain name (`https://nas`) or with
+  the self-signed certificate, browsers refuse passkeys: use your
+  authenticator app or a recovery code there. If the base domain changes,
+  add your passkeys again.
+- **Several servers in a cluster**: each server keeps its own passkeys. On
+  the cluster desktop you sign in once on one server, so its passkey is
+  enough; to sign in on another server directly, add a passkey there too
+  (your phone keeps one per server, shown with the server's name).
+- **A copied passkey**: if a passkey signs in with a counter lower than
+  before, it may have been copied. HardyOS turns it off, tells you and the
+  administrators; remove it and add it again.
+- **Lost phone or key**: remove it in Security from another device, use a
+  recovery code, or ask an administrator: Users & Groups › the key button
+  removes one or all of someone's passkeys (type the username to confirm;
+  it signs them out everywhere and is in the audit log). *Reset two-factor
+  sign-in* removes passkeys too.
+
 ### App passwords
 
 Mail apps (IMAP and SMTP), mapped drives (WebDAV), SFTP apps and calendar

@@ -3,8 +3,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { ApiFailure, api, errorMessage, unwrap } from "../api";
 import { useCreateFirstAdmin, useLogin, useLoginCode, useSetupStatus } from "../hooks/session";
+import { NewPasskeyForm, PasskeySignIn, PasskeyStep } from "./Passkeys";
 import { EnrollSteps, RecoveryCodesView } from "./TwoFactor";
-import { codeReady, isChallenge, setupCodeReady } from "./twoFactorRules";
+import { codeReady, isChallenge, secondStepText, setupCodeReady } from "./twoFactorRules";
 import { BrandIcon, BrandMark } from "../brand";
 import { PowerIcon, RestartIcon } from "../icons";
 import { Alert, Button, Field, TextInput } from "../ui";
@@ -50,6 +51,7 @@ function Footer({ hostname }: { hostname?: string }) {
 }
 
 export function LoginScreen() {
+  const qc = useQueryClient();
   const login = useLogin();
   const setup = useSetupStatus();
   const domain = setup.data?.domainSignIn === true;
@@ -111,6 +113,7 @@ export function LoginScreen() {
         <Button type="submit" variant="primary" className="btn--block btn--lg" busy={login.isPending}>
           Sign in
         </Button>
+        <PasskeySignIn onSignedIn={(u) => qc.setQueryData(["me"], u)} />
       </form>
       <Footer />
     </div>
@@ -119,7 +122,10 @@ export function LoginScreen() {
 
 /** The second step: a code from the authenticator app, or a recovery code. */
 function CodeStep({ challenge, onBack }: { challenge: LoginChallenge; onBack: () => void }) {
+  const qc = useQueryClient();
   const send = useLoginCode();
+  const text = secondStepText(challenge);
+  const totp = (challenge.factors ?? ["totp"]).includes("totp");
   const [code, setCode] = useState("");
   const expired = send.error instanceof ApiFailure && send.error.code === "challenge_expired";
   function submit(e: FormEvent) {
@@ -129,21 +135,25 @@ function CodeStep({ challenge, onBack }: { challenge: LoginChallenge; onBack: ()
   return (
     <form className="lock-card glass" onSubmit={submit} aria-label="Two-factor sign-in">
       <div className="lock-card__heading">
-        <h1>Enter your code</h1>
-        <p>Open your authenticator app and enter the 6-digit code for HardyOS.</p>
+        <h1>{text.heading}</h1>
+        <p>{text.lead}</p>
       </div>
-      <Field label="Code" hint="Lost your phone? Enter one of your recovery codes instead.">
+      {challenge.passkey && !expired && (
+        <PasskeyStep challenge={challenge.challenge} options={challenge.passkey} onSignedIn={(u) => qc.setQueryData(["me"], u)} />
+      )}
+      {challenge.passkeyNote && !challenge.passkey && <Alert tone="info">{challenge.passkeyNote}</Alert>}
+      <Field label={text.codeLabel} hint={text.codeHint}>
         {(id) => (
           <TextInput
             id={id}
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            inputMode="numeric"
+            inputMode={totp ? "numeric" : "text"}
             autoComplete="one-time-code"
             autoCapitalize="none"
             spellCheck={false}
             className="input tfa-code-input"
-            autoFocus
+            autoFocus={!challenge.passkey}
             required
           />
         )}
@@ -154,7 +164,7 @@ function CodeStep({ challenge, onBack }: { challenge: LoginChallenge; onBack: ()
           Sign in again
         </Button>
       ) : (
-        <Button type="submit" variant="primary" className="btn--block btn--lg" busy={send.isPending} disabled={!codeReady(code)}>
+        <Button type="submit" variant={challenge.passkey ? "secondary" : "primary"} className="btn--block btn--lg" busy={send.isPending} disabled={!codeReady(code)}>
           Continue
         </Button>
       )}
@@ -168,8 +178,10 @@ function CodeStep({ challenge, onBack }: { challenge: LoginChallenge; onBack: ()
 function EnrollStep({ challenge, username, onBack }: { challenge: LoginChallenge; username: string; onBack: () => void }) {
   const qc = useQueryClient();
   const needsSetupCode = challenge.step === "setup_code";
+  const passkeyOK = (challenge.factors ?? []).includes("passkey");
   const [setupCode, setSetupCode] = useState("");
   const [result, setResult] = useState<EnrollResult | null>(null);
+  const [withPasskey, setWithPasskey] = useState(false);
   const start = useMutation({
     mutationFn: () => unwrap(api.POST("/auth/login/enroll", { body: { challenge: challenge.challenge, setupCode: needsSetupCode ? setupCode : undefined } })),
   });
@@ -187,6 +199,27 @@ function EnrollStep({ challenge, username, onBack }: { challenge: LoginChallenge
         <Button variant="primary" className="btn--block btn--lg" onClick={() => qc.setQueryData(["me"], result.user)}>
           I've saved them — continue
         </Button>
+      </div>
+    );
+  }
+  if (withPasskey) {
+    return (
+      <div className="lock-card glass lock-card--wide">
+        <div className="lock-card__heading">
+          <h1>Add a passkey</h1>
+          <p>Your phone, computer or security key will ask you to confirm.</p>
+        </div>
+        <NewPasskeyForm
+          submitLabel="Add passkey and sign in"
+          onCancel={() => setWithPasskey(false)}
+          start={async () =>
+            (await unwrap(api.POST("/auth/login/enroll/passkey", { body: { challenge: challenge.challenge, setupCode: needsSetupCode ? setupCode : undefined } })))
+              .options as Record<string, unknown>
+          }
+          finish={async (name, passwordless, credential) => {
+            setResult(await unwrap(api.POST("/auth/login/enroll/passkey/confirm", { body: { challenge: challenge.challenge, name, passwordless, credential } })));
+          }}
+        />
       </div>
     );
   }
@@ -215,7 +248,7 @@ function EnrollStep({ challenge, username, onBack }: { challenge: LoginChallenge
         <p>
           {needsSetupCode
             ? "Signing in from outside your home network needs two-factor sign-in, and your account hasn't set it up. Set it up at home, or enter the one-time setup code an administrator gave you."
-            : "Administrators must use an authenticator app. Set it up now to continue."}
+            : "Administrators must use two-factor sign-in: an authenticator app or a passkey. Set one up now to continue."}
         </p>
       </div>
       {needsSetupCode && (
@@ -227,6 +260,12 @@ function EnrollStep({ challenge, username, onBack }: { challenge: LoginChallenge
       <Button type="submit" variant="primary" className="btn--block btn--lg" busy={start.isPending} disabled={needsSetupCode && !setupCodeReady(setupCode)}>
         Set up an authenticator
       </Button>
+      {passkeyOK && (
+        <Button className="btn--block" disabled={needsSetupCode && !setupCodeReady(setupCode)} onClick={() => setWithPasskey(true)}>
+          Use a passkey instead
+        </Button>
+      )}
+      {challenge.passkeyNote && !passkeyOK && <p className="small muted">{challenge.passkeyNote}</p>}
       <Button onClick={onBack}>Back</Button>
     </form>
   );

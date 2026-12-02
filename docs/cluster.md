@@ -176,7 +176,8 @@ to vote or delay changes, but can't forge or replay changes.
   apps of the other servers you may open under **On other servers**. The
   server running the app checks its access list on every request and every
   15 seconds on an open WebSocket; the entry server's two-factor rules hold
-  as for every relayed request. Idle windows close after 30 minutes. With
+  as for every relayed request. Passkeys are each server's own: one on the
+  entry server is enough for the whole cluster desktop (decision 543). Idle windows close after 30 minutes. With
   per-app hostnames, `<app>.<base>` works on every server: it serves the
   app wherever it runs (its own app first, then the cluster app's server,
   then the one other server that has it; an app on several other servers

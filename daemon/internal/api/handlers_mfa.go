@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -55,6 +56,8 @@ func (s *Server) newMFA() {
 	s.mfa = &auth.MFA{DB: s.cfg.DB, Sealer: secretSealer{src: src}, Notify: s.mfaNotify}
 	s.appPw = &auth.AppPasswords{DB: s.cfg.DB}
 	s.challenges = &auth.Challenges{}
+	s.passkeys = &auth.Passkeys{DB: s.cfg.DB, Ceremonies: &auth.Ceremonies{}, Notify: s.passkeyNotify}
+	s.pkOpts = &auth.LoginLimiter{MaxFailures: 30, Window: 5 * time.Minute, Lockout: 5 * time.Minute}
 }
 
 func (s *Server) totpIssuer() string {
@@ -91,6 +94,7 @@ func (s *Server) mfaRoutes() {
 	m.Handle("POST /api/v1/users/{id}/2fa/setup-code", s.admin(s.handleUser2FASetupCode))
 	m.Handle("GET /api/v1/users/{id}/app-passwords", s.admin(s.handleUserAppPasswords))
 	m.Handle("DELETE /api/v1/users/{id}/app-passwords/{pid}", s.admin(s.handleUserAppPasswordDelete))
+	s.passkeyRoutes()
 }
 
 // withMFA fills in u.TwoFactor.
@@ -153,6 +157,9 @@ func enrollOnlyPath(r *http.Request) bool {
 	case r.Method == http.MethodGet && p == "/api/v1/auth/me":
 	case r.Method == http.MethodGet && p == "/api/v1/auth/2fa":
 	case r.Method == http.MethodPost && (p == "/api/v1/auth/2fa/enroll" || p == "/api/v1/auth/2fa/confirm"):
+	// Or a passkey instead (decision 540).
+	case r.Method == http.MethodGet && p == "/api/v1/auth/passkeys":
+	case r.Method == http.MethodPost && (p == "/api/v1/auth/passkeys/register" || p == "/api/v1/auth/passkeys/register/confirm"):
 	default:
 		return false
 	}
@@ -166,6 +173,14 @@ type LoginChallenge struct {
 	Challenge string    `json:"challenge"`
 	Step      auth.Need `json:"step"`
 	ExpiresAt time.Time `json:"expiresAt"`
+	// Factors the account has for the step ("totp", "passkey",
+	// "recovery"), or may set up (enrollment).
+	Factors []string `json:"factors"`
+	// Passkey: the options for navigator.credentials.get when a passkey of
+	// the account works at this address (decision 540).
+	Passkey json.RawMessage `json:"passkey,omitempty"`
+	// PasskeyNote says why passkeys don't work here.
+	PasskeyNote string `json:"passkeyNote,omitempty"`
 }
 
 // afterPassword finishes a desktop sign-in whose password was right: a
@@ -199,7 +214,9 @@ func (s *Server) afterPassword(w http.ResponseWriter, r *http.Request, u *auth.U
 		note += "; from outside"
 	}
 	s.record(r, u, "auth.login.password", u.Username, audit.Success, note)
-	writeJSON(w, http.StatusAccepted, LoginChallenge{Challenge: tok, Step: need, ExpiresAt: exp})
+	lc := LoginChallenge{Challenge: tok, Step: need, ExpiresAt: exp, Factors: []string{}}
+	s.passkeyChallenge(r, u, &lc)
+	writeJSON(w, http.StatusAccepted, lc)
 }
 
 // challengeFor loads the challenge and account of a second step; it
@@ -245,6 +262,8 @@ func (s *Server) writeCodeError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnauthorized, "bad_setup_code", err.Error())
 	case errors.Is(err, auth.ErrNoPending):
 		writeError(w, http.StatusConflict, "no_pending", err.Error())
+	case errors.Is(err, auth.ErrNoAuthenticator):
+		writeError(w, http.StatusUnauthorized, "no_authenticator", err.Error())
 	case errors.Is(err, auth.ErrNotEnrolled):
 		writeError(w, http.StatusConflict, "not_enrolled", err.Error())
 	case errors.Is(err, auth.ErrBadCode):
@@ -507,8 +526,12 @@ func (s *Server) handle2FADisable(w http.ResponseWriter, r *http.Request, u *aut
 		return
 	}
 	if u.IsAdmin() {
-		writeError(w, http.StatusForbidden, "required", auth.ErrAdminMustKeep.Error())
-		return
+		// Administrators keep a second factor: the authenticator app can go
+		// only when a passkey is left (decision 544).
+		if n, err := s.passkeys.Count(r.Context(), u.ID); err != nil || n == 0 {
+			writeError(w, http.StatusForbidden, "required", auth.ErrAdminMustKeep.Error())
+			return
+		}
 	}
 	if !s.reauth(w, r, u, req.Password, "auth.2fa.disable") {
 		return
@@ -534,9 +557,21 @@ func (s *Server) handle2FARecoveryCodes(w http.ResponseWriter, r *http.Request, 
 	if !s.reauth(w, r, u, req.Password, "auth.2fa.recovery_codes") {
 		return
 	}
-	if _, err := s.mfa.Verify(r.Context(), u, req.Code, s.origin(r)); err != nil {
-		s.record(r, u, "auth.2fa.recovery_codes", u.Username, audit.Failure, err.Error())
-		s.writeCodeError(w, err)
+	totp, err := s.mfa.Enabled(r.Context(), u.ID)
+	if err != nil {
+		internalError(s, w, err)
+		return
+	}
+	if totp || req.Code != "" {
+		if _, err := s.mfa.Verify(r.Context(), u, req.Code, s.origin(r)); err != nil {
+			s.record(r, u, "auth.2fa.recovery_codes", u.Username, audit.Failure, err.Error())
+			s.writeCodeError(w, err)
+			return
+		}
+	} else if !s.sessionMFA(r) {
+		// Passkeys only: the password and a session that was signed in with
+		// a second factor (decision 544).
+		writeError(w, http.StatusForbidden, "mfa_required", "sign in with your passkey first")
 		return
 	}
 	codes, err := s.mfa.RegenerateRecoveryCodes(r.Context(), u.ID)
@@ -667,11 +702,12 @@ func (s *Server) handleUser2FAReset(w http.ResponseWriter, r *http.Request, admi
 		return
 	}
 	s.challenges.DropUser(t.ID)
+	s.passkeys.Ceremonies.DropUser(t.ID)
 	// Desktop and app sessions, WebDAV, Office, and every app sign-in and
 	// refresh token end.
 	s.endUserEverywhere(r.Context(), t.ID)
 	s.dav.dropUser(t.ID)
-	detail := "authenticator, recovery codes and the record of wrong codes removed; signed out everywhere and app sign-ins revoked"
+	detail := "authenticator, passkeys, recovery codes and the record of wrong codes removed; signed out everywhere and app sign-ins revoked"
 	if req.RevokeAppPasswords == nil || *req.RevokeAppPasswords {
 		n, err := s.appPw.DeleteAll(r.Context(), t.ID)
 		if err != nil {
@@ -706,11 +742,11 @@ func (s *Server) handleUser2FASetupCode(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusConflict, "disabled", "this account is turned off")
 		return
 	}
-	if on, err := s.mfa.Enabled(r.Context(), t.ID); err != nil {
+	if on, err := s.mfa.Active(r.Context(), t.ID); err != nil {
 		internalError(s, w, err)
 		return
 	} else if on {
-		writeError(w, http.StatusConflict, "already_enrolled", "this account already has two-factor sign-in; reset it first if the authenticator is lost")
+		writeError(w, http.StatusConflict, "already_enrolled", "this account already has two-factor sign-in; reset it first if the authenticator or passkeys are lost")
 		return
 	}
 	code, until, err := s.mfa.IssueSetupCode(r.Context(), t.ID)
@@ -908,6 +944,17 @@ func (s *Server) origin(r *http.Request) auth.Origin {
 	// they count in the 60-day budget.
 	return auth.Origin{Outside: s.notHome(r), IP: s.clientIP(r)}
 
+}
+
+// sessionMFA reports whether r's desktop session was signed in with a
+// second factor.
+func (s *Server) sessionMFA(r *http.Request) bool {
+	tok, ok := s.sessionToken(r)
+	if !ok {
+		return false
+	}
+	info, err := s.peekSession(r.Context(), tok)
+	return err == nil && info.MFA
 }
 
 func outsideNote(outside bool) string {
