@@ -57,6 +57,8 @@ func (s *Server) newOIDC() *oidc.Provider {
 		TOTPIssuer:      s.totpIssuer,
 		Challenges:      s.challenges,
 		SecondFactorSet: s.secondFactorSet,
+		Passkeys:        s.passkeys,
+		PasskeyRP:       s.rpFor,
 		ManagedAccess:   s.photosAccess,
 		ConfirmRedirect: photosConfirmRedirect,
 		Insecure:        s.cfg.Insecure,

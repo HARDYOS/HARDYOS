@@ -1,12 +1,13 @@
 import type { RemoteCheck, RemoteStatus } from "@hardy/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, errorMessage, unwrap } from "../../api";
+import { ApiFailure, api, errorMessage, unwrap } from "../../api";
 import { dateTime } from "../../format";
 import { GlobeIcon } from "../../icons";
 import { Alert, Badge, Button, Card, EmptyState, ErrorBox, Field, Loading, PageHeader, Select, TextInput, Toggle } from "../../ui";
 import { ConfirmDialog } from "../../ui/Dialog";
 import { toast } from "../../ui/toasts";
+import { usePasskeyGuard } from "./passkeyGuard";
 import { PublishEditor } from "./RemoteAccessPublish";
 import { STEP_LABEL, STEP_TONE, clientState, managementHost, publishSummary, serviceStatus, validDomain, validLabel, validSetupKey } from "./remoteAccessRules";
 import { jobDone } from "./shareServices";
@@ -54,8 +55,14 @@ function NetBirdCard({ st }: { st: RemoteStatus }) {
       void qc.invalidateQueries({ queryKey: ["remote"] });
     },
   });
+  const passkeyGuard = usePasskeyGuard(() => {
+    setConfirmLeave(false);
+    toast("success", "Left the NetBird network");
+    void qc.invalidateQueries({ queryKey: ["remote"] });
+  });
   const leave = useMutation({
-    mutationFn: (confirm: string) => jobDone(unwrap(api.POST("/remote/leave", { body: { confirm } }))),
+    mutationFn: ({ confirm, acknowledge }: { confirm: string; acknowledge: boolean }) =>
+      jobDone(unwrap(api.POST("/remote/leave", { body: { confirm, acknowledgePasskeys: acknowledge || undefined } }))),
     onSuccess: () => {
       setConfirmLeave(false);
       toast("success", "Left the NetBird network");
@@ -132,13 +139,14 @@ function NetBirdCard({ st }: { st: RemoteStatus }) {
           title="Leave the NetBird network?"
           confirmLabel="Leave"
           typeToConfirm={host}
-          onConfirm={() => leave.mutateAsync(host)}
+          onConfirm={() => passkeyGuard.guard((acknowledge) => leave.mutateAsync({ confirm: host, acknowledge }))}
           onClose={() => setConfirmLeave(false)}
         >
           HardyOS removes its published services from NetBird, signs this server out and turns NetBird off. Devices can't reach it over NetBird any
           more.
         </ConfirmDialog>
       )}
+      {passkeyGuard.dialog}
     </Card>
   );
 }
@@ -155,8 +163,9 @@ function PublishingCard({ st }: { st: RemoteStatus }) {
   const [mode, setMode] = useState(s.defaultMode);
   const [shareLinks, setShareLinks] = useState(s.publicShareLinks);
   const [token, setToken] = useState("");
+  const [passkeyWarning, setPasskeyWarning] = useState<{ message: string; accounts: string[]; forget?: boolean } | null>(null);
   const save = useMutation({
-    mutationFn: (opts: { forget?: boolean }) =>
+    mutationFn: (opts: { forget?: boolean; acknowledgePasskeys?: boolean }) =>
       jobDone(
         unwrap(
           api.PUT("/remote/publishing", {
@@ -169,10 +178,16 @@ function PublishingCard({ st }: { st: RemoteStatus }) {
               defaultMode: mode,
               publicShareLinks: shareLinks,
               token: opts.forget ? "" : token.trim() || undefined,
+              acknowledgePasskeys: opts.acknowledgePasskeys || undefined,
             },
           }),
         ),
       ),
+    onError: (e, opts) => {
+      // Passkeys belong to the base domain: say who would lose their only
+      // working second factor, and save only once confirmed.
+      if (e instanceof ApiFailure && e.code === "passkeys_would_stop") setPasskeyWarning({ message: e.message, accounts: e.details, forget: opts.forget });
+    },
     onSuccess: () => {
       setToken("");
       toast("success", "Saved the publishing settings");
@@ -231,7 +246,26 @@ function PublishingCard({ st }: { st: RemoteStatus }) {
         <Field label="NetBird API address" hint="Empty: the NetBird server above.">
           {(id) => <TextInput id={id} value={apiUrl} placeholder={st.client.managementUrl} onChange={(e) => setApiUrl(e.target.value)} />}
         </Field>
-        {save.isError && <Alert tone="bad">{errorMessage(save.error)}</Alert>}
+        {save.isError && !passkeyWarning && <Alert tone="bad">{errorMessage(save.error)}</Alert>}
+        {passkeyWarning && (
+          <ConfirmDialog
+            title="Passkeys will stop working"
+            confirmLabel="Save anyway"
+            onClose={() => setPasskeyWarning(null)}
+            onConfirm={async () => {
+              const forget = passkeyWarning.forget;
+              setPasskeyWarning(null);
+              await save.mutateAsync({ forget, acknowledgePasskeys: true });
+            }}
+          >
+            <p>{passkeyWarning.message}</p>
+            <ul aria-label="Accounts that lose their passkeys">
+              {passkeyWarning.accounts.map((a) => (
+                <li key={a}>{a}</li>
+              ))}
+            </ul>
+          </ConfirmDialog>
+        )}
         <div className="row">
           <Button variant="primary" busy={save.isPending} disabled={!baseOk || !validLabel(desktop) || needsToken || (enabled && !base)} onClick={() => save.mutate({})}>
             Save

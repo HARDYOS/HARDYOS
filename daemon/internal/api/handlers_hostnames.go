@@ -277,8 +277,14 @@ func (s *Server) handleHostnamesToken(w http.ResponseWriter, r *http.Request, u 
 		writeError(w, http.StatusBadRequest, "invalid", "use Remote Access's base domain ("+rb+"): names must be the same at home and over NetBird")
 		return
 	}
+	// Another base for the hostnames moves passkeys when Remote Access has
+	// none (decision 542).
+	ack := ackQuery(r)
+	if !s.passkeysKeepWorkingTo(w, r, s.passkeyBaseAfterHostnames(r, false, base), ack) {
+		return
+	}
 	p := hostDNSParams{Action: "set", Base: base, TokenRef: jobSecrets.put(tok)}
-	s.submit(w, r, u, JobKindHostnamesDNS, "Save the Cloudflare token", p, "hostnames.token", base, nil)
+	s.submit(w, r, u, JobKindHostnamesDNS, "Save the Cloudflare token", p, "hostnames.token", base+ackNote(ack), nil)
 }
 
 func (s *Server) handleHostnamesVerify(w http.ResponseWriter, r *http.Request, u *auth.User) {
@@ -316,7 +322,11 @@ func (s *Server) handleHostnamesClear(w http.ResponseWriter, r *http.Request, u 
 		writeError(w, http.StatusConflict, "taken_over", "the NetBird standby has taken over: hand back before forgetting the token")
 		return
 	}
-	s.submit(w, r, u, JobKindHostnamesDNS, "Forget the Cloudflare token", hostDNSParams{Action: "clear", Confirm: st.Base}, "hostnames.token.clear", st.Base, nil)
+	ack := ackQuery(r)
+	if !s.passkeysKeepWorkingTo(w, r, s.passkeyBaseAfterHostnames(r, true, ""), ack) {
+		return
+	}
+	s.submit(w, r, u, JobKindHostnamesDNS, "Forget the Cloudflare token", hostDNSParams{Action: "clear", Confirm: st.Base}, "hostnames.token.clear", st.Base+ackNote(ack), nil)
 }
 
 func (s *Server) handleHostnamesSettings(w http.ResponseWriter, r *http.Request, u *auth.User) {
@@ -339,8 +349,12 @@ func (s *Server) handleHostnamesSettings(w http.ResponseWriter, r *http.Request,
 			return
 		}
 	}
+	ack := ackQuery(r)
+	if !req.Enabled && !s.passkeysKeepWorkingTo(w, r, s.passkeyBaseAfterHostnames(r, true, ""), ack) {
+		return
+	}
 	s.submit(w, r, u, JobKindHostnamesSettings, "Save the hostnames settings", req, "hostnames.settings",
-		"enabled="+boolWord(req.Enabled)+" staging="+boolWord(req.Staging), nil)
+		"enabled="+boolWord(req.Enabled)+" staging="+boolWord(req.Staging)+ackNote(ack), nil)
 }
 
 type hostIssueParams struct {

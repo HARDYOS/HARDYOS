@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { SCOPE_LABELS, cleanCode, codeReady, graceText, isChallenge, recoveryCodesText, routerTrustText, setupCodeReady, totpReady, twoFactorLabel } from "./twoFactorRules";
 
 const off: TwoFactorStatus = {
-  enabled: false, enabledAt: null, recoveryCodesLeft: 0, required: false, graceUntil: null, locked: false, outsideFailures: 0, setupCodeExpires: null, mustEnroll: false,
+  enabled: false, passkeys: 0, active: false, enabledAt: null, recoveryCodesLeft: 0, required: false, graceUntil: null, locked: false, outsideFailures: 0, setupCodeExpires: null, mustEnroll: false,
 };
 
 describe("two-factor rules", () => {
@@ -17,7 +17,7 @@ describe("two-factor rules", () => {
   });
 
   it("tells a challenge from a user", () => {
-    expect(isChallenge({ challenge: "abc", step: "totp", expiresAt: "2026-11-21T00:00:00Z" })).toBe(true);
+    expect(isChallenge({ challenge: "abc", step: "totp", expiresAt: "2026-11-21T00:00:00Z", factors: ["totp", "recovery"] })).toBe(true);
     expect(isChallenge({ id: 1, username: "cade" } as never)).toBe(false);
     expect(isChallenge(null)).toBe(false);
   });

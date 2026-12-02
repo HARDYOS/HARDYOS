@@ -127,7 +127,8 @@ paths:
 
         Two-factor sign-in (decisions 440-449): when the password is right
         but a second step is needed, the answer is 202 with a challenge:
-        `totp` (an authenticator or recovery code, `POST /auth/login/2fa`),
+        `totp` (an authenticator or recovery code, `POST /auth/login/2fa`, or
+        a passkey, `POST /auth/login/passkey`, decisions 540-549),
         `enroll` (an administrator past the grace period at home sets one
         up now, `POST /auth/login/enroll`), or `setup_code` (from outside
         without two-factor sign-in: only an administrator's one-time setup
@@ -282,6 +283,298 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "409":
           description: "`no_pending`: enrollment wasn't started or expired (15 minutes)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /auth/login/passkey/options:
+    post:
+      operationId: loginPasskeyOptions
+      summary: Start the passkey ceremony of a second step again
+      description: For a `totp` challenge of an account with a passkey that works at this address (the 202 answer already carries the first options). 409 `passkey_unavailable` where passkeys don't work (decision 542).
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChallengeRequest" }
+      responses:
+        "200":
+          description: Options for navigator.credentials.get
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasskeyOptions" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /auth/login/passkey:
+    post:
+      operationId: loginPasskey
+      summary: Finish a sign-in with a passkey as the second factor
+      description: |
+        Passkeys (decisions 540-549) satisfy the two-factor rule wherever an
+        authenticator code does. The answer must be for this challenge's
+        ceremony (single use, 5 minutes), from this address's origin, signed
+        by one of the account's passkeys, with a counter that went up (a
+        counter that went back turns the passkey off: `passkey_refused`).
+        Failures count per account and place like codes (decision 545).
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginPasskeyRequest" }
+      responses:
+        "200":
+          description: Signed in; session cookie set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401":
+          description: "`passkey_refused` or `challenge_expired`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: "`passkey_expired` (start again) or `passkey_unavailable`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Too many failed passkey answers from this place; see Retry-After
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /auth/login/enroll/passkey:
+    post:
+      operationId: loginEnrollPasskey
+      summary: Start adding a passkey during sign-in (instead of an authenticator)
+      description: For an `enroll` challenge, or a `setup_code` challenge with the administrator's one-time code.
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginEnrollRequest" }
+      responses:
+        "200":
+          description: Options for navigator.credentials.create
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasskeyOptions" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /auth/login/enroll/passkey/confirm:
+    post:
+      operationId: loginEnrollPasskeyConfirm
+      summary: Turn on two-factor sign-in with a first passkey and sign in
+      description: Every other session of the account ends. The recovery codes are shown only here.
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeyConfirmRequest" }
+      responses:
+        "200":
+          description: Signed in; session cookie set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnrollResult" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /auth/passkey/options:
+    post:
+      operationId: passwordlessOptions
+      summary: Start a sign-in with a passkey and no password
+      description: No account is named; the authenticator offers its passkeys for this server. At most 30 starts per address in 5 minutes; failed sign-ins count in the password sign-in's address buckets.
+      tags: [auth]
+      security: []
+      responses:
+        "200":
+          description: Options for navigator.credentials.get and the token to send back
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasskeyOptions" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429":
+          description: Too many; see Retry-After
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /auth/passkey/login:
+    post:
+      operationId: passwordlessLogin
+      summary: Finish a sign-in with a passkey and no password
+      description: Only a passkey its owner allowed to sign in on its own, and only when the authenticator verified the person now (PIN, fingerprint, face); then it counts as both factors (decision 541). A turned-off, locked or expired account is refused.
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordlessRequest" }
+      responses:
+        "200":
+          description: Signed in; session cookie set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401":
+          description: "`passkey_refused` or `bad_credentials`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429":
+          description: Too many failed sign-ins; see Retry-After
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /auth/passkeys:
+    get:
+      operationId: listPasskeys
+      summary: Your passkeys, and whether they work at this address
+      tags: [auth]
+      responses:
+        "200":
+          description: Passkeys
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasskeyList" }
+  /auth/passkeys/impact:
+    get:
+      operationId: passkeyImpact
+      summary: Who would lose their passkeys if Remote Access's base domain changed (admin)
+      description: "Accounts without an authenticator app whose working passkeys are for the current base domain and that would have none for the new one (they keep recovery codes). `base` empty means Remote Access off (the hostnames' base is used while they stay active)."
+      tags: [users]
+      parameters:
+        - { name: base, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: The impact
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasskeyImpact" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /auth/passkeys/register:
+    post:
+      operationId: registerPasskey
+      summary: Start adding a passkey (password checked again)
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordRequest" }
+      responses:
+        "200":
+          description: Options for navigator.credentials.create
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasskeyOptions" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429":
+          description: Too many wrong passwords; see Retry-After
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: "`busy`: too many passkey requests waiting, or `domain_unavailable` while the password is checked"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /auth/passkeys/register/confirm:
+    post:
+      operationId: registerPasskeyConfirm
+      summary: Keep the new passkey
+      description: Attestation "none"; only the credential id, public key, counter, model (AAGUID), transports and flags are kept. The first second factor of an account turns two-factor sign-in on, ends every other session and returns recovery codes (shown once).
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeyConfirmRequest" }
+      responses:
+        "201":
+          description: Added
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasskeyAdded" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429":
+          description: Too many wrong passwords; see Retry-After
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: "`busy`: too many passkey requests waiting, or `domain_unavailable` while the password is checked"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /auth/passkeys/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+    patch:
+      operationId: updatePasskey
+      summary: Rename a passkey, or let it sign in without the password (password checked again to turn that on)
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeyUpdateRequest" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Passkey" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429":
+          description: Too many wrong passwords; see Retry-After
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: "`busy`: too many passkey requests waiting, or `domain_unavailable` while the password is checked"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /auth/passkeys/{id}/remove:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+    post:
+      operationId: removePasskey
+      summary: Remove one of your passkeys (password checked again)
+      description: Every other session ends. An administrator can't remove their only second factor (403 `required`); anyone else left without one has two-factor sign-in off.
+      tags: [auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordRequest" }
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429":
+          description: Too many wrong passwords; see Retry-After
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: "`busy`: too many passkey requests waiting, or `domain_unavailable` while the password is checked"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -605,6 +898,43 @@ paths:
       tags: [users]
       responses:
         "204": { description: Revoked }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /users/{id}/passkeys:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+    get:
+      operationId: listUserPasskeys
+      summary: An account's passkeys (admin)
+      tags: [users]
+      responses:
+        "200":
+          description: Passkeys
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Passkey" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /users/{id}/passkeys/remove:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+    post:
+      operationId: removeUserPasskeys
+      summary: Remove an account's passkeys (admin, typed confirmation, audited)
+      description: One passkey or all of them. The account is signed out everywhere and its app sign-ins are revoked; an administrator left without a second factor sets one up at the next sign-in (no new grace period).
+      tags: [users]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RemoveUserPasskeysRequest" }
+      responses:
+        "200":
+          description: The account afterwards
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Invalid" }
         "404": { $ref: "#/components/responses/NotFound" }
   /jobs:
     get:
@@ -3818,6 +4148,8 @@ paths:
         Cloudflare, checks the base domain is in a zone it can edit, and
         keeps it encrypted where only root can read it. It is never
         returned. The base domain must be Remote Access's when that has one.
+      parameters:
+        - { name: acknowledgePasskeys, in: query, schema: { type: boolean }, description: "Go on although accounts would lose their only working passkeys (see 409)" }
       tags: [hostnames]
       requestBody:
         required: true
@@ -3829,10 +4161,17 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: "`passkeys_would_stop`: Remote Access has no base domain, so passkeys use the hostnames' base, and this change would leave the accounts in details with only recovery codes; send acknowledgePasskeys=true to go on"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
     delete:
       operationId: clearHostnamesToken
       summary: Forget the Cloudflare token (a job); apps go back to their ports
+      parameters:
+        - { name: acknowledgePasskeys, in: query, schema: { type: boolean }, description: "Go on although accounts would lose their only working passkeys (see 409)" }
       tags: [hostnames]
       requestBody:
         required: true
@@ -3844,6 +4183,11 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: "`passkeys_would_stop`: Remote Access has no base domain, so passkeys use the hostnames' base, and this change would leave the accounts in details with only recovery codes; send acknowledgePasskeys=true to go on"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /hostnames/token/verify:
     post:
@@ -3859,6 +4203,8 @@ paths:
     put:
       operationId: setHostnamesSettings
       summary: Turn hostnames on or off (a job; turning on gets the certificate when needed)
+      parameters:
+        - { name: acknowledgePasskeys, in: query, schema: { type: boolean }, description: "Go on although accounts would lose their only working passkeys (see 409)" }
       tags: [hostnames]
       requestBody:
         required: true
@@ -3870,6 +4216,11 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: "`passkeys_would_stop`: Remote Access has no base domain, so passkeys use the hostnames' base, and this change would leave the accounts in details with only recovery codes; send acknowledgePasskeys=true to go on"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /hostnames/certificate:
     post:
@@ -4204,6 +4555,11 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: "`passkeys_would_stop`: the base domain changes or Remote Access turns off, and the accounts in details would lose their only working second factors (passkeys belong to the base domain); send acknowledgePasskeys to go on"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /remote/check:
     get:
@@ -8090,9 +8446,11 @@ components:
         password: { type: string, minLength: 10 }
     TwoFactorStatus:
       type: object
-      required: [enabled, enabledAt, recoveryCodesLeft, required, graceUntil, locked, outsideFailures, setupCodeExpires, mustEnroll]
+      required: [enabled, passkeys, active, enabledAt, recoveryCodesLeft, required, graceUntil, locked, outsideFailures, setupCodeExpires, mustEnroll]
       properties:
-        enabled: { type: boolean }
+        enabled: { type: boolean, description: An authenticator app is set up }
+        passkeys: { type: integer, description: How many passkeys the account has }
+        active: { type: boolean, description: "The account has a second factor (an authenticator app or a passkey): two-factor sign-in is on" }
         enabledAt: { type: [string, "null"], format: date-time }
         recoveryCodesLeft: { type: integer }
         required: { type: boolean, description: An administrator, who must have it }
@@ -8108,11 +8466,20 @@ components:
         mustEnroll: { type: boolean, description: Past the grace period; nothing but enrollment works until it is set up }
     LoginChallenge:
       type: object
-      required: [challenge, step, expiresAt]
+      required: [challenge, step, expiresAt, factors]
       properties:
         challenge: { type: string, description: Send it with the next step; good for 10 minutes and 5 tries }
-        step: { type: string, enum: [totp, enroll, setup_code] }
+        step: { type: string, enum: [totp, enroll, setup_code], description: "`totp` means a second factor: an authenticator code, a passkey or a recovery code (see factors)" }
         expiresAt: { type: string, format: date-time }
+        factors:
+          type: array
+          items: { type: string, enum: [totp, passkey, recovery] }
+          description: The factors the account has for a `totp` step, or may set up for an enrollment step
+        passkey:
+          type: object
+          additionalProperties: true
+          description: Options for navigator.credentials.get when one of the account's passkeys works at this address (POST /auth/login/passkey)
+        passkeyNote: { type: string, description: Why passkeys don't work at this address }
     SecondFactorRequest:
       type: object
       required: [challenge, code]
@@ -8127,6 +8494,104 @@ components:
       properties:
         challenge: { type: string }
         setupCode: { type: string, description: Needed for a `setup_code` challenge }
+    ChallengeRequest:
+      type: object
+      required: [challenge]
+      additionalProperties: false
+      properties:
+        challenge: { type: string }
+    PasskeyOptions:
+      type: object
+      required: [options]
+      properties:
+        options:
+          type: object
+          additionalProperties: true
+          description: The publicKey member for navigator.credentials.create or get (binary members base64url-encoded)
+        token: { type: string, description: A passwordless sign-in's token (send it back with the answer) }
+    LoginPasskeyRequest:
+      type: object
+      required: [challenge, credential]
+      additionalProperties: false
+      properties:
+        challenge: { type: string }
+        credential: { type: object, additionalProperties: true, description: "The PublicKeyCredential as JSON (binary members base64url)" }
+    PasswordlessRequest:
+      type: object
+      required: [token, credential]
+      additionalProperties: false
+      properties:
+        token: { type: string }
+        credential: { type: object, additionalProperties: true }
+    PasskeyConfirmRequest:
+      type: object
+      required: [name, credential]
+      additionalProperties: false
+      properties:
+        challenge: { type: string, description: The sign-in challenge (only at sign-in) }
+        name: { type: string, minLength: 1, maxLength: 64 }
+        passwordless: { type: boolean, description: Let it sign in on its own (needs user verification now and at every such sign-in) }
+        credential: { type: object, additionalProperties: true }
+    PasskeyUpdateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64 }
+        passwordless: { type: boolean }
+        password: { type: string, description: Needed to turn passwordless on }
+    Passkey:
+      type: object
+      required: [id, name, passwordless, userVerified, synced, aaguid, transports, rpId, createdAt, lastUsedAt, lastUsedIp, cloneWarningAt]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        passwordless: { type: boolean }
+        userVerified: { type: boolean, description: The authenticator verified the person when it was added (only then can it be passwordless) }
+        synced: { type: boolean, description: Backup-eligible (a phone or password-manager passkey rather than a security key) }
+        aaguid: { type: string, description: "The authenticator model's id (empty when it gives none)" }
+        transports: { type: array, items: { type: string } }
+        rpId: { type: string, description: The base domain it was made for; it works only on names under it }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: [string, "null"], format: date-time }
+        lastUsedIp: { type: string }
+        cloneWarningAt: { type: [string, "null"], format: date-time, description: Its counter went backwards (it may have been copied); it no longer works }
+    PasskeyList:
+      type: object
+      required: [passkeys, available]
+      properties:
+        passkeys: { type: array, items: { $ref: "#/components/schemas/Passkey" } }
+        available: { type: boolean, description: Passkeys can be added and used at this address }
+        rpId: { type: string }
+        note: { type: string, description: Why they can't here, or where they work }
+    PasskeyAdded:
+      type: object
+      required: [passkey]
+      properties:
+        passkey: { $ref: "#/components/schemas/Passkey" }
+        recoveryCodes: { type: array, items: { type: string }, description: Only when this passkey turned two-factor sign-in on (shown once) }
+    PasskeyImpact:
+      type: object
+      required: [current, next, accounts]
+      properties:
+        current: { type: string, description: The relying party ID passkeys use now ("" none) }
+        next: { type: string, description: The one they would use after the change }
+        accounts:
+          type: array
+          items:
+            type: object
+            required: [userId, username, passkeys, recoveryCodesLeft]
+            properties:
+              userId: { type: integer, format: int64 }
+              username: { type: string }
+              passkeys: { type: integer }
+              recoveryCodesLeft: { type: integer }
+    RemoveUserPasskeysRequest:
+      type: object
+      required: [confirm]
+      additionalProperties: false
+      properties:
+        confirm: { type: string, description: The account's username }
+        passkeyId: { type: integer, format: int64, description: "Only this passkey (absent: all)" }
     QRCode:
       type: object
       required: [size, path]
@@ -10463,6 +10928,7 @@ components:
       required: [confirm]
       properties:
         confirm: { type: string, description: The NetBird server's host name, typed to confirm }
+        acknowledgePasskeys: { type: boolean, description: "Go on although accounts would lose their only working passkeys (409 passkeys_would_stop)" }
     PublishMode:
       type: string
       enum: ["", "off", netbird, public]
@@ -10497,6 +10963,7 @@ components:
         defaultMode: { type: string, enum: ["", "off", netbird, public] }
         publicShareLinks: { type: boolean }
         token: { type: string, writeOnly: true, description: "A NetBird access token (service user, Network Admin). Absent keeps the saved one; empty removes it" }
+        acknowledgePasskeys: { type: boolean, description: "Go on although accounts whose only working second factors are passkeys would lose them (409 passkeys_would_stop lists them in details)" }
     PublishConfig:
       type: object
       required: [mode, auth, groups, hardyosSignIn, hasSecret, default]
@@ -11540,7 +12007,7 @@ components:
       type: object
       required: [password]
       properties:
-        password: { type: string, description: The signed-in administrator's own password }
+        password: { type: string, description: "The signed-in person's own password, checked again (rate-limited per account)" }
     BackupItem:
       type: object
       required: [kind]

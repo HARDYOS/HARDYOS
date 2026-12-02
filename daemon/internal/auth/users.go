@@ -364,6 +364,10 @@ func (s *Users) Authenticate(ctx context.Context, name, pw string) (*User, error
 	return u, nil
 }
 
+// TouchLogin records a sign-in that didn't go through a password check
+// here (a passkey without password).
+func (s *Users) TouchLogin(ctx context.Context, id int64) { s.touchLogin(ctx, id) }
+
 func (s *Users) touchLogin(ctx context.Context, id int64) {
 	_, _ = s.DB.ExecContext(ctx, `UPDATE users SET last_login_at = ? WHERE id = ?`, store.Now(), id)
 }

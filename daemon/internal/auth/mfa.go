@@ -19,8 +19,8 @@ import (
 
 // Two-factor sign-in (decisions 440-449, docs/plans/totp.md).
 
-// Factor is a kind of second factor. Passkeys (WebAuthn) would be another
-// one: a factor, its own table, and a step the sign-in pages know.
+// Factor is a kind of second factor: an authenticator code, a recovery
+// code or a passkey (passkeys.go).
 type Factor string
 
 const (
@@ -34,7 +34,9 @@ type Need string
 const (
 	// NeedNothing: the password is enough here.
 	NeedNothing Need = ""
-	// NeedCode: an authenticator or recovery code.
+	// NeedCode: a second factor: an authenticator code, a passkey or a
+	// recovery code (the name is the one sign-in pages have always seen;
+	// which factors the account has is said beside it, decision 540).
 	NeedCode Need = "totp"
 	// NeedEnroll: set up an authenticator now (an administrator past the
 	// grace period, at home).
@@ -81,6 +83,7 @@ var (
 	ErrBadSetupCode    = errors.New("that setup code isn't right or has expired; ask an administrator for a new one")
 	ErrSecretUnusable  = errors.New("this server can't read the authenticator secret (restored without keys?); use a recovery code")
 	ErrInvalidGraceDay = fmt.Errorf("the grace period must be 0-%d days", MaxAdminGraceDays)
+	ErrNoAuthenticator = errors.New("this account has no authenticator app; use a passkey or one of your recovery codes")
 )
 
 // CodeRateLimited means too many wrong codes in a short time.
@@ -111,7 +114,11 @@ func (o Origin) bucket(kind string, uid int64) string {
 }
 
 // addrKey is an address as limits count it: IPv4 as is, IPv6 by /64.
-func addrKey(ip string) string {
+func addrKey(ip string) string { return AddrKey(ip) }
+
+// AddrKey is an address as limits count it: IPv4 as is, IPv6 by /64
+// ("unknown" when it isn't one).
+func AddrKey(ip string) string {
 	a, err := netip.ParseAddr(ip)
 	if err != nil {
 		return "unknown"
@@ -188,7 +195,13 @@ func (m *MFA) notify(ctx context.Context, e MFAEvent) {
 
 // Status is an account's two-factor state as people see it.
 type MFAStatus struct {
-	Enabled           bool       `json:"enabled"`
+	// Enabled: an authenticator app is set up.
+	Enabled bool `json:"enabled"`
+	// Passkeys is how many passkeys the account has (decision 540).
+	Passkeys int `json:"passkeys"`
+	// Active: the account has a second factor (an authenticator app or a
+	// passkey): two-factor sign-in is on.
+	Active            bool       `json:"active"`
 	EnabledAt         *time.Time `json:"enabledAt"`
 	RecoveryCodesLeft int        `json:"recoveryCodesLeft"`
 	// Required: an administrator, who must have it.
@@ -239,6 +252,26 @@ func (m *MFA) row(ctx context.Context, uid int64) (*totpRow, error) {
 
 func (r *totpRow) enabled() bool { return r != nil && r.enabledAt.Valid && len(r.secret) > 0 }
 
+// active reports whether uid has a second factor: an authenticator app (r)
+// or a passkey.
+func (m *MFA) active(ctx context.Context, uid int64, r *totpRow) (bool, error) {
+	if r.enabled() {
+		return true, nil
+	}
+	n, err := passkeyCount(ctx, m.DB, uid)
+	return n > 0, err
+}
+
+// Active reports whether uid has two-factor sign-in (an authenticator app
+// or a passkey).
+func (m *MFA) Active(ctx context.Context, uid int64) (bool, error) {
+	r, err := m.row(ctx, uid)
+	if err != nil {
+		return false, err
+	}
+	return m.active(ctx, uid, r)
+}
+
 func timePtr(ns sql.NullString) *time.Time {
 	if !ns.Valid || ns.String == "" {
 		return nil
@@ -276,13 +309,22 @@ func (m *MFA) Status(ctx context.Context, u *User) (*MFAStatus, error) {
 		return nil, err
 	}
 	st := &MFAStatus{Required: u.IsAdmin()}
-	if r == nil {
+	if st.Passkeys, err = passkeyCount(ctx, m.DB, u.ID); err != nil {
+		return nil, err
+	}
+	if r == nil && st.Passkeys == 0 {
 		return st, nil
 	}
+	if r == nil {
+		r = &totpRow{}
+	}
 	st.Enabled = r.enabled()
+	st.Active = st.Enabled || st.Passkeys > 0
 	st.Locked = st.Enabled && r.outLockedAt.Valid
 	if st.Enabled {
 		st.EnabledAt = timePtr(r.enabledAt)
+	}
+	if st.Active {
 		if err := m.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_recovery_codes WHERE user_id = ? AND used_at IS NULL`, u.ID).Scan(&st.RecoveryCodesLeft); err != nil {
 			return nil, err
 		}
@@ -367,8 +409,12 @@ func (m *MFA) Requirement(ctx context.Context, u *User, outside bool) (Need, err
 	if err != nil {
 		return NeedNothing, err
 	}
+	on, err := m.active(ctx, u.ID, r)
+	if err != nil {
+		return NeedNothing, err
+	}
 	switch {
-	case r.enabled():
+	case on:
 		return NeedCode, nil
 	case outside:
 		return NeedSetupCode, nil
@@ -395,8 +441,8 @@ func (m *MFA) MustEnroll(ctx context.Context, u *User) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if r.enabled() {
-		return false, nil
+	if on, err := m.active(ctx, u.ID, r); err != nil || on {
+		return false, err
 	}
 	until, err := m.graceDeadline(ctx, u.ID, r)
 	if err != nil {
@@ -416,7 +462,7 @@ func (m *MFA) PasswordAllowed(ctx context.Context, u *User, outside bool) (bool,
 	if u == nil {
 		return true, nil
 	}
-	if on, err := m.Enabled(ctx, u.ID); err != nil || on {
+	if on, err := m.Active(ctx, u.ID); err != nil || on {
 		return false, err
 	}
 	must, err := m.MustEnroll(ctx, u)
@@ -509,11 +555,17 @@ func (m *MFA) Verify(ctx context.Context, u *User, code string, o Origin) (Facto
 	if err != nil {
 		return "", err
 	}
-	if !r.enabled() {
+	if on, err := m.active(ctx, u.ID, r); err != nil {
+		return "", err
+	} else if !on {
 		return "", ErrNotEnrolled
 	}
 	c := normalizeCode(code)
 	if len(c) == TOTPDigits && isDigits(c) {
+		if !r.enabled() {
+			// Passkeys only: a 6-digit code can't be right, and isn't counted.
+			return "", ErrNoAuthenticator
+		}
 		if o.Outside && r.outLockedAt.Valid {
 			return "", ErrCodeLocked
 		}
@@ -748,11 +800,17 @@ func (m *MFA) ConfirmEnroll(ctx context.Context, u *User, code, bind string, o O
 
 // RegenerateRecoveryCodes replaces u's recovery codes.
 func (m *MFA) RegenerateRecoveryCodes(ctx context.Context, uid int64) ([]string, error) {
-	if ok, err := m.Enabled(ctx, uid); err != nil {
+	if ok, err := m.Active(ctx, uid); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, ErrNotEnrolled
 	}
+	return m.IssueRecoveryCodes(ctx, uid)
+}
+
+// IssueRecoveryCodes replaces uid's recovery codes (the first passkey of an
+// account without an authenticator app gets them, decision 544).
+func (m *MFA) IssueRecoveryCodes(ctx context.Context, uid int64) ([]string, error) {
 	codes, hashes, err := newRecoveryCodes()
 	if err != nil {
 		return nil, err
@@ -781,31 +839,44 @@ func replaceRecoveryCodes(ctx context.Context, tx *sql.Tx, uid int64, hashes []s
 	return nil
 }
 
-// Disable turns u's two-factor sign-in off (users only: administrators
-// must keep it, ErrAdminMustKeep). The record of wrong codes from outside
-// stays.
-func (m *MFA) Disable(ctx context.Context, u *User) error {
-	if u.IsAdmin() {
-		return ErrAdminMustKeep
-	}
-	tx, err := m.DB.BeginTx(ctx, nil)
-	if err != nil {
+// Disable turns u's authenticator app off. Administrators must keep a
+// second factor that works: a passkey usable for rpID (made for it, not
+// clone-warned; "" where no relying party is available: none), otherwise
+// ErrAdminMustKeep (decision 544). With any passkey left the account still
+// has two-factor sign-in and the recovery codes stay. The check and the
+// change run under the account's factor lock, in one transaction. The
+// record of wrong codes from outside stays.
+func (m *MFA) Disable(ctx context.Context, u *User, rpID string) error {
+	unlock := lockFactors(u.ID)
+	defer unlock()
+	return immediateTx(ctx, m.DB, func(q txConn) error {
+		var pk int
+		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_webauthn WHERE user_id = ?`, u.ID).Scan(&pk); err != nil {
+			return err
+		}
+		if u.IsAdmin() {
+			n, err := usablePasskeys(ctx, q, u.ID, rpID, 0)
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				return ErrAdminMustKeep
+			}
+		}
+		if pk == 0 {
+			if _, err := q.ExecContext(ctx, `DELETE FROM user_recovery_codes WHERE user_id = ?`, u.ID); err != nil {
+				return err
+			}
+		}
+		_, err := q.ExecContext(ctx, `UPDATE user_totp SET secret = NULL, enabled_at = NULL, pending_secret = NULL, pending_at = NULL, pending_bind = NULL,
+			setup_code_hash = NULL, setup_code_expires = NULL, updated_at = ? WHERE user_id = ?`, store.Now(), u.ID)
 		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM user_recovery_codes WHERE user_id = ?`, u.ID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE user_totp SET secret = NULL, enabled_at = NULL, pending_secret = NULL, pending_at = NULL, pending_bind = NULL,
-		setup_code_hash = NULL, setup_code_expires = NULL, updated_at = ? WHERE user_id = ?`, store.Now(), u.ID); err != nil {
-		return err
-	}
-	return tx.Commit()
+	})
 }
 
-// Reset removes an account's authenticator, recovery codes, setup code,
-// stop on codes from outside and record of wrong codes (an administrator's
-// reset, hardyctl reset-2fa). With enrollNow, an administrator gets no new
+// Reset removes an account's authenticator, passkeys, recovery codes, setup
+// code, stop on codes from outside and record of wrong codes (an
+// administrator's reset, hardyctl reset-2fa). With enrollNow, an administrator gets no new
 // grace period: they set one up at their next sign-in.
 func (m *MFA) Reset(ctx context.Context, uid int64, enrollNow bool) error {
 	tx, err := m.DB.BeginTx(ctx, nil)
@@ -813,7 +884,8 @@ func (m *MFA) Reset(ctx context.Context, uid int64, enrollNow bool) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, q := range []string{`DELETE FROM user_recovery_codes WHERE user_id = ?`, `DELETE FROM user_totp_failures WHERE user_id = ?`, `DELETE FROM user_totp WHERE user_id = ?`} {
+	for _, q := range []string{`DELETE FROM user_recovery_codes WHERE user_id = ?`, `DELETE FROM user_totp_failures WHERE user_id = ?`, `DELETE FROM user_totp WHERE user_id = ?`,
+		`DELETE FROM user_webauthn WHERE user_id = ?`, `DELETE FROM user_webauthn_handles WHERE user_id = ?`} {
 		if _, err := tx.ExecContext(ctx, q, uid); err != nil {
 			return err
 		}
@@ -825,6 +897,44 @@ func (m *MFA) Reset(ctx context.Context, uid int64, enrollNow bool) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// FactorAdded is called when u's first passkey was added: the grace
+// deadline and any setup code are done with (as ConfirmEnroll does for an
+// authenticator).
+func (m *MFA) FactorAdded(ctx context.Context, uid int64) error {
+	_, err := m.DB.ExecContext(ctx, `UPDATE user_totp SET grace_until = NULL, setup_code_hash = NULL, setup_code_expires = NULL, updated_at = ? WHERE user_id = ?`,
+		store.Now(), uid)
+	return err
+}
+
+// FactorRemoved is called after a passkey was removed: an account left
+// without any second factor has two-factor sign-in off, and its recovery
+// codes go with it (as Disable does).
+func (m *MFA) FactorRemoved(ctx context.Context, uid int64) error {
+	if on, err := m.Active(ctx, uid); err != nil || on {
+		return err
+	}
+	_, err := m.DB.ExecContext(ctx, `DELETE FROM user_recovery_codes WHERE user_id = ?`, uid)
+	return err
+}
+
+// EnrollNowIfNone gives an administrator left without any second factor
+// (an administrator removed their passkeys) no new grace period: they set
+// one up at their next sign-in, as after a reset.
+func (m *MFA) EnrollNowIfNone(ctx context.Context, u *User) error {
+	if !u.IsAdmin() {
+		return nil
+	}
+	if on, err := m.Active(ctx, u.ID); err != nil || on {
+		return err
+	}
+	if err := m.ensureRow(ctx, u.ID); err != nil {
+		return err
+	}
+	now := store.FormatTime(m.now())
+	_, err := m.DB.ExecContext(ctx, `UPDATE user_totp SET grace_until = ?, updated_at = ? WHERE user_id = ?`, now, now, u.ID)
+	return err
 }
 
 // ---- setup codes ---------------------------------------------------------------

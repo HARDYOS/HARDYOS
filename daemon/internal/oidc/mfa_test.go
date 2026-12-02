@@ -35,6 +35,13 @@ func (homeOnlyMFA) BeginEnroll(context.Context, *auth.User, string, string) (*au
 func (homeOnlyMFA) ConfirmEnroll(context.Context, *auth.User, string, string, auth.Origin) ([]string, error) {
 	return nil, errors.New("no")
 }
+func (homeOnlyMFA) Status(context.Context, *auth.User) (*auth.MFAStatus, error) {
+	return &auth.MFAStatus{Enabled: true, Active: true}, nil
+}
+func (homeOnlyMFA) IssueRecoveryCodes(context.Context, int64) ([]string, error) {
+	return nil, errors.New("no")
+}
+func (homeOnlyMFA) FactorAdded(context.Context, int64) error { return nil }
 
 // A sign-in made at home without a second factor can't be refreshed from
 // outside, nor while the person must set one up (decision 441).

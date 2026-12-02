@@ -84,6 +84,9 @@ type IdentityAnchor interface {
 	// the new anchor is recorded (nil is returned); otherwise
 	// ErrAccountReplaced.
 	CheckAnchor(ctx context.Context, u *User, anchor string, interactive bool) error
+	// RecordedAnchor is the anchor recorded for u ("" when there is none
+	// yet), without recording anything.
+	RecordedAnchor(ctx context.Context, uid int64) (string, error)
 }
 
 // DomainDirectory answers questions about the domain. hardyd implements it
