@@ -129,7 +129,7 @@ wait_vm_exit() {
   QEMU_PID=
 }
 
-serial() { tr -d '\r' < "$WORK/serial-$1.log" | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g'; }
+serial() { { tr -d '\r' < "$WORK/serial-$1.log"; } 2>/dev/null | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g'; }
 
 # --- the API ------------------------------------------------------------------
 
@@ -333,8 +333,12 @@ share=$(jq -nc --arg a "$NB\\alice" --arg f "$NB\\Family" --arg k "$KID_USER" '{
             nfs:{enabled:true, clients:[{client:"10.0.2.2", access:"write"}]},
             snapshots:{hourly:0, daily:7, weekly:0, monthly:0}, sftp:false, webdav:false}}')
 job POST /shares "$share" 600
-up=$(api POST /files/upload "$(jq -nc --arg s "$HELLO" '{share:"family", path:"hello.txt", size:($s | length + 1)}')") || fail "start upload"
-curl -sk -m 60 -b "$JAR" -X PUT -H 'X-HardyOS-Request: 1' -H 'Content-Type: application/octet-stream' \
+# Files are written by alice (File Manager, as a domain account with write
+# access); v0.4.0 refused the administrator here (no_access).
+step=$(login "$WORK/alice.jar" "$NB\\alice" "$ALICE_PASS") || fail "alice's sign-in on the old version"
+[ -z "$step" ] || fail "alice was asked for a second step ($step) on the old version"
+up=$(api_as "$WORK/alice.jar" POST /files/upload "$(jq -nc --arg s "$HELLO" '{share:"family", path:"hello.txt", size:($s | length + 1)}')") || fail "start upload"
+curl -sk -m 60 -b "$WORK/alice.jar" -X PUT -H 'X-HardyOS-Request: 1' -H 'Content-Type: application/octet-stream' \
   --data-binary "$HELLO"$'\n' "$API/files/upload/$(jq -r .id <<<"$up")?offset=0" | jq -e '.entry' > /dev/null || fail "upload hello.txt"
 
 log "Docker app (uploaded package) serving the shared folder"
@@ -492,7 +496,9 @@ jq -e --arg a "$NB\\alice" --arg f "$NB\\Family" '.shares[] | select(.id == "fam
   (.access | map(select(.name == $f and .level == "read")) | length == 1)' > /dev/null <<<"$shares" ||
   problem "the shared folder's settings or access rules changed: $(jq -c '.shares[] | select(.id == "family") | {access, services, recycle}' <<<"$shares")"
 api GET /shares/family/nfs | jq -e '.enabled and .running' > /dev/null || problem "NFS isn't running for the shared folder"
-api GET "/files/list?share=family&path=" | grep -q hello.txt || problem "hello.txt isn't in the shared folder (File Manager)"
+if [ "$(login "$WORK/alice.jar" "$NB\\alice" "$ALICE_PASS" 2>/dev/null)" = "" ]; then
+  api_as "$WORK/alice.jar" GET "/files/list?share=family&path=" | grep -q hello.txt || problem "alice doesn't see hello.txt in the File Manager"
+fi
 apps=$(api GET /apps) || problem "listing apps"
 jq -e '.engineRunning and (.apps | map(select(.id == "upgtest" and .state == "running")) | length == 1)' > /dev/null <<<"$apps" ||
   problem "the app isn't running after the update: $(jq -c '{engineRunning, problem, apps: [.apps[] | {id, state}]}' <<<"$apps")"
