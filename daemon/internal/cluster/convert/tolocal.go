@@ -31,7 +31,8 @@ const (
 	PhaseLStart    = "start"
 )
 
-var localPhases = []string{PhaseCheck, PhaseLStop, PhaseLMode, PhaseLSnapshot, PhaseLCopy, PhaseLRemove, PhaseLPark, PhaseLAdopt, PhaseLStart, PhaseDone}
+var localPhases = []string{PhaseCheck, PhaseLSharePre, PhaseLStop, PhaseLMode, PhaseLSnapshot, PhaseLCopy, PhaseLShareHold, PhaseLShareFinal,
+	PhaseLShareAdopt, PhaseLRemove, PhaseLPark, PhaseLShareRelease, PhaseLAdopt, PhaseLStart, PhaseDone}
 
 // ToLocalParams start (or resume) "Make local again" onto this server.
 type ToLocalParams struct {
@@ -80,18 +81,10 @@ func (c *Converter) StartToLocal(ctx context.Context, p ToLocalParams, confirm s
 			return nil, err
 		}
 		if w.Kind == cluster.KindApp {
-			// Its shared folders moved to the storage server with it
-			// (decision 500); a server's own app can't use them there.
-			l, err := c.appShares(ctx, w.ID)
-			if err != nil {
-				return nil, fmt.Errorf("can't tell whether %s uses shared folders: %w", name, err)
-			}
-			if len(l) > 0 {
-				ids := make([]string, 0, len(l))
-				for _, s := range l {
-					ids = append(ids, s.ID)
-				}
-				return nil, fmt.Errorf("%s uses shared folders that are the storage server's now (%s); it stays highly available (take them away from it first to make it local)", name, strings.Join(ids, ", "))
+			// Its shared folders come back with it (decision 530), each one
+			// refused with its reason when it can't (decision 532).
+			if probs, _, _, _ := c.localShareCheck(ctx, w, p.Pool, nil); len(probs) > 0 {
+				return nil, &Refused{Problems: probs, Local: true}
 			}
 		}
 		p.Conv = newID()
@@ -179,10 +172,11 @@ func (c *Converter) toLocal(jc *jobs.Context, self cluster.Node, r *Record, acto
 	at := max(phaseAt(localPhases, r.Phase), 0)
 	if at < phaseAt(localPhases, PhaseLRemove) {
 		// Until the cluster forgets it, a failure leaves it a cluster
-		// workload, requested as it was.
+		// workload, requested as it was, and its shared folders the storage
+		// server's as they were (decision 534).
 		err := c.localCopy(jc, r, local, actor)
 		if err != nil {
-			c.requestAgain(r, actor)
+			c.localGiveUp(r, actor)
 			return err
 		}
 	}
@@ -192,13 +186,25 @@ func (c *Converter) toLocal(jc *jobs.Context, self cluster.Node, r *Record, acto
 		if pl == nil && (!r.Options.Removed || r.Options.RemovedGen != r.Options.Generation) {
 			// Gone, but not through this conversion (another server made
 			// it local, or it was removed): this copy isn't its latest.
+			_ = c.giveUpShares(r, actor)
 			return errors.New("the cluster no longer has it, and this conversion didn't remove it (another server made it local, or it was removed); this copy isn't used")
 		}
 		if pl != nil {
 			if pl.Generation != r.Options.Generation || !pl.Changed.Equal(r.Options.Changed) || pl.Requested != cluster.RequestStopped {
-				c.requestAgain(r, actor)
+				c.localGiveUp(r, actor)
 				r.Phase = PhaseLStop
 				return errors.New("it changed in the cluster while it was copied; try again")
+			}
+			if len(r.Options.Shares) > 0 && !r.Options.Removed {
+				// Its shared folders: held on the storage server and adopted
+				// held here, by this conversion, before the cluster forgets it.
+				for _, s := range r.Options.Shares {
+					if !s.StorageHeld || !s.Adopted {
+						c.localGiveUp(r, actor)
+						r.Phase = PhaseLStop
+						return fmt.Errorf("its shared folder %s isn't held and copied yet; try again", s.Name)
+					}
+				}
 			}
 			// Saved before the removal is proposed, so a resume after an
 			// interruption knows the cluster forgot it through this
@@ -206,7 +212,7 @@ func (c *Converter) toLocal(jc *jobs.Context, self cluster.Node, r *Record, acto
 			// run again).
 			r.Options.Removed, r.Options.RemovedGen = true, pl.Generation
 			if err := c.save(jc, r); err != nil {
-				c.requestAgain(r, actor)
+				c.localGiveUp(r, actor)
 				return err
 			}
 			err := c.propose(jc, cluster.CmdWorkloadRemove, state.WorkloadRemove{Workload: w, Generation: pl.Generation}, actor)
@@ -221,7 +227,7 @@ func (c *Converter) toLocal(jc *jobs.Context, self cluster.Node, r *Record, acto
 				// Applied, and refused.
 				r.Options.Removed, r.Options.RemovedGen = false, 0
 				_ = c.save(jc, r)
-				c.requestAgain(r, actor)
+				c.localGiveUp(r, actor)
 				return errors.New("the cluster refused to remove it (see the server's log)")
 			}
 		}
@@ -244,10 +250,23 @@ func (c *Converter) toLocal(jc *jobs.Context, self cluster.Node, r *Record, acto
 			return err
 		}
 		_ = c.save(jc, r)
+		// Its shared folders' copies there, each only while this
+		// conversion holds it (decision 533).
+		if err := c.parkSharesOnStorage(jc, r, actor); err != nil {
+			return err
+		}
+	}
+	if len(r.Options.Shares) > 0 && phaseAt(localPhases, r.Phase) <= phaseAt(localPhases, PhaseLShareRelease) {
+		// The storage server's copies are put aside: this server's are the
+		// only ones now, mounted and shared from here.
+		c.phase(jc, jc, r, PhaseLShareRelease, 90, "Sharing its shared folders from this server")
+		if err := c.releaseSharesHere(jc, r); err != nil {
+			return err
+		}
 	}
 	if phaseAt(localPhases, r.Phase) <= phaseAt(localPhases, PhaseLAdopt) {
 		c.phase(jc, jc, r, PhaseLAdopt, 92, "Setting it up on this server")
-		args := priv.HAAdoptArgs{AdoptArgs: hacopy.AdoptArgs{Ref: local, Conv: r.ID}, From: r.Options.Dir}
+		args := priv.HAAdoptArgs{AdoptArgs: hacopy.AdoptArgs{Ref: local, Conv: r.ID}, From: r.Options.Dir, Shares: localSharePaths(r)}
 		var res hacopy.AdoptResult
 		if err := c.Priv.Call(jc, hacopy.OpAdopt, args, &res); err != nil {
 			return err
@@ -281,6 +300,9 @@ func (c *Converter) toLocal(jc *jobs.Context, self cluster.Node, r *Record, acto
 		if err := c.keepFor(jc, hacopy.SideCluster, r.Options.ParkedPool, r.Options.ParkedName, c.grace(), actor); err != nil {
 			c.log().Warn("convert: setting the cluster copy's grace period", "err", err)
 			r.Options.AwaitStart = true
+		} else {
+			// The storage server's copies of its shared folders too.
+			c.keepShares(jc, r, actor)
 		}
 	} else {
 		// Off, as it was: the grace period starts once it first ran here.
@@ -296,7 +318,6 @@ func (c *Converter) toLocal(jc *jobs.Context, self cluster.Node, r *Record, acto
 // the copy).
 func (c *Converter) localCopy(jc *jobs.Context, r *Record, local hacopy.Ref, actor cluster.Actor) error {
 	w := r.Ref()
-	c.phase(jc, jc, r, PhaseLStop, 2, "Stopping it")
 	snap := c.snapshot()
 	pl := snap.Placements[w]
 	if pl == nil {
@@ -307,6 +328,47 @@ func (c *Converter) localCopy(jc *jobs.Context, r *Record, local hacopy.Ref, act
 	}
 	if err := c.localTarget(jc, w, r.LocalPool); err != nil && phaseAt(localPhases, r.Phase) <= phaseAt(localPhases, PhaseLStop) {
 		return err
+	}
+	// Its shared folders (decision 530): planned once, checked against the
+	// record on a resume; copies an earlier attempt adopted here go aside
+	// first (this attempt copies afresh).
+	if err := c.planLocalShares(jc, r); err != nil {
+		return err
+	}
+	if err := c.asideHere(jc, r); err != nil {
+		return fmt.Errorf("putting an earlier attempt's copies of its shared folders aside: %w", err)
+	}
+	// Each attempt its own snapshots: after a failed attempt the workload
+	// (and people, in its shared folders) may have written again.
+	r.Options.Attempt++
+	attempt := r.Options.Attempt
+	_ = c.save(jc, r)
+	report := func(lo, hi float64, what string) func(done, total int64) {
+		return func(done, total int64) {
+			r.BytesDone, r.BytesTotal = done, total
+			pct := lo
+			if total > 0 {
+				pct = lo + (hi-lo)*float64(min(done, total))/float64(total)
+			}
+			jc.Progress(pct, fmt.Sprintf("%s: %s of about %s", what, humanBytes(done), humanBytes(total)))
+		}
+	}
+	// Where the app's own copy lands in the progress (its shared folders
+	// take a share of it).
+	copyLo, copyHi, early := 10.0, 85.0, 0.0
+	shared := len(r.Options.Shares) > 0
+	if shared {
+		copyLo, copyHi, early = 34, 66, 29
+		// While people (and the app) still use them.
+		c.phase(jc, jc, r, PhaseLSharePre, 1, "Copying its shared folders while they are used")
+		if err := c.copySharesBack(jc, r, "pre", attempt, actor, report, 1, 30); err != nil {
+			return err
+		}
+	}
+	c.phase(jc, jc, r, PhaseLStop, early+2, "Stopping it")
+	snap = c.snapshot()
+	if pl = snap.Placements[w]; pl == nil {
+		return errors.New("it isn't a cluster workload")
 	}
 	if pl.Requested != cluster.RequestStopped {
 		if err := c.propose(jc, cluster.CmdRequested, state.RequestedSet{Workload: w, Generation: pl.Generation, Requested: cluster.RequestStopped}, actor); err != nil {
@@ -325,23 +387,20 @@ func (c *Converter) localCopy(jc *jobs.Context, r *Record, local hacopy.Ref, act
 	if w.Kind == cluster.KindApp {
 		pl = c.snapshot().Placements[w]
 		if pl.Storage.Mode == cluster.StorageBlock {
-			c.phase(jc, jc, r, PhaseLMode, 6, "Moving its data out of its block volume")
+			c.phase(jc, jc, r, PhaseLMode, early+3, "Moving its data out of its block volume")
 			if _, err := c.Storage.SwitchAppMode(jc, storagesvc.ModeRequest{App: w.ID, To: cluster.StorageNFS, Confirm: w.ID, Actor: actor}); err != nil {
 				return fmt.Errorf("moving its data out of the block volume: %w", err)
 			}
 		}
 	}
-	c.phase(jc, jc, r, PhaseLSnapshot, 8, "Snapshot on the storage server")
+	c.phase(jc, jc, r, PhaseLSnapshot, early+4, "Snapshot on the storage server")
 	pl = c.snapshot().Placements[w]
 	r.Options.Generation, r.Options.Changed = pl.Generation, pl.Changed
 	tree, err := c.Storage.HATree(jc, storagesvc.HARequest{Workload: w})
 	if err != nil {
 		return err
 	}
-	// Each attempt its own snapshot: after a failed attempt the workload
-	// may have run again (requestAgain).
-	r.Options.Attempt++
-	final := snapName(r.ID, "final", r.Options.Attempt)
+	final := snapName(r.ID, "final", attempt)
 	has := false
 	for _, d := range tree.Datasets {
 		if d.Child == "" && slices.ContainsFunc(d.Snaps, func(s hacopy.Snap) bool { return s.Name == final }) {
@@ -354,15 +413,44 @@ func (c *Converter) localCopy(jc *jobs.Context, r *Record, local hacopy.Ref, act
 		}
 	}
 	_ = c.save(jc, r)
-	c.phase(jc, jc, r, PhaseLCopy, 10, "Copying it to this server")
-	return c.pullFromStorage(jc, r, local, actor, func(done, total int64) {
-		r.BytesDone, r.BytesTotal = done, total
-		pct := 10.0
-		if total > 0 {
-			pct = 10 + 75*float64(min(done, total))/float64(total)
-		}
-		jc.Progress(pct, fmt.Sprintf("Copying: %s of about %s", humanBytes(done), humanBytes(total)))
-	})
+	c.phase(jc, jc, r, PhaseLCopy, copyLo, "Copying it to this server")
+	if err := c.pullFromStorage(jc, r, local, actor, report(copyLo, copyHi, "Copying")); err != nil {
+		return err
+	}
+	if !shared {
+		return nil
+	}
+	// Its shared folders: looked at again (the copy may have taken hours),
+	// then held on the storage server (out of the cluster and file
+	// sharing, read-only, unmounted) for their final increment, and
+	// adopted here held: never two copies anyone can write (decision 531).
+	if err := c.recheckLocalShares(jc, r); err != nil {
+		return err
+	}
+	c.phase(jc, jc, r, PhaseLShareHold, 67, "Taking its shared folders out of use on the storage server")
+	if err := c.holdSharesOnStorage(jc, r, actor); err != nil {
+		return err
+	}
+	c.phase(jc, jc, r, PhaseLShareFinal, 70, "Copying what changed in its shared folders")
+	if err := c.copySharesBack(jc, r, "final", attempt, actor, report, 70, 82); err != nil {
+		return err
+	}
+	c.phase(jc, jc, r, PhaseLShareAdopt, 84, "Setting up its shared folders on this server (held)")
+	return c.adoptSharesHere(jc, r)
+}
+
+// localGiveUp puts things back as they were when a "make local" gives up
+// before the cluster forgot the workload: its shared folders first (this
+// server's held copies aside, the storage server lets go of them, back in
+// the cluster), then the cluster workload is requested as it was.
+func (c *Converter) localGiveUp(r *Record, actor cluster.Actor) {
+	if err := c.giveUpShares(r, actor); err != nil {
+		// Its shared folders aren't back in the cluster (alerted): it stays
+		// stopped until Abandon or a resume sorts them out, rather than
+		// starting without them.
+		return
+	}
+	c.requestAgain(r, actor)
 }
 
 // requestAgain asks for the cluster workload as it was, after a "make
@@ -626,7 +714,7 @@ func (c *Converter) StartAbandon(ctx context.Context, p AbandonParams, confirm s
 	if phaseAt(list, r.Phase) >= phaseAt(list, limit) {
 		return nil, errors.New("this conversion has gone too far to abandon; undo or resume it")
 	}
-	if l := c.sharesParkedHere(ctx, r); len(l) > 0 {
+	if l := c.sharesParkedHere(ctx, r); r.Direction == DirHA && len(l) > 0 {
 		// Never parked on both servers (decision 508).
 		return nil, fmt.Errorf("its shared folders %s are put aside on this server; undo or resume it instead", strings.Join(l, ", "))
 	}
@@ -706,9 +794,17 @@ func (c *Converter) runAbandon(jc *jobs.Context) (any, error) {
 			c.destroyShareSnaps(jc, r)
 		}
 	} else {
+		// "Make local again" before the cluster forgot it: its shared
+		// folders as they were (this server's held copies aside, the
+		// storage server lets go of them, back in the cluster; decision
+		// 534), what arrived here dropped, then the workload requested as
+		// it was.
+		err = c.abandonLocalShares(jc, r, p.Actor)
 		ref := hacopy.Ref{Kind: w.Kind, ID: w.ID, Pool: r.LocalPool, Side: hacopy.SideLocal}
-		err = c.Priv.Call(jc, hacopy.OpAbort, hacopy.AbortArgs{Ref: ref, Conv: r.ID}, nil)
-		c.requestAgain(r, p.Actor)
+		err = errors.Join(err, c.Priv.Call(jc, hacopy.OpAbort, hacopy.AbortArgs{Ref: ref, Conv: r.ID}, nil))
+		if !sharesStillTaken(r) {
+			c.requestAgain(r, p.Actor)
+		}
 	}
 	c.audit(p.Actor, "cluster.ha.abandon", refString(w), r.ID, err)
 	if err != nil {

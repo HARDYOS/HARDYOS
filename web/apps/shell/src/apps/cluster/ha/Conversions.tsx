@@ -28,6 +28,7 @@ import {
   useConversions,
   useFailovers,
   useKept,
+  useLocalCheck,
 } from "./haApi";
 
 /** A typed confirmation before an action that returns a job. */
@@ -163,7 +164,7 @@ export function ConversionsCard({ onJob }: { onJob: (j: Job) => void }) {
       {abandoning && (
         <TypedConfirm
           title={`Abandon converting ${abandoning.name}`}
-          description="What was copied so far is deleted. The workload itself stays as it is."
+          description="What was copied so far is deleted. The workload itself stays as it is, and shared folders it was taking along go back in use where they were."
           name={abandoning.name || abandoning.workload}
           action="Abandon"
           danger
@@ -283,7 +284,10 @@ export function MakeLocalDialog({ p, nodes, onClose, onJob }: { p: Placement; no
   });
   const choices = (pools.data ?? []).filter((x) => !["rpool", "bpool", "boot-pool", "hardyos-boot"].includes(x.name));
   const poolChoice = pool || choices[0]?.name || "";
-  const ready = node !== "" && (!isVM || poolChoice !== "") && confirm === p.name;
+  // An app's shared folders come back with it (decisions 530-532).
+  const check = useLocalCheck(node, p.workload.kind, p.workload.id, isVM ? poolChoice : undefined, !isVM || poolChoice !== "");
+  const problems = check.data?.problems ?? [];
+  const ready = node !== "" && (!isVM || poolChoice !== "") && confirm === p.name && problems.length === 0 && !check.isLoading;
   async function submit() {
     if (!ready) return;
     setBusy(true);
@@ -342,6 +346,40 @@ export function MakeLocalDialog({ p, nodes, onClose, onJob }: { p: Placement; no
         </Field>
       )}
       {!isVM && <p className="muted">Apps go to that server's apps pool.</p>}
+      {(check.data?.shares.length ?? 0) > 0 && (
+        <div>
+          <p className="muted small">
+            Its shared folders come back with it: copied while they are used, then taken out of use on the storage server for the last
+            changes, and shared from that server afterwards.
+          </p>
+          <ul className="list">
+            {check.data?.shares.map((s) => (
+              <li key={s.id}>
+                <strong>{s.name}</strong> <span className="mono muted">{bytes(s.sizeBytes)}</span> {s.write ? "" : <Badge tone="neutral">read only</Badge>}
+              </li>
+            ))}
+          </ul>
+          {(check.data?.notes ?? []).map((n) => (
+            <p key={n} className="muted small">
+              {n}
+            </p>
+          ))}
+        </div>
+      )}
+      {problems.length > 0 && (
+        <Alert tone="bad">
+          {problems.length === 1 ? (
+            problems[0]
+          ) : (
+            <ul>
+              {problems.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          )}
+        </Alert>
+      )}
+      {check.isError && <Alert tone="warn">{errorMessage(check.error)}</Alert>}
       <Field label={`Type ${p.name} to confirm`}>{(fid) => <TextInput id={fid} value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />}</Field>
       {error && <Alert tone="bad">{error}</Alert>}
     </Dialog>

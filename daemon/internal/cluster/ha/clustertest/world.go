@@ -67,10 +67,14 @@ type storageBody struct {
 type fakeB struct{}
 
 func (fakeB) Types() []cluster.CommandType {
-	return []cluster.CommandType{cmdApplied, cmdFenced, cmdUnfenced}
+	return []cluster.CommandType{cmdApplied, cmdFenced, cmdUnfenced, cluster.CmdShareCluster}
 }
 func (fakeB) Signers(cluster.CommandType) []cluster.Role { return []cluster.Role{cluster.RoleStorage} }
 func (fakeB) Apply(s *cluster.Snapshot, c cluster.Command) error {
+	if c.Type == cluster.CmdShareCluster {
+		// Cluster shares are part B's real applier.
+		return state.Storage{}.Apply(s, c)
+	}
 	var b storageBody
 	if err := json.Unmarshal(c.Body, &b); err != nil {
 		return err

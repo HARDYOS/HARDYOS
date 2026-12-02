@@ -73,6 +73,19 @@ type ShareMove struct {
 	// than this server's (it was shared from there): kept until an
 	// administrator deletes it, never given a grace period.
 	UntilDeleted bool `json:"untilDeleted,omitempty"`
+
+	// "Make local again" (decisions 530-534) uses the same record the
+	// other way round: Pool is this server's pool it comes to, Path the
+	// storage server's folder as compute servers mount it (what the app's
+	// compose file names), SourcePool its pool on the storage server.
+	// TookOut: this conversion took it out of the cluster (it goes back in
+	// if the conversion gives up); StorageHeld: the storage server holds it
+	// for this conversion (saved before the hold is asked). Adopted and
+	// Released are this server's copy (adopted held, let go of once the
+	// storage server's copy is parked: ClusterPool and ClusterName).
+	SourcePool  string `json:"sourcePool,omitempty"`
+	TookOut     bool   `json:"tookOut,omitempty"`
+	StorageHeld bool   `json:"storageHeld,omitempty"`
 }
 
 func (s *ShareMove) ref(pool string, side hacopy.Side) hacopy.Ref {
@@ -268,15 +281,21 @@ func hasPeople(rules []shares.Rule) bool {
 // tasksUsingShares names this server's backup and replication tasks by
 // the shared folders in them.
 func (c *Converter) tasksUsingShares(ctx context.Context) map[string][]string {
+	return TasksUsingShares(ctx, c.DB)
+}
+
+// TasksUsingShares names a server's backup and replication tasks by the
+// shared folders in them (the storage server's ShareTasks, decision 532).
+func TasksUsingShares(ctx context.Context, db *store.DB) map[string][]string {
 	out := map[string][]string{}
-	if c.DB == nil {
+	if db == nil {
 		return out
 	}
 	for _, q := range []struct{ sql, what string }{
 		{`SELECT name, items FROM backup_tasks`, "backup task"},
 		{`SELECT name, items FROM repl_tasks`, "replication task"},
 	} {
-		rows, err := c.DB.QueryContext(ctx, q.sql)
+		rows, err := db.QueryContext(ctx, q.sql)
 		if err != nil {
 			continue
 		}

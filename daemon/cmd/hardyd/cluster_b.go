@@ -7,6 +7,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/api"
 	"github.com/hardyos/hardyos/daemon/internal/audit"
 	"github.com/hardyos/hardyos/daemon/internal/cluster"
+	"github.com/hardyos/hardyos/daemon/internal/cluster/convert"
 	"github.com/hardyos/hardyos/daemon/internal/cluster/storagesvc"
 	"github.com/hardyos/hardyos/daemon/internal/network"
 	"github.com/hardyos/hardyos/daemon/internal/priv"
@@ -31,6 +32,9 @@ func wireClusterB(ctx context.Context, log *slog.Logger, db *store.DB, pc *priv.
 	svc := &storagesvc.Service{
 		M: parts.M, Peers: parts.Peers, Priv: pc, Log: log,
 		Store: &storagesvc.Store{DB: db, Keys: keys},
+		// A shared folder in one of this server's backup or replication
+		// tasks doesn't move off it (decision 532).
+		ShareTasks: func(ctx context.Context) map[string][]string { return convert.TasksUsingShares(ctx, db) },
 		Network: func(ctx context.Context) (*network.Status, error) {
 			var st network.Status
 			if err := pc.Call(ctx, priv.OpNetworkStatus, nil, &st); err != nil {

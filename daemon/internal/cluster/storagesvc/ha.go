@@ -87,7 +87,14 @@ type HARequest struct {
 	// Share is a shared folder's settings (adopting one that moved with
 	// its app, decision 500).
 	Share *shares.Settings `json:"share,omitempty"`
-	Actor cluster.Actor    `json:"actor"`
+	// RefuseChanged refuses a park when the copy was written after Since
+	// (a shared folder "make local" holds, decision 533).
+	RefuseChanged bool `json:"refuseChanged,omitempty"`
+	// Release ends a hold (ha/share/hold); Destroy removes a conversion's
+	// snapshot (ha/share/snapshot).
+	Release bool          `json:"release,omitempty"`
+	Destroy bool          `json:"destroy,omitempty"`
+	Actor   cluster.Actor `json:"actor"`
 }
 
 // HASharesInfo is what the storage server has that a shared folder moving
@@ -101,11 +108,38 @@ type HASharesInfo struct {
 	FreeBytes uint64 `json:"freeBytes"`
 }
 
-// HAShareName is one of the storage server's shared folders.
+// HAShareName is one of the storage server's shared folders, with what
+// "Make local again" checks before taking one back to a compute server
+// (decision 532): its settings (adopted there with them), its size,
+// whether it is mounted (a held folder isn't) and used in the cluster, and
+// the storage server's backup and replication tasks that include it.
 type HAShareName struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Pool string `json:"pool"`
+	ID        string           `json:"id"`
+	Name      string           `json:"name"`
+	Pool      string           `json:"pool"`
+	Settings  *shares.Settings `json:"settings,omitempty"`
+	UsedBytes uint64           `json:"usedBytes,omitempty"`
+	Mounted   bool             `json:"mounted,omitempty"`
+	InCluster bool             `json:"inCluster,omitempty"`
+	Tasks     []string         `json:"tasks,omitempty"`
+}
+
+// HAShareHold holds (Release: lets go of) one of the storage server's
+// shared folders for a "make local" (r.Workload: the shared folder,
+// r.Conv: its conversion). It must be out of the cluster first, and is
+// held only once no compute server has it exported (decision 531).
+func (s *Service) HAShareHold(ctx context.Context, r HARequest) error {
+	return s.onStorage(ctx, "storage/ha/share/hold", r, nil, r.Actor, func(*cluster.Snapshot, cluster.Node) error {
+		return errors.New("the storage server can't convert its own workloads")
+	})
+}
+
+// HAShareSnapshot takes (Destroy: removes) a conversion's snapshot of one
+// of the storage server's shared folders.
+func (s *Service) HAShareSnapshot(ctx context.Context, r HARequest) error {
+	return s.onStorage(ctx, "storage/ha/share/snapshot", r, nil, r.Actor, func(*cluster.Snapshot, cluster.Node) error {
+		return errors.New("the storage server can't convert its own workloads")
+	})
 }
 
 // HAShareRelease lets go of a shared folder a conversion adopted here,
@@ -139,8 +173,15 @@ func (s *Service) haShares(ctx context.Context, snap *cluster.Snapshot) (*HAShar
 	if err := s.Priv.Call(ctx, "shares.list", nil, &l); err != nil {
 		return nil, err
 	}
-	for _, sh := range l.Shares {
-		out.Shares = append(out.Shares, HAShareName{ID: sh.ID, Name: sh.Name, Pool: sh.Pool})
+	var tasks map[string][]string
+	if s.ShareTasks != nil {
+		tasks = s.ShareTasks(ctx)
+	}
+	for i := range l.Shares {
+		sh := &l.Shares[i]
+		set := shares.SettingsOf(sh)
+		out.Shares = append(out.Shares, HAShareName{ID: sh.ID, Name: sh.Name, Pool: sh.Pool, Settings: &set, UsedBytes: sh.UsedBytes,
+			Mounted: sh.Mounted, InCluster: snap.ClusterShares[sh.ID] != nil, Tasks: tasks[sh.ID]})
 	}
 	var fs struct {
 		Joined bool `json:"joined"`
@@ -606,6 +647,18 @@ func (s *Service) registerHAPeer(h func(path string, fn func(r *http.Request, c 
 		if err := decode(b, &p); err != nil {
 			return nil, err
 		}
+		if p.Workload.Kind == hacopy.KindShare {
+			// One of this server's shared folders going back with its app
+			// ("make local", decision 530): read from its conversion's
+			// snapshots while people still use it, the last one once it is
+			// held. Root sends only a shared folder (marked as one, never
+			// cluster storage), one dataset at a time.
+			if !poolRE.MatchString(p.Pool) {
+				return nil, &forbidden{errors.New("name the shared folder's pool")}
+			}
+			ref := hacopy.Ref{Kind: hacopy.KindShare, ID: p.Workload.ID, Pool: p.Pool, Side: hacopy.SideCluster}
+			return s.openStream(r.Context(), c.ID, false, hacopy.OpSend, hacopy.SendArgs{Ref: ref, Child: p.Child, From: p.From, To: p.To, Token: p.Token})
+		}
 		pl := snap.Placements[p.Workload]
 		if pl == nil || !stopped(pl) || pl.Requested != cluster.RequestStopped {
 			return nil, &forbidden{fmt.Errorf("%s must be a stopped cluster workload", p.Workload.ID)}
@@ -701,7 +754,8 @@ func (s *Service) registerHAPeer(h func(path string, fn func(r *http.Request, c 
 			_ = s.reconcile(r.Context())
 		}
 		var res hacopy.ParkResult
-		err = s.Priv.Call(r.Context(), hacopy.OpPark, hacopy.ParkArgs{Ref: ref, Confirm: p.Confirm, KeepUntil: p.KeepUntil, Conv: p.Conv, Since: p.Since, Expect: p.Expect}, &res)
+		err = s.Priv.Call(r.Context(), hacopy.OpPark, hacopy.ParkArgs{Ref: ref, Confirm: p.Confirm, KeepUntil: p.KeepUntil, Conv: p.Conv, Since: p.Since,
+			Expect: p.Expect, RefuseChanged: p.RefuseChanged}, &res)
 		s.audit(r.Context(), q.Actor, "cluster.ha.park", string(p.Workload.Kind)+" "+p.Workload.ID, err)
 		if err != nil {
 			return nil, err
@@ -740,6 +794,53 @@ func (s *Service) registerHAPeer(h func(path string, fn func(r *http.Request, c 
 		err := s.Priv.Call(r.Context(), "shares.ha.hold", shares.HAHoldArgs{ID: p.Workload.ID, Conv: p.Conv, Release: true, Adopted: true}, nil)
 		s.audit(r.Context(), q.Actor, "cluster.ha.share.release", p.Workload.ID, err)
 		return ok(err)
+	}))
+	h("ha/share/hold", admin("moving a shared folder off cluster storage", func(r *http.Request, c cluster.Node, q asked, b []byte, snap *cluster.Snapshot) (any, error) {
+		var p HARequest
+		if err := decode(b, &p); err != nil {
+			return nil, err
+		}
+		if p.Workload.Kind != hacopy.KindShare || shares.ValidID(p.Workload.ID) != nil {
+			return nil, &forbidden{errors.New("only a shared folder is held here")}
+		}
+		args := shares.HAHoldArgs{ID: p.Workload.ID, Conv: p.Conv, Release: p.Release}
+		if !p.Release {
+			// Out of the cluster first (storage.share), so no compute server
+			// is given it again; root refuses while one still has it
+			// exported, and SMB, NFS and SFTP let go of it before it is
+			// unmounted (a file still open: no hold).
+			if snap.ClusterShares[p.Workload.ID] != nil {
+				return nil, &forbidden{fmt.Errorf("the shared folder %s is still used in the cluster", p.Workload.ID)}
+			}
+			if s.reconcile != nil {
+				_ = s.reconcile(r.Context())
+			}
+		}
+		// Root lets go only of the hold this very conversion took.
+		err := s.Priv.Call(r.Context(), "shares.ha.hold", args, nil)
+		action := "cluster.ha.share.hold"
+		if p.Release {
+			action = "cluster.ha.share.unhold"
+		}
+		s.audit(r.Context(), q.Actor, action, p.Workload.ID, err)
+		return ok(err)
+	}))
+	h("ha/share/snapshot", admin("moving a shared folder off cluster storage", func(r *http.Request, c cluster.Node, q asked, b []byte, snap *cluster.Snapshot) (any, error) {
+		var p HARequest
+		if err := decode(b, &p); err != nil {
+			return nil, err
+		}
+		if p.Workload.Kind != hacopy.KindShare || !poolRE.MatchString(p.Pool) {
+			return nil, &forbidden{errors.New("only a shared folder's conversion snapshot is taken here")}
+		}
+		// Root takes and removes only a conversion's own snapshots
+		// (hardyos-ha-…) of a shared folder (marked, never cluster storage).
+		ref := hacopy.Ref{Kind: hacopy.KindShare, ID: p.Workload.ID, Pool: p.Pool, Side: hacopy.SideCluster}
+		op := hacopy.OpSnapshot
+		if p.Destroy {
+			op = hacopy.OpSnapDestroy
+		}
+		return ok(s.Priv.Call(r.Context(), op, hacopy.SnapArgs{Ref: ref, Name: p.Name}, nil))
 	}))
 	h("ha/parked/keep", admin("keeping a copy", func(r *http.Request, c cluster.Node, q asked, b []byte, snap *cluster.Snapshot) (any, error) {
 		var p HARequest

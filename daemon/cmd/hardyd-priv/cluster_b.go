@@ -54,5 +54,5 @@ func wireHACopy(s *priv.Server, b *clusterB, vmm *vms.Manager, am *apps.Manager,
 	// sharing's own rules: let go of before they're parked, taken up after.
 	priv.HACopyShares(r, shm, hooks)
 	priv.RegisterHACopy(s, r, vmm, am)
-	priv.RegisterShareHold(s, shm, hooks)
+	priv.RegisterShareHold(s, shm, hooks, b.SAN.ShareInUse)
 }
