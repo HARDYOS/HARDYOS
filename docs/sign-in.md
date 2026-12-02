@@ -150,7 +150,18 @@ second factor (a passkey alone is enough).
   with a passkey* on the sign-in screen (or the sign-in page in front of
   apps) needs no username or password. It only works if the passkey checks
   your PIN, fingerprint or face, every time; a security key without a PIN
-  can't do it. Password and code keep working.
+  can't do it. Password and code keep working. A domain account that
+  hasn't signed in with its password since HardyOS started remembering
+  which directory account a name belongs to is asked to sign in with its
+  password once; after that the passkey works on its own. Passkeys made
+  before that (by such an account, on an older release) are removed at
+  that sign-in: add them again.
+- **A name given to someone else**: passkeys belong to the directory
+  account they were made for. If an administrator deletes `alice` and
+  makes a new `alice`, the old passkeys never sign in the new one; at the
+  new alice's first password sign-in HardyOS removes the old alice's
+  passkeys, authenticator app, recovery codes and app passwords, and the new alice sets
+  up two-factor sign-in like anyone (administrators must).
 - **Where they work**: passkeys belong to your base domain (Control Panel ›
   Remote Access, e.g. `home.example.net`) and work only at
   `https://<desktop>.<base>` (for example `https://nas.home.example.net`)

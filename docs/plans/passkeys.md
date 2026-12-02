@@ -116,8 +116,10 @@ cluster's entry-node gate (475).
   still be the directory object recorded for its row (checked before any
   write; a passkey never re-anchors a name given to someone else), then
   its groups and role are refreshed; refused without a domain controller.
-  A password sign-in that re-anchors a name deletes the predecessor's
-  passkeys.
+  A password sign-in that re-anchors a name removes the predecessor's
+  passkeys and every other second factor in the re-anchoring transaction.
+  Each passkey also keeps the anchor it was registered under (migration
+  0191) and works only while it is still the account's.
 - Leaving NetBird and, while Remote Access has no base, turning the
   hostnames off or changing their token warn the same way
   (`acknowledgePasskeys`). A lapsed hostnames certificate silently does

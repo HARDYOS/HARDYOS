@@ -772,6 +772,10 @@ func (m *MFA) ConfirmEnroll(ctx context.Context, u *User, code, bind string, o O
 	if err != nil {
 		return nil, err
 	}
+	// Under the account's factor lock, like every factor change: a
+	// re-anchoring's purge never interleaves with it (decision 541).
+	unlock := lockFactors(u.ID)
+	defer unlock()
 	tx, err := m.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err

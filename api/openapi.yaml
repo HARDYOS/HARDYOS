@@ -424,7 +424,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
         "401":
-          description: "`passkey_refused` or `bad_credentials`"
+          description: "`passkey_refused`, `bad_credentials`, or `password_first` (a domain account must sign in with its password once first)"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

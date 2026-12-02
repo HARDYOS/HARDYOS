@@ -65,6 +65,8 @@ var (
 	ErrTooManyPasskeys   = fmt.Errorf("an account can have at most %d passkeys; remove one first", MaxPasskeys)
 	ErrTooManyCeremonies = errors.New("too many passkey requests are waiting; try again in a few minutes")
 	ErrPasskeyNotFound   = errors.New("no such passkey")
+	ErrPasskeyAnchor     = errors.New("this passkey belongs to an earlier owner of this account name; it no longer works")
+	ErrAnchorUnknown     = errors.New("sign in with your password once before using a passkey without it")
 	ErrLastFactor        = errors.New("administrators must keep a second factor: set up an authenticator app or add another passkey before removing this one")
 )
 
@@ -114,6 +116,9 @@ type Ceremony struct {
 	Session webauthn.SessionData
 	expires time.Time
 	source  string
+	// anchor is the account's directory anchor when a registration began:
+	// it must still be the same when it finishes.
+	anchor string
 }
 
 // Ceremonies holds started ceremonies by key (what they are bound to: a
@@ -240,6 +245,11 @@ type Passkeys struct {
 	// those, so filling it up never blocks a second factor or a
 	// registration (default: its own).
 	Discover *Ceremonies
+	// Anchor says which directory object a domain account row belongs to
+	// now (hardyd: the sign-in provider). A passkey works only while that
+	// is the one it was registered under (decision 541); nil: no domain
+	// account's passkey works.
+	Anchor IdentityAnchor
 	// Notify hears about clone warnings (nil: nobody).
 	Notify func(ctx context.Context, e PasskeyEvent)
 	Now    func() time.Time
@@ -318,6 +328,9 @@ func (p *Passkeys) handle(ctx context.Context, uid int64) ([]byte, error) {
 }
 
 type pkRow struct {
+	// anchor is the directory object the account belonged to when the
+	// passkey was registered ('' for local accounts).
+	anchor       string
 	id           int64
 	userID       int64
 	credID, pub  []byte
@@ -334,12 +347,12 @@ type pkRow struct {
 	clone        sql.NullString
 }
 
-const pkCols = `id, user_id, credential_id, public_key, sign_count, aaguid, transports, attestation_format, flags, rp_id, name, passwordless, created_at, last_used_at, last_used_ip, clone_warning_at`
+const pkCols = `id, user_id, credential_id, public_key, sign_count, aaguid, transports, attestation_format, flags, rp_id, name, passwordless, created_at, last_used_at, last_used_ip, clone_warning_at, anchor`
 
 func scanPK(row interface{ Scan(...any) error }) (*pkRow, error) {
 	var r pkRow
 	err := row.Scan(&r.id, &r.userID, &r.credID, &r.pub, &r.signCount, &r.aaguid, &r.transports, &r.format, &r.flags,
-		&r.rpID, &r.name, &r.passwordless, &r.created, &r.lastUsed, &r.lastIP, &r.clone)
+		&r.rpID, &r.name, &r.passwordless, &r.created, &r.lastUsed, &r.lastIP, &r.clone, &r.anchor)
 	return &r, err
 }
 
@@ -490,12 +503,16 @@ func (p *Passkeys) BeginRegistration(ctx context.Context, u *User, rp RP, key st
 	if err != nil {
 		return nil, err
 	}
+	anchor, err := p.currentAnchor(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
 	creation, sess, err := wa.BeginRegistration(wu, webauthn.WithExclusions(webauthn.Credentials(wu.creds).CredentialDescriptors()),
 		webauthn.WithConveyancePreference(protocol.PreferNoAttestation))
 	if err != nil {
 		return nil, err
 	}
-	if err := p.Ceremonies.Put(key, &Ceremony{Kind: "register", UserID: u.ID, RP: rp, Session: *sess}); err != nil {
+	if err := p.Ceremonies.Put(key, &Ceremony{Kind: "register", UserID: u.ID, RP: rp, Session: *sess, anchor: anchor}); err != nil {
 		return nil, err
 	}
 	return options(creation.Response)
@@ -562,6 +579,18 @@ func (p *Passkeys) FinishRegistration(ctx context.Context, u *User, rp RP, key s
 	if passwordless && !cred.Flags.UserVerified {
 		return nil, ErrPasskeyNoUV
 	}
+	// Under the account's factor lock: a re-anchoring (which removes the
+	// previous owner's factors) can't happen between this check and the
+	// insert, and a registration begun under another anchor is refused.
+	unlock := lockFactors(u.ID)
+	defer unlock()
+	anchor, err := p.currentAnchor(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	if anchor != cer.anchor {
+		return nil, ErrPasskeyAnchor
+	}
 	var tr []string
 	for _, t := range cred.Transport {
 		tr = append(tr, string(t))
@@ -583,10 +612,10 @@ func (p *Passkeys) FinishRegistration(ctx context.Context, u *User, rp RP, key s
 		return nil, ErrTooManyPasskeys
 	}
 	now := store.FormatTime(p.now())
-	res, err := tx.ExecContext(ctx, `INSERT INTO user_webauthn (user_id, credential_id, public_key, sign_count, aaguid, transports, attestation_format, flags, rp_id, name, passwordless, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(credential_id) DO NOTHING`,
+	res, err := tx.ExecContext(ctx, `INSERT INTO user_webauthn (user_id, credential_id, public_key, sign_count, aaguid, transports, attestation_format, flags, rp_id, name, passwordless, created_at, anchor)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(credential_id) DO NOTHING`,
 		u.ID, cred.ID, cred.PublicKey, int64(cred.Authenticator.SignCount), cred.Authenticator.AAGUID, string(trJSON), cred.AttestationFormat,
-		int64(cred.Flags.MsgpByte()), rp.ID, name, passwordless, now)
+		int64(cred.Flags.MsgpByte()), rp.ID, name, passwordless, now, anchor)
 	if err != nil {
 		return nil, err
 	}
@@ -711,6 +740,16 @@ func (p *Passkeys) used(ctx context.Context, uid int64, rows []*pkRow, cred *web
 	if row == nil {
 		return nil, ErrPasskeyRejected
 	}
+	// The account must still be the directory object the passkey was
+	// registered under: a name given to someone else never inherits it,
+	// even if removing the old passkeys didn't happen yet.
+	anchor, err := p.currentAnchor(ctx, uid)
+	if err != nil {
+		return nil, err
+	}
+	if row.anchor != anchor {
+		return nil, ErrPasskeyAnchor
+	}
 	now := store.FormatTime(p.now())
 	if cred.Authenticator.CloneWarning {
 		_, _ = p.DB.ExecContext(ctx, `UPDATE user_webauthn SET clone_warning_at = ? WHERE id = ? AND clone_warning_at IS NULL`, now, row.id)
@@ -719,8 +758,8 @@ func (p *Passkeys) used(ctx context.Context, uid int64, rows []*pkRow, cred *web
 		}
 		return nil, ErrPasskeyCloned
 	}
-	res, err := p.DB.ExecContext(ctx, `UPDATE user_webauthn SET sign_count = ?, last_used_at = ?, last_used_ip = ? WHERE id = ? AND sign_count = ? AND clone_warning_at IS NULL`,
-		int64(cred.Authenticator.SignCount), now, clip(o.IP, 64), row.id, row.signCount)
+	res, err := p.DB.ExecContext(ctx, `UPDATE user_webauthn SET sign_count = ?, last_used_at = ?, last_used_ip = ? WHERE id = ? AND sign_count = ? AND clone_warning_at IS NULL AND anchor = ?`,
+		int64(cred.Authenticator.SignCount), now, clip(o.IP, 64), row.id, row.signCount, anchor)
 	if err != nil {
 		return nil, err
 	}
@@ -865,6 +904,10 @@ func protoDetail(err error) string {
 // see the other's factor and remove both (decision 544).
 var factorLocks sync.Map // user id -> *sync.Mutex
 
+// LockFactors takes the account's factor lock (released by calling the
+// returned function). Order: the lock first, then any transaction.
+func LockFactors(uid int64) func() { return lockFactors(uid) }
+
 func lockFactors(uid int64) func() {
 	v, _ := factorLocks.LoadOrStore(uid, &sync.Mutex{})
 	mu := v.(*sync.Mutex)
@@ -920,6 +963,15 @@ func (p *Passkeys) RemoveKeepingFactor(ctx context.Context, u *User, id int64, r
 		}
 		return nil
 	})
+}
+
+// TxConn is what ImmediateTx's function runs its statements on.
+type TxConn = txConn
+
+// ImmediateTx is immediateTx for other packages (the sign-in provider's
+// re-anchoring).
+func ImmediateTx(ctx context.Context, db *store.DB, f func(q TxConn) error) error {
+	return immediateTx(ctx, db, f)
 }
 
 // txConn is what immediateTx's function runs its statements on.
@@ -993,4 +1045,28 @@ func (p *Passkeys) LosingAccounts(ctx context.Context, fromRP, toRP string) ([]L
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// currentAnchor is the directory object uid's row belongs to now: ” for
+// a local account; for a domain account the anchor recorded for it, and
+// ErrAnchorUnknown when none is (or nothing records anchors).
+func (p *Passkeys) currentAnchor(ctx context.Context, uid int64) (string, error) {
+	var source string
+	if err := p.DB.QueryRowContext(ctx, `SELECT source FROM users WHERE id = ?`, uid).Scan(&source); err != nil {
+		return "", err
+	}
+	if source != SourceDomain {
+		return "", nil
+	}
+	if p.Anchor == nil {
+		return "", ErrAnchorUnknown
+	}
+	a, err := p.Anchor.RecordedAnchor(ctx, uid)
+	if err != nil {
+		return "", err
+	}
+	if a == "" {
+		return "", ErrAnchorUnknown
+	}
+	return a, nil
 }

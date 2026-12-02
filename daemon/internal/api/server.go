@@ -245,6 +245,11 @@ func New(cfg Config) *Server {
 				s.cfg.PublicHost = func() string { h, _ := os.Hostname(); return strings.ToLower(h) }
 			}
 			s.oidc = s.newOIDC()
+			if s.oidc != nil && s.passkeys != nil {
+				// Passkeys work only under the directory object they were
+				// registered for (decision 541).
+				s.passkeys.Anchor = s.oidc
+			}
 			if s.oidc != nil {
 				// A domain account row stays one directory object's (decision
 				// 144), and a password set in the domain ends what was signed

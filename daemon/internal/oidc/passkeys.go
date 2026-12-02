@@ -122,7 +122,8 @@ func (p *Provider) passkeyError(err error) string {
 	switch {
 	case errors.As(err, &rl):
 		return sentence(rl.Error())
-	case errors.Is(err, auth.ErrNoCeremony), errors.Is(err, auth.ErrPasskeyCloned), errors.Is(err, auth.ErrPasskeyNoUV), errors.Is(err, auth.ErrNoPasskey):
+	case errors.Is(err, auth.ErrNoCeremony), errors.Is(err, auth.ErrPasskeyCloned), errors.Is(err, auth.ErrPasskeyNoUV), errors.Is(err, auth.ErrNoPasskey),
+		errors.Is(err, auth.ErrPasskeyAnchor), errors.Is(err, auth.ErrAnchorUnknown):
 		return sentence(err.Error())
 	}
 	return "That passkey wasn't accepted. Try again, or use another way to sign in."
@@ -319,7 +320,7 @@ func (p *Provider) passwordlessPost(w http.ResponseWriter, r *http.Request, base
 		}
 		p.audit(ctx, ip, u, "oidc.signin", c.Name, audit.Failure, "passkey without password: "+err.Error()+publicNote(public))
 		msg := p.passkeyError(err)
-		if u != nil {
+		if u != nil && !errors.Is(err, auth.ErrAnchorUnknown) {
 			msg = uniformFailure
 		}
 		p.loginForm(w, r, http.StatusUnauthorized, base, a, c, b, "", msg)

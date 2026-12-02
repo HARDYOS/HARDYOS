@@ -208,8 +208,12 @@ func (s *SignIn) PasskeyDomainAccount(ctx context.Context, u *User) (*User, erro
 	if err != nil {
 		return nil, ErrDomainUnavailable
 	}
-	if anchor == "" || recorded == "" {
-		return nil, ErrAccountReplaced
+	if recorded == "" {
+		// Never signed in with a password since anchors are kept.
+		return nil, ErrAnchorUnknown
+	}
+	if anchor == "" {
+		return nil, ErrDomainUnavailable
 	}
 	if recorded != anchor {
 		// Another person has the name now: end what the old one held (never

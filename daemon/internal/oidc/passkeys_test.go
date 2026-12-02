@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hardyos/hardyos/daemon/internal/auth"
 	"github.com/hardyos/hardyos/daemon/internal/auth/webauthntest"
@@ -21,7 +22,7 @@ var (
 
 // withPasskeys turns passkeys on for the provider at pkTestRP.
 func withPasskeys(e *env) *auth.Passkeys {
-	pk := &auth.Passkeys{DB: e.db}
+	pk := &auth.Passkeys{DB: e.db, Anchor: e.p}
 	e.p.cfg.Passkeys = pk
 	e.p.cfg.PasskeyRP = func(*http.Request) (auth.RP, string) { return pkTestRP, "" }
 	return pk
@@ -103,5 +104,168 @@ func TestProviderPasswordlessRefusesReplacedAccount(t *testing.T) {
 	}
 	if !e.sawAudit("oidc.signin failure passkey without password") {
 		t.Fatalf("not audited: %v", e.audits)
+	}
+}
+
+// When a password sign-in finds the name given to another directory
+// object, every second factor of the previous owner goes in the same
+// transaction as the re-anchoring, and that is audited (follow-up 3).
+func TestReanchorRemovesPredecessorsFactors(t *testing.T) {
+	e := newEnv(t)
+	pk := withPasskeys(e)
+	ctx := context.Background()
+	e.domain.add("alice", "pw", aliceGUID)
+	_, f := confidentialClient(e, ClientSpec{})
+	e.browser().login(f, "alice", "pw")
+	var id int64
+	_ = e.db.QueryRowContext(ctx, `SELECT id FROM users WHERE source = 'domain'`).Scan(&id)
+	u, _ := e.users.Get(ctx, id)
+	opts, _ := pk.BeginRegistration(ctx, u, pkTestRP, "r")
+	ans, _ := webauthntest.New().Create(opts, pkTestRP.Origin)
+	if _, err := pk.FinishRegistration(ctx, u, pkTestRP, "r", ans, "Phone", false); err != nil {
+		t.Fatal(err)
+	}
+	now := "2026-12-01T00:00:00Z"
+	for _, q := range []string{
+		`INSERT INTO user_totp (user_id, secret, enabled_at, setup_code_hash, setup_code_expires, notice, notice_at, updated_at) VALUES (?, x'00', '` + now + `', 'h', '` + now + `', 'n', '` + now + `', '` + now + `')`,
+		`INSERT INTO user_recovery_codes (user_id, code_hash, created_at) VALUES (?, 'c', '` + now + `')`,
+		`INSERT INTO user_totp_failures (user_id, at, ip) VALUES (?, '` + now + `', '203.0.113.1')`,
+	} {
+		if _, err := e.db.ExecContext(ctx, q, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The name goes to another person, who signs in with their password.
+	e.domain.add("alice", "pw2", otherGUIDpk)
+	_, f2 := confidentialClient(e, ClientSpec{})
+	e.browser().login(f2, "alice", "pw2")
+	for table, want := range map[string]int{"user_webauthn": 0, "user_webauthn_handles": 0, "user_totp": 0, "user_recovery_codes": 0, "user_totp_failures": 0} {
+		var n int
+		_ = e.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table+` WHERE user_id = ?`, id).Scan(&n)
+		if n != want {
+			t.Errorf("%s: %d rows of the predecessor kept", table, n)
+		}
+	}
+	var guid string
+	_ = e.db.QueryRowContext(ctx, `SELECT guid FROM oidc_subjects WHERE user_id = ?`, id).Scan(&guid)
+	if guid != otherGUIDpk {
+		t.Fatalf("anchor %q", guid)
+	}
+	if !e.sawAudit("oidc.subject.change success the domain account was replaced") {
+		t.Fatalf("not audited: %v", e.audits)
+	}
+	found := false
+	for _, a := range e.audits {
+		found = found || strings.Contains(a, "passkeys and second factors")
+	}
+	if !found {
+		t.Fatal("audit doesn't say the second factors were removed")
+	}
+}
+
+// A domain account with no recorded anchor signs in with its password
+// once before passwordless works, and the page says so; nothing is
+// anchored by the passkey (follow-up 1, 5).
+func TestProviderPasswordlessNeedsPasswordFirst(t *testing.T) {
+	e := newEnv(t)
+	pk := withPasskeys(e)
+	ctx := context.Background()
+	e.domain.add("alice", "pw", aliceGUID)
+	_, f := confidentialClient(e, ClientSpec{})
+	e.browser().login(f, "alice", "pw")
+	var id int64
+	_ = e.db.QueryRowContext(ctx, `SELECT id FROM users WHERE source = 'domain'`).Scan(&id)
+	u, _ := e.users.Get(ctx, id)
+	a := webauthntest.New()
+	opts, _ := pk.BeginRegistration(ctx, u, pkTestRP, "r")
+	ans, _ := a.Create(opts, pkTestRP.Origin)
+	if _, err := pk.FinishRegistration(ctx, u, pkTestRP, "r", ans, "Phone", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.ExecContext(ctx, `DELETE FROM oidc_subjects WHERE user_id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	_, f2 := confidentialClient(e, ClientSpec{})
+	code, page := e.browser().passwordless(t, f2, a)
+	if code == 200 && strings.Contains(page, "authorize/callback") {
+		t.Fatal("signed in without an anchor")
+	}
+	if !strings.Contains(page, "Sign in with your password once") {
+		t.Fatalf("page doesn't say to use the password once: %s", page)
+	}
+	var n int
+	_ = e.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM oidc_subjects WHERE user_id = ?`, id).Scan(&n)
+	if n != 0 {
+		t.Fatal("the passkey anchored the account")
+	}
+}
+
+// Passkeys made before the account's directory object was recorded are
+// removed when it is first recorded, never adopted (review of #54, 1).
+func TestFirstAnchorRemovesUnanchoredPasskeys(t *testing.T) {
+	e := newEnv(t)
+	pk := withPasskeys(e)
+	ctx := context.Background()
+	e.domain.add("alice", "pw", aliceGUID)
+	_, f := confidentialClient(e, ClientSpec{})
+	e.browser().login(f, "alice", "pw")
+	var id int64
+	_ = e.db.QueryRowContext(ctx, `SELECT id FROM users WHERE source = 'domain'`).Scan(&id)
+	u, _ := e.users.Get(ctx, id)
+	opts, _ := pk.BeginRegistration(ctx, u, pkTestRP, "r")
+	ans, _ := webauthntest.New().Create(opts, pkTestRP.Origin)
+	if _, err := pk.FinishRegistration(ctx, u, pkTestRP, "r", ans, "Phone", false); err != nil {
+		t.Fatal(err)
+	}
+	// As before anchors were kept.
+	if _, err := e.db.ExecContext(ctx, `UPDATE oidc_subjects SET guid = '' WHERE user_id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.ExecContext(ctx, `UPDATE user_webauthn SET anchor = '' WHERE user_id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	_, f2 := confidentialClient(e, ClientSpec{})
+	e.browser().login(f2, "alice", "pw")
+	var guid string
+	_ = e.db.QueryRowContext(ctx, `SELECT guid FROM oidc_subjects WHERE user_id = ?`, id).Scan(&guid)
+	if guid != aliceGUID {
+		t.Fatalf("anchor %q", guid)
+	}
+	if n, _ := pk.Count(ctx, id); n != 0 {
+		t.Fatalf("%d unanchored passkeys adopted", n)
+	}
+	if !e.sawAudit("auth.passkey.remove success 1 passkeys made before") {
+		t.Fatalf("not audited: %v", e.audits)
+	}
+}
+
+// Re-anchoring takes the account's factor lock, so an enrollment or
+// registration of the old owner can't land between the purge and the end
+// of their sessions (review of #54, 3).
+func TestReanchorTakesFactorLock(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.domain.add("alice", "pw", aliceGUID)
+	_, f := confidentialClient(e, ClientSpec{})
+	e.browser().login(f, "alice", "pw")
+	var id int64
+	_ = e.db.QueryRowContext(ctx, `SELECT id FROM users WHERE source = 'domain'`).Scan(&id)
+	u, _ := e.users.Get(ctx, id)
+	unlock := auth.LockFactors(id)
+	done := make(chan error, 1)
+	go func() { done <- e.p.CheckAnchor(ctx, u, otherGUIDpk, true) }()
+	select {
+	case err := <-done:
+		t.Fatalf("re-anchored while the factor lock was held: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	unlock()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("re-anchoring never finished")
 	}
 }
