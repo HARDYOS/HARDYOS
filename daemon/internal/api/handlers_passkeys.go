@@ -347,13 +347,11 @@ func (s *Server) handlePasswordlessLogin(w http.ResponseWriter, r *http.Request)
 			// As a password sign-in would: the directory must still have the
 			// account, usable and the same object, and its groups and role
 			// are refreshed (no domain controller: refused).
+			// A passkey never re-anchors the row to another directory object
+			// (review H1): PasskeyDomainAccount checks the anchor first.
 			var fresh *auth.User
-			if fresh, err = s.signin.SyncDomainAccount(ctx, u.Principal); err == nil {
-				if fresh.ID != u.ID {
-					err = auth.ErrAccountReplaced
-				} else {
-					u = fresh
-				}
+			if fresh, err = s.signin.PasskeyDomainAccount(ctx, u); err == nil {
+				u = fresh
 			}
 		} else if err == nil {
 			s.users.TouchLogin(ctx, u.ID)
@@ -680,7 +678,10 @@ func (s *Server) handlePasskeyRemove(w http.ResponseWriter, r *http.Request, u *
 		}
 		// Another passkey that works (this base, not clone-warned) or the
 		// authenticator app must be left; checked again atomically below.
-		if n, err := s.passkeys.UsableExcept(ctx, u.ID, s.rpIDNow(r), id); err != nil || (!st.Enabled && n == 0) {
+		if n, err := s.passkeys.UsableExcept(ctx, u.ID, s.rpIDNow(r), id); err != nil {
+			internalError(s, w, err)
+			return
+		} else if !st.Enabled && n == 0 {
 			s.writePasskeyError(w, auth.ErrLastFactor)
 			return
 		}
@@ -857,16 +858,16 @@ func (s *Server) passkeyBaseAfter(set publish.Settings) string {
 	return base
 }
 
-// PasskeyImpact is what a Remote Access change would do to passkeys.
+// PasskeyImpact is what a change of the relying party would do to
+// passkeys.
 type PasskeyImpact struct {
 	Current  string               `json:"current"`
 	Next     string               `json:"next"`
 	Accounts []auth.LosingAccount `json:"accounts"`
 }
 
-func (s *Server) passkeyImpact(r *http.Request, set publish.Settings) (*PasskeyImpact, error) {
+func (s *Server) passkeyImpactTo(r *http.Request, next string) (*PasskeyImpact, error) {
 	cur, _ := s.passkeyBase(r.Context())
-	next := s.passkeyBaseAfter(set)
 	accts, err := s.passkeys.LosingAccounts(r.Context(), cur, next)
 	if err != nil {
 		return nil, err
@@ -874,15 +875,39 @@ func (s *Server) passkeyImpact(r *http.Request, set publish.Settings) (*PasskeyI
 	return &PasskeyImpact{Current: cur, Next: next, Accounts: accts}, nil
 }
 
+func (s *Server) passkeyImpact(r *http.Request, set publish.Settings) (*PasskeyImpact, error) {
+	return s.passkeyImpactTo(r, s.passkeyBaseAfter(set))
+}
+
+// passkeyBaseAfterHostnames is the relying party ID after a hostnames
+// change: Remote Access's base when it has one (the hostnames don't
+// decide it then), else none once they're off (off true) or newBase.
+func (s *Server) passkeyBaseAfterHostnames(r *http.Request, off bool, newBase string) string {
+	if rb, _ := s.cfg.DB.GetSetting(r.Context(), publish.SettingBaseDomain); rb != "" {
+		return strings.ToLower(rb)
+	}
+	if off {
+		return ""
+	}
+	return newBase
+}
+
 // passkeysKeepWorking refuses (409 passkeys_would_stop, the accounts in
 // details) a Remote Access change that would leave accounts whose only
 // working second factors are passkeys without them, unless acknowledged.
 // They keep their recovery codes (decision 542).
 func (s *Server) passkeysKeepWorking(w http.ResponseWriter, r *http.Request, set publish.Settings, ack bool) bool {
+	return s.passkeysKeepWorkingTo(w, r, s.passkeyBaseAfter(set), ack)
+}
+
+// passkeysKeepWorkingTo is passkeysKeepWorking for any change that makes
+// the relying party next (Remote Access saved or left, the hostnames
+// turned off, their token forgotten or moved to another base).
+func (s *Server) passkeysKeepWorkingTo(w http.ResponseWriter, r *http.Request, next string, ack bool) bool {
 	if s.passkeys == nil || ack {
 		return true
 	}
-	imp, err := s.passkeyImpact(r, set)
+	imp, err := s.passkeyImpactTo(r, next)
 	if err != nil {
 		internalError(s, w, err)
 		return false
@@ -894,14 +919,28 @@ func (s *Server) passkeysKeepWorking(w http.ResponseWriter, r *http.Request, set
 	for _, a := range imp.Accounts {
 		details = append(details, fmt.Sprintf("%s (%d passkeys, %d recovery codes left)", a.Username, a.Passkeys, a.RecoveryCodesLeft))
 	}
-	where := "turning Remote Access off"
+	after := "passkeys work nowhere"
 	if imp.Next != "" {
-		where = "moving to " + imp.Next
+		after = "passkeys are for " + imp.Next
 	}
 	writeJSON(w, http.StatusConflict, ErrorResponse{Code: "passkeys_would_stop",
-		Message: fmt.Sprintf("Passkeys are made for %s; after %s they stop working, and these accounts have no other working second factor (they can still use recovery codes). Save again to go on anyway.", imp.Current, where),
+		Message: fmt.Sprintf("Passkeys are made for %s; after this change %s, and these accounts have no other working second factor (they can still use recovery codes). Confirm to go on anyway.", imp.Current, after),
 		Details: details})
 	return false
+}
+
+// ackNote is what the audit detail says when the warning was acknowledged.
+func ackNote(ack bool) string {
+	if ack {
+		return " acknowledgePasskeys=yes"
+	}
+	return ""
+}
+
+// ackQuery reads ?acknowledgePasskeys=true (the hostnames' endpoints).
+func ackQuery(r *http.Request) bool {
+	v := r.URL.Query().Get("acknowledgePasskeys")
+	return v == "true" || v == "1" || v == "yes"
 }
 
 // handlePasskeyImpact previews it (admin): ?base= the base Remote Access

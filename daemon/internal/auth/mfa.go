@@ -849,37 +849,29 @@ func replaceRecoveryCodes(ctx context.Context, tx *sql.Tx, uid int64, hashes []s
 func (m *MFA) Disable(ctx context.Context, u *User, rpID string) error {
 	unlock := lockFactors(u.ID)
 	defer unlock()
-	tx, err := m.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	var pk int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_webauthn WHERE user_id = ?`, u.ID).Scan(&pk); err != nil {
-		return err
-	}
-	if u.IsAdmin() {
-		n, err := usablePasskeys(ctx, tx, u.ID, rpID, 0)
-		if err != nil {
+	return immediateTx(ctx, m.DB, func(q txConn) error {
+		var pk int
+		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_webauthn WHERE user_id = ?`, u.ID).Scan(&pk); err != nil {
 			return err
 		}
-		if n == 0 {
-			return ErrAdminMustKeep
+		if u.IsAdmin() {
+			n, err := usablePasskeys(ctx, q, u.ID, rpID, 0)
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				return ErrAdminMustKeep
+			}
 		}
-	}
-	if err != nil {
-		return err
-	}
-	if pk == 0 {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM user_recovery_codes WHERE user_id = ?`, u.ID); err != nil {
-			return err
+		if pk == 0 {
+			if _, err := q.ExecContext(ctx, `DELETE FROM user_recovery_codes WHERE user_id = ?`, u.ID); err != nil {
+				return err
+			}
 		}
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE user_totp SET secret = NULL, enabled_at = NULL, pending_secret = NULL, pending_at = NULL, pending_bind = NULL,
-		setup_code_hash = NULL, setup_code_expires = NULL, updated_at = ? WHERE user_id = ?`, store.Now(), u.ID); err != nil {
+		_, err := q.ExecContext(ctx, `UPDATE user_totp SET secret = NULL, enabled_at = NULL, pending_secret = NULL, pending_at = NULL, pending_bind = NULL,
+			setup_code_hash = NULL, setup_code_expires = NULL, updated_at = ? WHERE user_id = ?`, store.Now(), u.ID)
 		return err
-	}
-	return tx.Commit()
+	})
 }
 
 // Reset removes an account's authenticator, passkeys, recovery codes, setup

@@ -9978,6 +9978,8 @@ export interface components {
         RemoteLeaveRequest: {
             /** @description The NetBird server's host name */
             confirm: string;
+            /** @description Go on although accounts would lose their only working passkeys (409 passkeys_would_stop) */
+            acknowledgePasskeys?: boolean;
         };
         /**
          * @description Empty: follow the default for apps; netbird: NetBird devices only; public: the internet, with sign-in in front
@@ -13208,6 +13210,8 @@ export interface operations {
                     "application/json": components["schemas"]["PasskeyImpact"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     registerPasskey: {
@@ -18320,7 +18324,10 @@ export interface operations {
     };
     setHostnamesToken: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Go on although accounts would lose their only working passkeys (see 409) */
+                acknowledgePasskeys?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -18335,12 +18342,24 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description `passkeys_would_stop`: Remote Access has no base domain, so passkeys use the hostnames' base, and this change would leave the accounts in details with only recovery codes; send acknowledgePasskeys=true to go on */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };
     clearHostnamesToken: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Go on although accounts would lose their only working passkeys (see 409) */
+                acknowledgePasskeys?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -18355,6 +18374,15 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description `passkeys_would_stop`: Remote Access has no base domain, so passkeys use the hostnames' base, and this change would leave the accounts in details with only recovery codes; send acknowledgePasskeys=true to go on */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };
@@ -18375,7 +18403,10 @@ export interface operations {
     };
     setHostnamesSettings: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Go on although accounts would lose their only working passkeys (see 409) */
+                acknowledgePasskeys?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -18390,6 +18421,15 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description `passkeys_would_stop`: Remote Access has no base domain, so passkeys use the hostnames' base, and this change would leave the accounts in details with only recovery codes; send acknowledgePasskeys=true to go on */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };

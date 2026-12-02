@@ -530,7 +530,10 @@ func (s *Server) handle2FADisable(w http.ResponseWriter, r *http.Request, u *aut
 		// only when a passkey that works is left (made for this server's
 		// base domain, not clone-warned; decision 544). Checked again,
 		// atomically, by MFA.Disable.
-		if n, err := s.passkeys.UsableExcept(r.Context(), u.ID, s.rpIDNow(r), 0); err != nil || n == 0 {
+		if n, err := s.passkeys.UsableExcept(r.Context(), u.ID, s.rpIDNow(r), 0); err != nil {
+			internalError(s, w, err)
+			return
+		} else if n == 0 {
 			writeError(w, http.StatusForbidden, "required", auth.ErrAdminMustKeep.Error())
 			return
 		}

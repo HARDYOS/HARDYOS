@@ -288,29 +288,29 @@ func (p *Provider) passwordlessPost(w http.ResponseWriter, r *http.Request, base
 			err = auth.ErrDisabledHere
 		case u.IdentitySource() != auth.SourceDomain && !p.loadSettings(ctx).localAccounts:
 			err = auth.ErrLocalAccount
+		case p.adminRefused(r, u):
+			err = errAdminPublic
 		case u.IdentitySource() == auth.SourceDomain:
-			// As a password sign-in would: the directory must have the account,
-			// usable and the same object, and its groups and role are
-			// refreshed. No domain controller to ask: refused.
+			// The directory object must still be the one the row (and so the
+			// passkey) belongs to: never re-anchored by a passkey. Then the
+			// account must be usable, and its groups and role are refreshed.
+			// No domain controller to ask: refused.
 			if p.cfg.SignIn == nil || p.cfg.SignIn.Domain == nil {
 				err = auth.ErrNoLocalDC
 				break
 			}
 			var fresh *auth.User
-			if fresh, err = p.cfg.SignIn.SyncDomainAccount(ctx, u.Principal); err == nil {
-				if fresh.ID != u.ID {
-					err = auth.ErrAccountReplaced
-				} else {
-					u = fresh
+			if fresh, err = p.cfg.SignIn.PasskeyDomainAccount(ctx, u); err == nil {
+				u = fresh
+				if p.adminRefused(r, u) {
+					// The refreshed role made it an administrator's.
+					err = errAdminPublic
 				}
 			}
 		default:
 			if p.cfg.SignIn != nil && p.cfg.SignIn.Users != nil {
 				p.cfg.SignIn.Users.TouchLogin(ctx, u.ID)
 			}
-		}
-		if err == nil && p.adminRefused(r, u) {
-			err = errors.New("an administrator from a public address")
 		}
 	}
 	if err != nil {
@@ -331,6 +331,8 @@ func (p *Provider) passwordlessPost(w http.ResponseWriter, r *http.Request, base
 	p.startSessionMFA(w, r, u, now, true)
 	p.proceed(w, r, base, a, c, u, now, "passkey without password (verified)", true, true)
 }
+
+var errAdminPublic = errors.New("an administrator from a public address")
 
 // passkeyEnrollPage asks for a name and makes the passkey (a first
 // passkey during sign-in).

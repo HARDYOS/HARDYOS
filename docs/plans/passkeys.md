@@ -112,9 +112,16 @@ cluster's entry-node gate (475).
   counts only passkeys that work: current RP ID, not clone-warned; none
   without a base domain. Check and change are one transaction under a
   per-account lock.
-- Passwordless sign-ins record `last_login_at`, and a domain account is
-  synced from the directory like a password sign-in (refused without a
-  domain controller).
+- Passwordless sign-ins record `last_login_at`. A domain account must
+  still be the directory object recorded for its row (checked before any
+  write; a passkey never re-anchors a name given to someone else), then
+  its groups and role are refreshed; refused without a domain controller.
+  A password sign-in that re-anchors a name deletes the predecessor's
+  passkeys.
+- Leaving NetBird and, while Remote Access has no base, turning the
+  hostnames off or changing their token warn the same way
+  (`acknowledgePasskeys`). A lapsed hostnames certificate silently does
+  the same until renewed.
 - Replay: single-use challenges, and the counter is compare-and-set; a
   counter that doesn't go up (other than authenticators that always send 0)
   marks a clone warning, turns that passkey off, notifies administrators

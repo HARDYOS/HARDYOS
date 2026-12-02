@@ -27,7 +27,10 @@
     errBox.hidden = false;
   }
 
-  function start(ev) {
+  // auto: opened without a tap (after the passkey button's page load).
+  // Browsers that want a tap (Safari) refuse that with NotAllowedError:
+  // then the button just waits, with no error shown.
+  function start(ev, auto) {
     if (out.value) return; // the answer is in: post it
     if (ev) ev.preventDefault();
     if (!window.PublicKeyCredential || !navigator.credentials) {
@@ -71,13 +74,14 @@
       });
       form.submit();
     }, function (e) {
+      if (auto && e && e.name === "NotAllowedError") return;
       if (e && e.name === "InvalidStateError") show("This passkey is already registered.");
       else if (e && e.name === "NotAllowedError") show("The passkey request was cancelled or timed out. Try again.");
       else show("The passkey didn't work here. Try again, or use another way to sign in.");
     });
   }
-  form.addEventListener("submit", start);
+  form.addEventListener("submit", function (ev) { start(ev, false); });
   // Started with the passkey button: open the prompt at once (the button
   // stays for browsers that want another tap).
-  if (form.getAttribute("data-autostart") === "1") start(null);
+  if (form.getAttribute("data-autostart") === "1") start(null, true);
 })();

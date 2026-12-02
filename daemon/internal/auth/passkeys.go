@@ -897,32 +897,59 @@ func usablePasskeys(ctx context.Context, q rowQuerier, uid int64, rpID string, e
 func (p *Passkeys) RemoveKeepingFactor(ctx context.Context, u *User, id int64, rpID string) error {
 	unlock := lockFactors(u.ID)
 	defer unlock()
-	tx, err := p.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if u.IsAdmin() {
-		var totp int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_totp WHERE user_id = ? AND enabled_at IS NOT NULL AND secret IS NOT NULL`, u.ID).Scan(&totp); err != nil {
-			return err
+	return immediateTx(ctx, p.DB, func(q txConn) error {
+		if u.IsAdmin() {
+			var totp int
+			if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_totp WHERE user_id = ? AND enabled_at IS NOT NULL AND secret IS NOT NULL`, u.ID).Scan(&totp); err != nil {
+				return err
+			}
+			n, err := usablePasskeys(ctx, q, u.ID, rpID, id)
+			if err != nil {
+				return err
+			}
+			if totp == 0 && n == 0 {
+				return ErrLastFactor
+			}
 		}
-		n, err := usablePasskeys(ctx, tx, u.ID, rpID, id)
+		res, err := q.ExecContext(ctx, `DELETE FROM user_webauthn WHERE user_id = ? AND id = ?`, u.ID, id)
 		if err != nil {
 			return err
 		}
-		if totp == 0 && n == 0 {
-			return ErrLastFactor
+		if n, _ := res.RowsAffected(); n != 1 {
+			return ErrPasskeyNotFound
 		}
-	}
-	res, err := tx.ExecContext(ctx, `DELETE FROM user_webauthn WHERE user_id = ? AND id = ?`, u.ID, id)
+		return nil
+	})
+}
+
+// txConn is what immediateTx's function runs its statements on.
+type txConn interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// immediateTx runs f in a BEGIN IMMEDIATE transaction on a connection of
+// its own: the write lock is taken before f reads, so a check can't go
+// stale under another process's write, and a busy database waits for
+// busy_timeout instead of failing a deferred transaction's upgrade.
+func immediateTx(ctx context.Context, db *store.DB, f func(q txConn) error) error {
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n != 1 {
-		return ErrPasskeyNotFound
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return err
 	}
-	return tx.Commit()
+	if err := f(conn); err != nil {
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `ROLLBACK`)
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, `COMMIT`); err != nil {
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `ROLLBACK`)
+		return err
+	}
+	return nil
 }
 
 // UsableExcept is usablePasskeys for callers outside the package.

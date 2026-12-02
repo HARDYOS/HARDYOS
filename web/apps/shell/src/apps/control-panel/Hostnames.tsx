@@ -7,6 +7,7 @@ import { Alert, Badge, Button, Card, ErrorBox, Field, Loading, PageHeader, Selec
 import { ConfirmDialog } from "../../ui/Dialog";
 import { toast } from "../../ui/toasts";
 import { daysLeft, dnsmasqLines, hostnamesState, routerRecords, tokenProblems } from "./hostnamesRules";
+import { ackQuery, usePasskeyGuard } from "./passkeyGuard";
 import { jobDone } from "./shareServices";
 
 const KEY = ["hostnames"];
@@ -45,9 +46,18 @@ function TokenCard({ st }: { st: HostnamesStatus }) {
   const [base, setBase] = useState(st.token.base || st.remoteBase);
   const [confirm, setConfirm] = useState(false);
   const problems = token ? tokenProblems(token, base, st.remoteBase) : [];
+  const passkeyGuard = usePasskeyGuard(() => {
+    setToken("");
+    toast("success", "Done");
+    void qc.invalidateQueries({ queryKey: KEY });
+  });
   const save = useMutation({
-    mutationFn: () => jobDone(unwrap(api.PUT("/hostnames/token", { body: { token: token.trim(), base: base.trim().toLowerCase() } }))),
-    onSuccess: () => {
+    mutationFn: () =>
+      passkeyGuard.guard((acknowledge) =>
+        jobDone(unwrap(api.PUT("/hostnames/token", { params: { query: ackQuery(acknowledge) }, body: { token: token.trim(), base: base.trim().toLowerCase() } }))),
+      ),
+    onSuccess: (r) => {
+      if (r === undefined) return; // waiting for the passkey warning
       setToken("");
       toast("success", "Cloudflare token saved", "Cloudflare accepted it.");
       void qc.invalidateQueries({ queryKey: KEY });
@@ -110,8 +120,11 @@ function TokenCard({ st }: { st: HostnamesStatus }) {
           typeToConfirm={st.token.base}
           onClose={() => setConfirm(false)}
           onConfirm={async () => {
-            await jobDone(unwrap(api.DELETE("/hostnames/token", { body: { confirm: st.token.base } })));
+            const r = await passkeyGuard.guard((acknowledge) =>
+              jobDone(unwrap(api.DELETE("/hostnames/token", { params: { query: ackQuery(acknowledge) }, body: { confirm: st.token.base } }))),
+            );
             setConfirm(false);
+            if (r === undefined) return;
             toast("success", "Token forgotten", "Apps are back on the server's own address.");
             void qc.invalidateQueries({ queryKey: KEY });
           }}
@@ -119,6 +132,7 @@ function TokenCard({ st }: { st: HostnamesStatus }) {
           The certificate is removed and apps open on the server&apos;s address and ports again. DNS records stay in Cloudflare.
         </ConfirmDialog>
       )}
+      {passkeyGuard.dialog}
     </Card>
   );
 }
@@ -127,9 +141,17 @@ function OnCard({ st }: { st: HostnamesStatus }) {
   const qc = useQueryClient();
   const [email, setEmail] = useState(st.settings.email);
   const [staging, setStaging] = useState(st.settings.staging);
+  const passkeyGuard = usePasskeyGuard(() => {
+    toast("success", "Saved the hostnames settings");
+    void qc.invalidateQueries({ queryKey: KEY });
+  });
   const save = useMutation({
-    mutationFn: (enabled: boolean) => jobDone(unwrap(api.PUT("/hostnames/settings", { body: { enabled, email: email.trim(), staging } }))),
-    onSuccess: (_, enabled) => {
+    mutationFn: (enabled: boolean) =>
+      passkeyGuard.guard((acknowledge) =>
+        jobDone(unwrap(api.PUT("/hostnames/settings", { params: { query: ackQuery(acknowledge) }, body: { enabled, email: email.trim(), staging } }))),
+      ),
+    onSuccess: (r, enabled) => {
+      if (r === undefined) return; // waiting for the passkey warning
       toast("success", enabled ? "Hostnames are on" : "Hostnames are off");
       void qc.invalidateQueries({ queryKey: KEY });
     },
@@ -156,6 +178,7 @@ function OnCard({ st }: { st: HostnamesStatus }) {
           Save
         </Button>
       </div>
+      {passkeyGuard.dialog}
     </Card>
   );
 }

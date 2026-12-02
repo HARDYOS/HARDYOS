@@ -101,7 +101,7 @@ function serve(calls: Call[], status: RemoteStatus, opts: { passkeysWouldStop?: 
       const job = (kind: string) => json({ job: { id: "job-1", kind, title: kind, state: "queued", progress: 0, message: "" }, warnings: [] }, 202);
       if (path === "/remote" && req.method === "GET") return json(status);
       if (path === "/remote/check") return json(check);
-      if (opts.passkeysWouldStop && path === "/remote/publishing" && !(body as { acknowledgePasskeys?: boolean } | null)?.acknowledgePasskeys) {
+      if (opts.passkeysWouldStop && (path === "/remote/publishing" || path === "/remote/leave") && !(body as { acknowledgePasskeys?: boolean } | null)?.acknowledgePasskeys) {
         return json({ code: "passkeys_would_stop", message: "Passkeys are made for home.example.net; after turning Remote Access off they stop working.", details: ["kid (1 passkeys, 10 recovery codes left)"] }, 409);
       }
       if (path.startsWith("/remote/") || path.endsWith("/publish")) return job("remote");
@@ -198,6 +198,21 @@ describe("RemoteAccess", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save anyway" }));
     await waitFor(() => expect(calls.filter((c) => c.path === "/remote/publishing").length).toBe(2));
     expect((calls.filter((c) => c.path === "/remote/publishing")[1]?.body as Record<string, unknown>).acknowledgePasskeys).toBe(true);
+  });
+
+  it("warns before leaving would stop passkeys, then leaves acknowledged", async () => {
+    const calls: Call[] = [];
+    serve(calls, joined, { passkeysWouldStop: true });
+    renderIn(<RemoteAccess />);
+    expect(await screen.findByText("100.83.40.2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+    fireEvent.change(screen.getByLabelText("Type vpn.hardynetworks.net to confirm"), { target: { value: "vpn.hardynetworks.net" } });
+    const leave = screen.getAllByRole("button", { name: "Leave" });
+    fireEvent.click(leave[leave.length - 1]!);
+    expect(await screen.findByRole("heading", { name: "Passkeys will stop working" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Go on anyway" }));
+    await waitFor(() => expect(calls.filter((c) => c.path === "/remote/leave").length).toBe(2));
+    expect(calls.filter((c) => c.path === "/remote/leave")[1]?.body).toEqual({ confirm: "vpn.hardynetworks.net", acknowledgePasskeys: true });
   });
 
   it("lists what's published", async () => {

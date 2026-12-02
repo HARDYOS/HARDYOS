@@ -7,6 +7,7 @@ import { GlobeIcon } from "../../icons";
 import { Alert, Badge, Button, Card, EmptyState, ErrorBox, Field, Loading, PageHeader, Select, TextInput, Toggle } from "../../ui";
 import { ConfirmDialog } from "../../ui/Dialog";
 import { toast } from "../../ui/toasts";
+import { usePasskeyGuard } from "./passkeyGuard";
 import { PublishEditor } from "./RemoteAccessPublish";
 import { STEP_LABEL, STEP_TONE, clientState, managementHost, publishSummary, serviceStatus, validDomain, validLabel, validSetupKey } from "./remoteAccessRules";
 import { jobDone } from "./shareServices";
@@ -54,8 +55,14 @@ function NetBirdCard({ st }: { st: RemoteStatus }) {
       void qc.invalidateQueries({ queryKey: ["remote"] });
     },
   });
+  const passkeyGuard = usePasskeyGuard(() => {
+    setConfirmLeave(false);
+    toast("success", "Left the NetBird network");
+    void qc.invalidateQueries({ queryKey: ["remote"] });
+  });
   const leave = useMutation({
-    mutationFn: (confirm: string) => jobDone(unwrap(api.POST("/remote/leave", { body: { confirm } }))),
+    mutationFn: ({ confirm, acknowledge }: { confirm: string; acknowledge: boolean }) =>
+      jobDone(unwrap(api.POST("/remote/leave", { body: { confirm, acknowledgePasskeys: acknowledge || undefined } }))),
     onSuccess: () => {
       setConfirmLeave(false);
       toast("success", "Left the NetBird network");
@@ -132,13 +139,14 @@ function NetBirdCard({ st }: { st: RemoteStatus }) {
           title="Leave the NetBird network?"
           confirmLabel="Leave"
           typeToConfirm={host}
-          onConfirm={() => leave.mutateAsync(host)}
+          onConfirm={() => passkeyGuard.guard((acknowledge) => leave.mutateAsync({ confirm: host, acknowledge }))}
           onClose={() => setConfirmLeave(false)}
         >
           HardyOS removes its published services from NetBird, signs this server out and turns NetBird off. Devices can't reach it over NetBird any
           more.
         </ConfirmDialog>
       )}
+      {passkeyGuard.dialog}
     </Card>
   );
 }

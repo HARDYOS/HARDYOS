@@ -459,6 +459,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/PasskeyImpact" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /auth/passkeys/register:
     post:
       operationId: registerPasskey
@@ -4146,6 +4148,8 @@ paths:
         Cloudflare, checks the base domain is in a zone it can edit, and
         keeps it encrypted where only root can read it. It is never
         returned. The base domain must be Remote Access's when that has one.
+      parameters:
+        - { name: acknowledgePasskeys, in: query, schema: { type: boolean }, description: "Go on although accounts would lose their only working passkeys (see 409)" }
       tags: [hostnames]
       requestBody:
         required: true
@@ -4157,10 +4161,17 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: "`passkeys_would_stop`: Remote Access has no base domain, so passkeys use the hostnames' base, and this change would leave the accounts in details with only recovery codes; send acknowledgePasskeys=true to go on"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
     delete:
       operationId: clearHostnamesToken
       summary: Forget the Cloudflare token (a job); apps go back to their ports
+      parameters:
+        - { name: acknowledgePasskeys, in: query, schema: { type: boolean }, description: "Go on although accounts would lose their only working passkeys (see 409)" }
       tags: [hostnames]
       requestBody:
         required: true
@@ -4172,6 +4183,11 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: "`passkeys_would_stop`: Remote Access has no base domain, so passkeys use the hostnames' base, and this change would leave the accounts in details with only recovery codes; send acknowledgePasskeys=true to go on"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /hostnames/token/verify:
     post:
@@ -4187,6 +4203,8 @@ paths:
     put:
       operationId: setHostnamesSettings
       summary: Turn hostnames on or off (a job; turning on gets the certificate when needed)
+      parameters:
+        - { name: acknowledgePasskeys, in: query, schema: { type: boolean }, description: "Go on although accounts would lose their only working passkeys (see 409)" }
       tags: [hostnames]
       requestBody:
         required: true
@@ -4198,6 +4216,11 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: "`passkeys_would_stop`: Remote Access has no base domain, so passkeys use the hostnames' base, and this change would leave the accounts in details with only recovery codes; send acknowledgePasskeys=true to go on"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /hostnames/certificate:
     post:
@@ -10885,6 +10908,7 @@ components:
       required: [confirm]
       properties:
         confirm: { type: string, description: The NetBird server's host name, typed to confirm }
+        acknowledgePasskeys: { type: boolean, description: "Go on although accounts would lose their only working passkeys (409 passkeys_would_stop)" }
     PublishMode:
       type: string
       enum: ["", "off", netbird, public]

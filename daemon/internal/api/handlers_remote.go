@@ -407,6 +407,8 @@ func (s *Server) handleRemoteJoin(w http.ResponseWriter, r *http.Request, u *aut
 // RemoteLeaveRequest leaves the NetBird network.
 type RemoteLeaveRequest struct {
 	Confirm string `json:"confirm"`
+	// AcknowledgePasskeys: see RemotePublishingRequest.
+	AcknowledgePasskeys bool `json:"acknowledgePasskeys,omitempty"`
 }
 
 func (s *Server) handleRemoteLeave(w http.ResponseWriter, r *http.Request, u *auth.User) {
@@ -428,8 +430,13 @@ func (s *Server) handleRemoteLeave(w http.ResponseWriter, r *http.Request, u *au
 		writeError(w, http.StatusBadRequest, "confirm_required", "type the NetBird server's name ("+hostOnly(strings.TrimPrefix(set.ManagementURL, "https://"))+") to confirm")
 		return
 	}
+	// Leaving turns publishing off: passkeys may lose their base (decision
+	// 542).
+	if !s.passkeysKeepWorking(w, r, publish.Settings{Enabled: false}, req.AcknowledgePasskeys) {
+		return
+	}
 	s.submit(w, r, u, JobKindRemoteLeave, "Leave the NetBird network", remoteLeaveParams{Confirm: strings.TrimSpace(req.Confirm)},
-		"remote.leave", set.ManagementURL, nil)
+		"remote.leave", set.ManagementURL+ackNote(req.AcknowledgePasskeys), nil)
 }
 
 // RemotePublishingRequest changes the publishing settings. Token: absent
@@ -508,6 +515,7 @@ func (s *Server) handleRemotePublishing(w http.ResponseWriter, r *http.Request, 
 	if !s.passkeysKeepWorking(w, r, set, req.AcknowledgePasskeys) {
 		return
 	}
+	detail += ackNote(req.AcknowledgePasskeys)
 	s.submit(w, r, u, JobKindRemoteSettings, "Save the publishing settings", p, "remote.publishing", detail, nil)
 }
 

@@ -613,3 +613,127 @@ func TestPasswordlessStartsPerSlash64(t *testing.T) {
 		t.Fatalf("another /64 = %d", code)
 	}
 }
+
+// A passkey of the name's previous owner never signs in its new owner:
+// a directory object other than the recorded one is refused with nothing
+// re-anchored and no role or groups written (review H1).
+func TestPasswordlessRefusesReplacedDomainAccount(t *testing.T) {
+	e := newPasskeyEnv(t)
+	ctx := t.Context()
+	g := e.dc.add("bob", "bobpassword1", "Family")
+	e.dc.mu.Lock()
+	g.ObjectGUID = "11111111-1111-1111-1111-111111111111"
+	e.dc.mu.Unlock()
+	a := webauthntest.New()
+	c := e.client(t)
+	e.login(t, c, "", "bob", "bobpassword1")
+	addPasskey(t, c, "", "bobpassword1", a, "Phone", true)
+	signIn := func() (int, ErrorResponse) {
+		var po PasskeyOptions
+		cl := e.client(t)
+		cl.do("POST", "/api/v1/auth/passkey/options", nil, &po)
+		ans, _ := a.Get(po.Options, pkTestRP.Origin)
+		var er ErrorResponse
+		return cl.do("POST", "/api/v1/auth/passkey/login", map[string]any{"token": po.Token, "credential": json.RawMessage(ans)}, &er), er
+	}
+	if code, er := signIn(); code != 200 {
+		t.Fatalf("bob's own passkey = %d %+v", code, er)
+	}
+	bob := func() *auth.User {
+		var id int64
+		_ = e.server.cfg.DB.QueryRowContext(ctx, `SELECT id FROM users WHERE source = 'domain' AND lower(username) LIKE '%bob'`).Scan(&id)
+		u, err := e.server.users.Get(ctx, id)
+		if err != nil {
+			t.Fatalf("bob's row: %v", err)
+		}
+		return u
+	}
+	before := bob()
+	// The name now belongs to another person, an administrator.
+	e.dc.mu.Lock()
+	g.ObjectGUID = "22222222-2222-2222-2222-222222222222"
+	e.dc.mu.Unlock()
+	e.dc.setGroups("bob", "Domain Users", "Domain Admins")
+	if code, er := signIn(); code != 401 {
+		t.Fatalf("old bob's passkey for the new bob = %d %+v", code, er)
+	}
+	after := bob()
+	if after.Role != before.Role || after.Role == auth.RoleAdmin || strings.Join(after.Groups, ",") != strings.Join(before.Groups, ",") {
+		t.Fatalf("role or groups written: %v %v → %v %v", before.Role, before.Groups, after.Role, after.Groups)
+	}
+	var guid string
+	_ = e.server.cfg.DB.QueryRowContext(ctx, `SELECT guid FROM oidc_subjects WHERE user_id = ?`, after.ID).Scan(&guid)
+	if guid != "11111111-1111-1111-1111-111111111111" {
+		t.Fatalf("re-anchored to %q", guid)
+	}
+	// The predecessor's passkeys are gone.
+	if n, _ := e.server.passkeys.Count(ctx, after.ID); n != 0 {
+		t.Fatalf("%d passkeys of the predecessor kept", n)
+	}
+	found := false
+	for _, a := range auditDetails(e.admin, "auth.login") {
+		found = found || strings.Contains(a, "passkey without password") && strings.Contains(a, "belongs to another domain account")
+	}
+	if !found {
+		t.Fatalf("refusal not audited as a replaced account: %v", auditDetails(e.admin, "auth.login"))
+	}
+}
+
+// auditDetails lists the details of audit entries with action prefix.
+func auditDetails(c *client, prefix string) []string {
+	var list []struct {
+		Detail string `json:"detail"`
+	}
+	c.do("GET", "/api/v1/audit?action="+prefix, nil, &list)
+	var out []string
+	for _, a := range list {
+		out = append(out, a.Detail)
+	}
+	return out
+}
+
+// With Remote Access off, the hostnames decide the relying party: turning
+// them off, forgetting their token or moving them to another base warns
+// (review M2b); with a Remote Access base they decide nothing.
+func TestPasskeyHostnamesChangesWarn(t *testing.T) {
+	e := newMFAEnv(t)
+	s := e.server
+	ctx := t.Context()
+	s.hosts.mu.Lock()
+	s.hosts.active, s.hosts.base, s.hosts.desktop = true, "home.example.net", "nas"
+	s.hosts.mu.Unlock()
+	c := e.client(t)
+	e.login(t, c, "", "kid", "kidpassword1")
+	s.passkeyRPOverride = func(*http.Request) (auth.RP, string) { return pkTestRP, "" }
+	addPasskey(t, c, "", "kidpassword1", webauthntest.New(), "Phone", false)
+	s.passkeyRPOverride = nil
+	_ = s.cfg.DB.SetSetting(ctx, publish.SettingBaseDomain, "")
+	r := httptest.NewRequest("PUT", "https://nas.home.example.net/api/v1/hostnames/settings", nil).WithContext(ctx)
+	for name, next := range map[string]string{
+		"off":        s.passkeyBaseAfterHostnames(r, true, ""),
+		"other base": s.passkeyBaseAfterHostnames(r, false, "other.example.org"),
+	} {
+		w := httptest.NewRecorder()
+		if s.passkeysKeepWorkingTo(w, r, next, false) || w.Code != 409 {
+			t.Errorf("%s: no warning (%d)", name, w.Code)
+		}
+		if !s.passkeysKeepWorkingTo(httptest.NewRecorder(), r, next, true) {
+			t.Errorf("%s: acknowledged refused", name)
+		}
+	}
+	// The same base: nothing to say.
+	if !s.passkeysKeepWorkingTo(httptest.NewRecorder(), r, s.passkeyBaseAfterHostnames(r, false, "home.example.net"), false) {
+		t.Error("warned for the same base")
+	}
+	// Remote Access has the base: the hostnames don't move passkeys.
+	_ = s.cfg.DB.SetSetting(ctx, publish.SettingBaseDomain, "home.example.net")
+	if !s.passkeysKeepWorkingTo(httptest.NewRecorder(), r, s.passkeyBaseAfterHostnames(r, true, ""), false) {
+		t.Error("warned although Remote Access keeps the base")
+	}
+	if !ackQuery(httptest.NewRequest("PUT", "/x?acknowledgePasskeys=true", nil)) || ackQuery(httptest.NewRequest("PUT", "/x", nil)) {
+		t.Error("ackQuery")
+	}
+	if ackNote(true) != " acknowledgePasskeys=yes" || ackNote(false) != "" {
+		t.Error("ackNote")
+	}
+}
