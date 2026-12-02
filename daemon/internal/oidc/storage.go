@@ -585,15 +585,24 @@ func (s *storage) RevokeToken(ctx context.Context, tokenOrID, _ string, clientID
 
 // revokeWhere revokes the grants matching where (and with them their
 // refresh and access tokens).
-func revokeWhere(ctx context.Context, db *store.DB, now time.Time, where string, args ...any) (int64, error) {
+// execer is a database or a transaction.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func revokeWhere(ctx context.Context, db execer, now time.Time, where string, args ...any) (int64, error) {
 	ts := store.FormatTime(now)
 	res, err := db.ExecContext(ctx, `UPDATE oidc_grants SET revoked_at = ? WHERE revoked_at IS NULL AND `+where, append([]any{ts}, args...)...)
 	if err != nil {
 		return 0, err
 	}
 	n, _ := res.RowsAffected()
-	_, _ = db.ExecContext(ctx, `UPDATE oidc_access_tokens SET revoked_at = ? WHERE revoked_at IS NULL AND grant_id IN (SELECT id FROM oidc_grants WHERE `+where+`)`, append([]any{ts}, args...)...)
-	_, _ = db.ExecContext(ctx, `DELETE FROM oidc_refresh_tokens WHERE grant_id IN (SELECT id FROM oidc_grants WHERE `+where+`)`, args...)
+	if _, err := db.ExecContext(ctx, `UPDATE oidc_access_tokens SET revoked_at = ? WHERE revoked_at IS NULL AND grant_id IN (SELECT id FROM oidc_grants WHERE `+where+`)`, append([]any{ts}, args...)...); err != nil {
+		return n, err
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM oidc_refresh_tokens WHERE grant_id IN (SELECT id FROM oidc_grants WHERE `+where+`)`, args...); err != nil {
+		return n, err
+	}
 	return n, nil
 }
 

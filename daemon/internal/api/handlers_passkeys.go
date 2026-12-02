@@ -14,6 +14,7 @@ import (
 
 	"github.com/hardyos/hardyos/daemon/internal/audit"
 	"github.com/hardyos/hardyos/daemon/internal/auth"
+	"github.com/hardyos/hardyos/daemon/internal/hostnames"
 	"github.com/hardyos/hardyos/daemon/internal/notify"
 	"github.com/hardyos/hardyos/daemon/internal/publish"
 )
@@ -129,9 +130,11 @@ func (s *Server) writePasskeyError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusTooManyRequests, "rate_limited", rl.Error())
 	case errors.Is(err, auth.ErrNoCeremony):
 		writeError(w, http.StatusConflict, "passkey_expired", err.Error())
+	case errors.Is(err, auth.ErrAnchorUnknown):
+		writeError(w, http.StatusUnauthorized, "password_first", err.Error())
 	case errors.Is(err, auth.ErrNoPasskey):
 		writeError(w, http.StatusConflict, "passkey_unavailable", err.Error())
-	case errors.Is(err, auth.ErrPasskeyCloned), errors.Is(err, auth.ErrPasskeyNoUV):
+	case errors.Is(err, auth.ErrPasskeyCloned), errors.Is(err, auth.ErrPasskeyNoUV), errors.Is(err, auth.ErrPasskeyAnchor):
 		writeError(w, http.StatusUnauthorized, "passkey_refused", err.Error())
 	case errors.Is(err, auth.ErrPasskeyRejected):
 		writeError(w, http.StatusUnauthorized, "passkey_refused", "that passkey wasn't accepted; try again or use another way to sign in")
@@ -362,6 +365,12 @@ func (s *Server) handlePasswordlessLogin(w http.ResponseWriter, r *http.Request)
 			lim.Fail(key)
 		}
 		s.record(r, u, "auth.login", "", audit.Failure, "passkey without password: "+err.Error()+outsideNote(s.outside(r)))
+		if u != nil && errors.Is(err, auth.ErrAnchorUnknown) {
+			// A domain account not yet tied to its directory object: one
+			// password sign-in does that.
+			writeError(w, http.StatusUnauthorized, "password_first", "sign in with your password once; after that this passkey signs you in without it")
+			return
+		}
 		if u != nil {
 			// The passkey was right but the account can't sign in.
 			writeError(w, http.StatusUnauthorized, "bad_credentials", "this account can't sign in")
@@ -813,7 +822,7 @@ func (s *Server) passkeyBase(ctx context.Context) (base, desk string) {
 		return "", ""
 	}
 	base, _ = s.cfg.DB.GetSetting(ctx, publish.SettingBaseDomain)
-	base = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(base), "."))
+	base = normBase(base)
 	desk = "nas"
 	if v, err := s.cfg.DB.GetSetting(ctx, publish.SettingDesktopName); err == nil && v != "" {
 		desk = strings.ToLower(v)
@@ -852,7 +861,9 @@ func (s *Server) passkeyBaseAfter(set publish.Settings) string {
 	if set.Enabled {
 		base = strings.ToLower(strings.TrimSuffix(set.BaseDomain, "."))
 	}
-	if active, hbase, _ := s.hosts.snapshot(); active && (base == "" || base == hbase) {
+	// A desktop name that is one of HardyOS's own labels turns the
+	// hostnames off.
+	if active, hbase, _ := s.hosts.snapshot(); active && !hostnames.Reserved(strings.ToLower(strings.TrimSpace(set.DesktopName))) && (base == "" || base == hbase) {
 		return hbase
 	}
 	return base
@@ -883,13 +894,13 @@ func (s *Server) passkeyImpact(r *http.Request, set publish.Settings) (*PasskeyI
 // change: Remote Access's base when it has one (the hostnames don't
 // decide it then), else none once they're off (off true) or newBase.
 func (s *Server) passkeyBaseAfterHostnames(r *http.Request, off bool, newBase string) string {
-	if rb, _ := s.cfg.DB.GetSetting(r.Context(), publish.SettingBaseDomain); rb != "" {
-		return strings.ToLower(rb)
+	if rb := normBase(s.settingOr(r, publish.SettingBaseDomain)); rb != "" {
+		return rb
 	}
 	if off {
 		return ""
 	}
-	return newBase
+	return normBase(newBase)
 }
 
 // passkeysKeepWorking refuses (409 passkeys_would_stop, the accounts in
@@ -953,4 +964,15 @@ func (s *Server) handlePasskeyImpact(w http.ResponseWriter, r *http.Request, _ *
 		return
 	}
 	writeJSON(w, http.StatusOK, imp)
+}
+
+// normBase is a base domain as passkeys compare it: no spaces or trailing
+// dot, lower case.
+func normBase(b string) string {
+	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(b), "."))
+}
+
+func (s *Server) settingOr(r *http.Request, key string) string {
+	v, _ := s.cfg.DB.GetSetting(r.Context(), key)
+	return v
 }

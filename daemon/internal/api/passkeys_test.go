@@ -737,3 +737,64 @@ func TestPasskeyHostnamesChangesWarn(t *testing.T) {
 		t.Error("ackNote")
 	}
 }
+
+// A reserved desktop name turns the hostnames off, so with Remote Access
+// off it warns like turning them off; bases compare normalised
+// (follow-up 4).
+func TestPasskeyReservedDesktopNameWarns(t *testing.T) {
+	e := newMFAEnv(t)
+	s := e.server
+	ctx := t.Context()
+	s.hosts.mu.Lock()
+	s.hosts.active, s.hosts.base, s.hosts.desktop = true, "home.example.net", "nas"
+	s.hosts.mu.Unlock()
+	c := e.client(t)
+	e.login(t, c, "", "kid", "kidpassword1")
+	s.passkeyRPOverride = func(*http.Request) (auth.RP, string) { return pkTestRP, "" }
+	addPasskey(t, c, "", "kidpassword1", webauthntest.New(), "Phone", false)
+	s.passkeyRPOverride = nil
+	_ = s.cfg.DB.SetSetting(ctx, publish.SettingBaseDomain, "")
+	r := httptest.NewRequest("PUT", "https://nas.home.example.net/", nil).WithContext(ctx)
+	if !s.passkeysKeepWorking(httptest.NewRecorder(), r, publish.Settings{Enabled: false, DesktopName: "nas"}, false) {
+		t.Fatal("warned for an ordinary desktop name")
+	}
+	w := httptest.NewRecorder()
+	if s.passkeysKeepWorking(w, r, publish.Settings{Enabled: false, DesktopName: "SSO "}, false) || w.Code != 409 {
+		t.Fatalf("reserved desktop name: no warning (%d)", w.Code)
+	}
+	_ = s.cfg.DB.SetSetting(ctx, publish.SettingBaseDomain, " Home.Example.NET. ")
+	if got := s.passkeyBaseAfterHostnames(r, true, ""); got != "home.example.net" {
+		t.Fatalf("not normalised: %q", got)
+	}
+	_ = s.cfg.DB.SetSetting(ctx, publish.SettingBaseDomain, "")
+	if got := s.passkeyBaseAfterHostnames(r, false, " Other.Example.ORG."); got != "other.example.org" {
+		t.Fatalf("new base not normalised: %q", got)
+	}
+}
+
+// A domain account whose anchor isn't recorded is told to sign in with
+// its password once (follow-up 5).
+func TestPasswordlessPasswordFirst(t *testing.T) {
+	e := newPasskeyEnv(t)
+	ctx := t.Context()
+	g := e.dc.add("bob", "bobpassword1", "Family")
+	e.dc.mu.Lock()
+	g.ObjectGUID = "11111111-1111-1111-1111-111111111111"
+	e.dc.mu.Unlock()
+	a := webauthntest.New()
+	c := e.client(t)
+	e.login(t, c, "", "bob", "bobpassword1")
+	addPasskey(t, c, "", "bobpassword1", a, "Phone", true)
+	if _, err := e.server.cfg.DB.ExecContext(ctx, `DELETE FROM oidc_subjects WHERE user_id = (SELECT id FROM users WHERE source = 'domain' AND lower(username) LIKE '%bob')`); err != nil {
+		t.Fatal(err)
+	}
+	var po PasskeyOptions
+	cl := e.client(t)
+	cl.do("POST", "/api/v1/auth/passkey/options", nil, &po)
+	ans, _ := a.Get(po.Options, pkTestRP.Origin)
+	var er ErrorResponse
+	if code := cl.do("POST", "/api/v1/auth/passkey/login", map[string]any{"token": po.Token, "credential": json.RawMessage(ans)}, &er); code != 401 ||
+		er.Code != "password_first" || !strings.Contains(er.Message, "password once") {
+		t.Fatalf("no anchor = %d %+v", code, er)
+	}
+}

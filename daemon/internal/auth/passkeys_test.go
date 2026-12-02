@@ -543,3 +543,54 @@ func TestDiscoverStorePerSource(t *testing.T) {
 		t.Fatal("main store evicts")
 	}
 }
+
+// A passkey remembers the directory object its account belonged to and
+// works only while the account is still that one (follow-up of review
+// H1: no race with removing the old owner's passkeys).
+func TestPasskeyAnchorBound(t *testing.T) {
+	f := newPK(t)
+	ctx := context.Background()
+	if _, err := f.m.DB.ExecContext(ctx, `UPDATE users SET source = 'domain' WHERE id = ?`, f.u.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.u.Source = SourceDomain
+	anch := &fakeAnchor{known: map[int64]string{}}
+	// No anchor recorded (nothing records them, or not yet): no passkey.
+	opts, err := f.p.BeginRegistration(ctx, f.u, testRP, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ans, _ := f.a.Create(opts, testRP.Origin)
+	if _, err := f.p.FinishRegistration(ctx, f.u, testRP, "r", ans, "Phone", false); !errors.Is(err, ErrAnchorUnknown) {
+		t.Fatalf("registration without an anchor: %v", err)
+	}
+	f.p.Anchor = anch
+	anch.known[f.u.ID] = "guid-a"
+	f.a = webauthntest.New()
+	f.register(t, f.u, testRP, f.a, false)
+	login := func() error {
+		opts, err := f.p.BeginLogin(ctx, f.u, testRP, "k")
+		if err != nil {
+			return err
+		}
+		ans, _ := f.a.Get(opts, testRP.Origin)
+		_, err = f.p.FinishLogin(ctx, f.u, testRP, "k", ans, home)
+		return err
+	}
+	if err := login(); err != nil {
+		t.Fatalf("same owner: %v", err)
+	}
+	// The name now belongs to another directory object (its old passkeys
+	// not removed yet): refused.
+	anch.known[f.u.ID] = "guid-b"
+	if err := login(); !errors.Is(err, ErrPasskeyAnchor) {
+		t.Fatalf("other owner: %v", err)
+	}
+	// Recorded anchor gone: refused too.
+	delete(anch.known, f.u.ID)
+	if err := login(); !errors.Is(err, ErrAnchorUnknown) {
+		t.Fatalf("no anchor: %v", err)
+	}
+	// Local accounts have no anchor and aren't affected.
+	f.register(t, f.adm, testRP, webauthntest.New(), false)
+}

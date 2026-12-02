@@ -13169,7 +13169,7 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
-            /** @description `passkey_refused` or `bad_credentials` */
+            /** @description `passkey_refused`, `bad_credentials`, or `password_first` (a domain account must sign in with its password once first) */
             401: {
                 headers: {
                     [name: string]: unknown;

@@ -666,7 +666,9 @@ func (p *Provider) proceed(w http.ResponseWriter, r *http.Request, base string, 
 			Heading: "You can't use " + c.Name, Lead: sentence(err.Error()), Link: back, LinkText: "Back to " + c.Name})
 		return
 	}
-	sub, err := p.subjectFor(ctx, u, strings.HasPrefix(how, "password") || strings.HasPrefix(how, "passkey"))
+	// Only a password just checked may re-anchor the name to another
+	// directory object; a passkey (passwordless) never does.
+	sub, err := p.subjectFor(ctx, u, strings.HasPrefix(how, "password"))
 	if errors.Is(err, auth.ErrAccountReplaced) {
 		// This browser's sign-in was the previous owner of the name's.
 		p.endSession(w, r)

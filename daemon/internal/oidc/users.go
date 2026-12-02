@@ -123,21 +123,42 @@ func (p *Provider) CheckAnchor(ctx context.Context, u *auth.User, anchor string,
 		p.anchorConfirmed(u.ID)
 		return nil
 	case err == nil && curGUID == "" && !strings.HasPrefix(cur, "local-"):
-		// Recorded before anchors were kept: this is the one.
-		_, err := db.ExecContext(ctx, `UPDATE oidc_subjects SET guid = ? WHERE user_id = ?`, anchor, u.ID)
-		return err
-	case err == nil:
-		// Another person with the same name: nothing of the old one carries over.
-		p.endPredecessor(ctx, u)
-		if !interactive {
-			return auth.ErrAccountReplaced
+		// Recorded before anchors were kept: this is the one (and so are
+		// passkeys registered before then).
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
 		}
+		defer tx.Rollback()
+		if _, err := tx.ExecContext(ctx, `UPDATE oidc_subjects SET guid = ? WHERE user_id = ?`, anchor, u.ID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE user_webauthn SET anchor = ? WHERE user_id = ? AND anchor = ''`, anchor, u.ID); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
+	replaced := err == nil
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if replaced {
+		// Another person with the same name: nothing of the old one carries
+		// over. Everything they held goes in this transaction, or nothing
+		// changes (fail closed).
+		if err := p.purgePredecessor(ctx, tx, u); err != nil {
+			return err
+		}
+	}
+	if replaced && !interactive {
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		p.predecessorEnded(ctx, u)
+		return auth.ErrAccountReplaced
+	}
 	// A row of a forgotten-and-recreated users row with this GUID goes.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM oidc_subjects WHERE sub = ? OR user_id = ?`, anchor, u.ID); err != nil {
 		return err
@@ -148,21 +169,43 @@ func (p *Provider) CheckAnchor(ctx context.Context, u *auth.User, anchor string,
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	if replaced {
+		p.predecessorEnded(ctx, u)
+	}
 	p.anchorConfirmed(u.ID)
 	return nil
 }
 
-// endPredecessor ends everything a domain account row's previous owner
-// held.
-func (p *Provider) endPredecessor(ctx context.Context, u *auth.User) {
-	db := p.cfg.DB
-	_, _ = revokeWhere(ctx, db, p.now(), `user_id = ?`, u.ID)
-	_, _ = db.ExecContext(ctx, `DELETE FROM oidc_consents WHERE user_id = ?`, u.ID)
-	_, _ = db.ExecContext(ctx, `DELETE FROM oidc_browser_sessions WHERE user_id = ?`, u.ID)
-	// The predecessor's passkeys are theirs: they never sign in the new
-	// owner of the name, not even as a second factor (decision 541).
-	_, _ = db.ExecContext(ctx, `DELETE FROM user_webauthn WHERE user_id = ?`, u.ID)
-	_, _ = db.ExecContext(ctx, `DELETE FROM user_webauthn_handles WHERE user_id = ?`, u.ID)
+// purgePredecessor removes, in tx, everything a domain account row's
+// previous owner held: app sign-ins (grants and tokens), consents,
+// provider sessions, and every second factor (passkeys, the authenticator
+// app with its pending setup, setup code and notices, recovery codes, the
+// record of wrong codes). The new owner then starts like any account:
+// administrators must set up two-factor sign-in, others may (decision
+// 541).
+func (p *Provider) purgePredecessor(ctx context.Context, tx *sql.Tx, u *auth.User) error {
+	if _, err := revokeWhere(ctx, tx, p.now(), `user_id = ?`, u.ID); err != nil {
+		return err
+	}
+	for _, q := range []string{
+		`DELETE FROM oidc_consents WHERE user_id = ?`,
+		`DELETE FROM oidc_browser_sessions WHERE user_id = ?`,
+		`DELETE FROM user_webauthn WHERE user_id = ?`,
+		`DELETE FROM user_webauthn_handles WHERE user_id = ?`,
+		`DELETE FROM user_recovery_codes WHERE user_id = ?`,
+		`DELETE FROM user_totp_failures WHERE user_id = ?`,
+		`DELETE FROM user_totp WHERE user_id = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, u.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// predecessorEnded ends the previous owner's desktop and app sessions and
+// audits the change, once purgePredecessor's transaction is in.
+func (p *Provider) predecessorEnded(ctx context.Context, u *auth.User) {
 	if p.cfg.EndSessions != nil {
 		p.cfg.EndSessions(ctx, u.ID)
 	}
@@ -170,7 +213,7 @@ func (p *Provider) endPredecessor(ctx context.Context, u *auth.User) {
 	delete(p.anchorOK, u.ID)
 	p.mu.Unlock()
 	p.audit(ctx, "", u, "oidc.subject.change", u.Username, audit.Success,
-		"the domain account was replaced by another with the same name; the previous one's sessions and app sign-ins were ended")
+		"the domain account was replaced by another with the same name; the previous one's sessions and app sign-ins were ended, and its passkeys and second factors (authenticator app, recovery codes, setup code) were removed")
 }
 
 // anchorFresh is how long a confirmed anchor isn't looked up again.
