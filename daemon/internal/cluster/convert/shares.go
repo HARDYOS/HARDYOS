@@ -86,6 +86,10 @@ type ShareMove struct {
 	SourcePool  string `json:"sourcePool,omitempty"`
 	TookOut     bool   `json:"tookOut,omitempty"`
 	StorageHeld bool   `json:"storageHeld,omitempty"`
+	// Redo counts the times its hold was found ended after the cluster
+	// forgot the app and it was taken again (decision 539; its final
+	// snapshot's name carries it: shareFinal).
+	Redo int `json:"redo,omitempty"`
 }
 
 func (s *ShareMove) ref(pool string, side hacopy.Side) hacopy.Ref {

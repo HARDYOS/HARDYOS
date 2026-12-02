@@ -43,6 +43,9 @@ type streamHeal struct {
 	mu       sync.Mutex
 	alerted  map[string]string
 	inflight map[string]bool
+	// backoff are the clashes a move failed for: not tried again until the
+	// clash set changes (decision 538).
+	backoff map[string]bool
 }
 
 var streamHealing streamHeal
@@ -52,6 +55,9 @@ type vmStreamReslotParams struct {
 	Name    string `json:"name"`
 	From    int    `json:"from"`
 	Cluster bool   `json:"cluster,omitempty"`
+	// Key is the clash it heals (its slot and VMs).
+	Key   string `json:"key,omitempty"`
+	Names string `json:"names,omitempty"`
 }
 
 // chooseReslot is the VM of a clash that moves: the ones that came later
@@ -132,12 +138,15 @@ func (s *Server) healStreaming(ctx context.Context) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.alerted == nil {
-		h.alerted, h.inflight = map[string]string{}, map[string]bool{}
+		h.alerted, h.inflight, h.backoff = map[string]string{}, map[string]bool{}, map[string]bool{}
 	}
 	present := map[string]bool{}
 	for _, c := range res.Clashes {
 		key := clashKey(c)
 		present[key] = true
+		if h.backoff[key] {
+			continue // a move failed for it (alerted): until the clash changes
+		}
 		v, why := chooseReslot(c)
 		if v == nil {
 			if why != "" && h.alerted[key] != why {
@@ -150,7 +159,7 @@ func (s *Server) healStreaming(ctx context.Context) {
 		if h.inflight[v.ID] {
 			continue
 		}
-		p := vmStreamReslotParams{ID: v.ID, Name: v.Name, From: c.Slot, Cluster: v.Cluster}
+		p := vmStreamReslotParams{ID: v.ID, Name: v.Name, From: c.Slot, Cluster: v.Cluster, Key: key, Names: clashNames(c)}
 		if _, err := s.cfg.Jobs.Submit(ctx, JobKindVMStreamReslot, "Give "+v.Name+" other streaming ports", p, nil); err != nil {
 			s.log.Warn("vms: starting a streaming port move", "vm", v.ID, "err", err)
 			continue
@@ -162,6 +171,38 @@ func (s *Server) healStreaming(ctx context.Context) {
 			delete(h.alerted, k)
 		}
 	}
+	for k := range h.backoff {
+		if !present[k] {
+			delete(h.backoff, k)
+		}
+	}
+}
+
+// reslotFailed backs a clash off after a failed move and alerts once per
+// clash and reason (review M2): a move root refuses isn't retried every
+// 30 s, only once the clash set changes.
+func (s *Server) reslotFailed(p vmStreamReslotParams, err error) {
+	h := &streamHealing
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.alerted == nil {
+		h.alerted, h.inflight, h.backoff = map[string]string{}, map[string]bool{}, map[string]bool{}
+	}
+	if p.Key == "" {
+		return
+	}
+	h.backoff[p.Key] = true
+	why := err.Error()
+	if h.alerted[p.Key] == why {
+		return
+	}
+	h.alerted[p.Key] = why
+	names := p.Names
+	if names == "" {
+		names = p.Name
+	}
+	s.streamAlert(notify.SeverityWarning, "Game streaming: "+p.Name+" wasn't moved to other ports",
+		fmt.Sprintf("%s used the same streaming ports on this server since a failover, and moving %s to other ports failed: %s. HardyOS tries again only when the VMs sharing them change; publish %s again once this is sorted out.", names, p.Name, why, p.Name))
 }
 
 func (s *Server) streamAlert(sev, title, body string) {
@@ -200,6 +241,7 @@ func (s *Server) runStreamReslot(pc *priv.Client) jobs.RunFunc {
 			}
 		}
 		if err != nil {
+			s.reslotFailed(p, err)
 			return nil, err
 		}
 		return res, nil
@@ -208,6 +250,19 @@ func (s *Server) runStreamReslot(pc *priv.Client) jobs.RunFunc {
 
 func (s *Server) reslot(jc *jobs.Context, pc *priv.Client, p vmStreamReslotParams) (*vms.StreamingReslotResult, error) {
 	jc.Progress(10, "Choosing other streaming ports")
+	ref := cluster.WorkloadRef{Kind: cluster.KindVM, ID: p.ID}
+	if p.Cluster {
+		// An HA VM is moved only when it is placed here with its stored
+		// settings the approved ones, so root never saves a change the
+		// cluster can't approve (review L1, decision 538).
+		svc := clusterSpecs.Load()
+		if svc == nil {
+			return nil, errors.New("the cluster service isn't running on this server")
+		}
+		if err := svc.ApprovedHere(jc, ref); err != nil {
+			return nil, err
+		}
+	}
 	var res vms.StreamingReslotResult
 	if err := call(jc, pc, time.Minute, priv.OpVMsStreamingReslot, vms.StreamingReslotArgs{ID: p.ID, From: p.From}, &res); err != nil {
 		return nil, err
@@ -215,15 +270,10 @@ func (s *Server) reslot(jc *jobs.Context, pc *priv.Client, p vmStreamReslotParam
 	if p.Cluster {
 		// An HA VM: exactly root's change is approved (decision 536).
 		svc := clusterSpecs.Load()
-		if svc == nil {
-			return &res, errors.New("the cluster service isn't running on this server; its changed settings aren't approved")
-		}
 		self, _ := svc.Parts.Membership.Self()
 		actor := cluster.Actor{Kind: "system", Name: "HardyOS (streaming ports moved)", Via: self.ID}
-		if err := svc.ApproveTransition(jc, cluster.WorkloadRef{Kind: cluster.KindVM, ID: p.ID}, res.HashBefore, res.HashAfter, actor); err != nil {
-			s.streamAlert(notify.SeverityWarning, p.Name+"'s changed streaming ports aren't approved in the cluster",
-				"HardyOS gave it other streaming ports after a failover, but the cluster didn't record the change ("+err.Error()+"); it won't start elsewhere until its settings are saved again.")
-			return &res, err
+		if err := svc.ApproveTransition(jc, ref, res.HashBefore, res.HashAfter, actor); err != nil {
+			return &res, fmt.Errorf("its new ports aren't approved in the cluster (%w); it won't start elsewhere until its settings are saved again", err)
 		}
 	}
 	jc.Progress(40, fmt.Sprintf("Moving Sunshine in %s to its new ports (%d)", p.Name, res.Base))
@@ -232,9 +282,7 @@ func (s *Server) reslot(jc *jobs.Context, pc *priv.Client, p vmStreamReslotParam
 		err = errors.New(warn)
 	}
 	if err != nil {
-		s.streamAlert(notify.SeverityWarning, p.Name+"'s Sunshine didn't move to its new streaming ports",
-			fmt.Sprintf("HardyOS gave it other streaming ports (%d) after a failover put it next to another VM with the same ones, but moving Sunshine in the VM failed: %v. Publish it again once it runs.", res.Base, err))
-		return &res, err
+		return &res, fmt.Errorf("it got other ports (%d), but moving Sunshine in the VM failed: %w; publish it again once it runs", res.Base, err)
 	}
 	addr := ""
 	var info vms.StreamingInfo

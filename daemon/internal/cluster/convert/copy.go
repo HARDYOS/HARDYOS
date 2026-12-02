@@ -320,7 +320,7 @@ func (c *Converter) pullStep(ctx context.Context, local hacopy.Ref, src pullSour
 		return 0, err
 	}
 	defer f.Close()
-	open, err := c.Storage.HAOpenSend(ctx, storagesvc.HAStreamRequest{Workload: src.Workload, Pool: src.Pool, Child: st.Child, From: st.From, To: st.To,
+	open, err := c.Storage.HAOpenSend(ctx, storagesvc.HAStreamRequest{Workload: src.Workload, Pool: src.Pool, Conv: src.Conv, Child: st.Child, From: st.From, To: st.To,
 		Token: st.Token, Actor: actor})
 	if err != nil {
 		c.cancelLocal(ss.Stream)

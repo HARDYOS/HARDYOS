@@ -35,11 +35,88 @@ func TestChooseReslot(t *testing.T) {
 	}
 }
 
+func resetStreamHealing() {
+	streamHealing.mu.Lock()
+	streamHealing.alerted, streamHealing.inflight, streamHealing.backoff = nil, nil, nil
+	streamHealing.mu.Unlock()
+}
+
+func reslotJobs(t *testing.T, env *testEnv) []string {
+	t.Helper()
+	rows, err := env.db.Query(`SELECT id FROM jobs WHERE kind = ? ORDER BY created_at`, JobKindVMStreamReslot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		_ = rows.Scan(&id)
+		out = append(out, id)
+	}
+	return out
+}
+
+// A move root refuses is tried again only once the clash set changes, and
+// alerted once (review M2, decision 538).
+func TestStreamingHealBacksOff(t *testing.T) {
+	resetStreamHealing()
+	env, stub, _, srv := newStreamEnv(t)
+	admin := env.client(t)
+	admin.do("POST", "/api/v1/setup/admin", map[string]string{"username": "cade", "password": "supersecret1"}, nil)
+	stub.mu.Lock()
+	// game isn't on set 0 as far as root is concerned: root refuses.
+	stub.vms["game"] = &vms.VM{Spec: vms.Spec{ID: "game", Name: "Game", Streaming: &vms.Streaming{Sunshine: true, Remote: true, Slot: 2, AllSlots: true}}, State: "running"}
+	stub.clashes = []vms.StreamingClash{{Slot: 0, VMs: []vms.StreamingClashVM{
+		{ID: "other", Name: "Other", AllSlots: true, Address: "192.168.1.7"},
+		{ID: "game", Name: "Game", AllSlots: true, Address: "127.0.0.1"}}}}
+	stub.mu.Unlock()
+	ctx := context.Background()
+	srv.healStreaming(ctx)
+	var ids []string
+	for i := 0; i < 200 && len(ids) == 0; i++ {
+		ids = reslotJobs(t, env)
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(ids) != 1 {
+		t.Fatalf("jobs %v", ids)
+	}
+	if j := waitJobDone(t, admin, ids[0]); j["state"] != "failed" {
+		t.Fatalf("a refused move: %v", j)
+	}
+	for i := 0; i < 3; i++ {
+		srv.healStreaming(ctx)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := len(reslotJobs(t, env)); n != 1 {
+		t.Fatalf("a refused move was tried again %d times", n-1)
+	}
+	streamHealing.mu.Lock()
+	why := streamHealing.alerted[clashKey(stub.clashes[0])]
+	streamHealing.mu.Unlock()
+	if why == "" {
+		t.Fatal("not alerted")
+	}
+	// The clash set changes (a third VM): tried again.
+	stub.mu.Lock()
+	stub.clashes[0].VMs = append(stub.clashes[0].VMs, vms.StreamingClashVM{ID: "third", Name: "Third", AllSlots: false})
+	stub.mu.Unlock()
+	srv.healStreaming(ctx)
+	for i := 0; i < 200 && len(ids) < 2; i++ {
+		ids = reslotJobs(t, env)
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(ids) != 2 {
+		t.Fatalf("not tried again after the clash changed: %v", ids)
+	}
+}
+
 // A clash heals itself: hardyd asks root for clashes, root moves the VM
 // that came later to a free port set, hardyd moves Sunshine in the VM there
 // through its pinned API and checks it answers; a clash nobody can be
 // moved out of starts no job.
 func TestStreamingHeal(t *testing.T) {
+	resetStreamHealing()
 	env, stub, sun, srv := newStreamEnv(t)
 	admin := env.client(t)
 	admin.do("POST", "/api/v1/setup/admin", map[string]string{"username": "cade", "password": "supersecret1"}, nil)

@@ -248,6 +248,20 @@ func TestShareAdopt(t *testing.T) {
 	}
 }
 
+// A storage server's shared folder that isn't used in the cluster is sent
+// only while the asking conversion holds it (review L4).
+func TestShareSendNeedsItsHold(t *testing.T) {
+	f := newFake()
+	f.add("nas", "filesystem")
+	f.add("nas/shares", "filesystem")
+	f.add("nas/shares/media", "filesystem", shares.PropShare, "1", propHAHold, "otherconv1234")
+	r := &Root{Runner: f}
+	ref := Ref{Kind: KindShare, ID: "media", Pool: "nas", Side: SideCluster}
+	if _, _, err := r.Send(context.Background(), SendArgs{Ref: ref, To: "s1", Held: "abcdefgh12s0"}); err == nil || !strings.Contains(err.Error(), "isn't held") {
+		t.Fatalf("sent under another conversion's hold: %v", err)
+	}
+}
+
 // "Make local again" brings a shared folder back (decision 533): the
 // compute server adopts it held (read-only, unmounted, its conversion's
 // mark), with checked settings, never over one of its own folders.

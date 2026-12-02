@@ -29,6 +29,7 @@ func localShareRig(t *testing.T) *rig {
 	r.priv.appShares = []apps.HAShare{{ID: "media", Write: true}}
 	r.priv.freeBytes = 100 << 30
 	r.stor.shareCluster = true
+	r.c.Peers = &appPeers{shares: map[string][]apps.HAShare{}, open: map[cluster.NodeID]bool{}}
 	set := shares.Settings{Name: "Media", Apps: []shares.AppGrant{{App: "jellyfin", UID: 30001, Level: shares.LevelWrite}}, Services: shares.DefaultServices()}
 	r.stor.sharesInfo = &storagesvc.HASharesInfo{Shares: []storagesvc.HAShareName{{ID: "media", Name: "Media", Pool: "nas", Settings: &set, UsedBytes: 1 << 30, Mounted: true}}}
 	if err := r.stor.SetShareCluster(context.Background(), storagesvc.ShareRequest{Pool: "nas", ID: "media", In: true}); err != nil {
@@ -116,9 +117,18 @@ func TestToLocalWithSharedFolders(t *testing.T) {
 }
 
 // appPeers answers a cluster app's shared folders for its server.
-type appPeers struct{ shares map[string][]apps.HAShare }
+type appPeers struct {
+	shares map[string][]apps.HAShare
+	// open are the members with an unfinished conversion of the asked
+	// workload.
+	open map[cluster.NodeID]bool
+}
 
 func (a *appPeers) Call(_ context.Context, node cluster.NodeID, method, path string, _, out any) error {
+	if strings.Contains(path, PathOpen) {
+		b, _ := json.Marshal(OpenInfo{Open: a.open[node], Phase: "share-hold"})
+		return json.Unmarshal(b, out)
+	}
 	_, id, _ := strings.Cut(path, "?id=")
 	l, ok := a.shares[id]
 	if !ok {
@@ -221,6 +231,71 @@ func TestToLocalSharesGiveUpAndAbandon(t *testing.T) {
 	}
 }
 
+// Two servers making the same app local at once (review M1, decision
+// 538): the second is refused while the first's conversion is open; and
+// when two did collide, whichever gives up last puts a folder nobody holds
+// back in the cluster, whoever took it out, so its app never runs without
+// it, while one the other still holds is left to it.
+func TestConcurrentMakeLocal(t *testing.T) {
+	r := localShareRig(t)
+	ctx := context.Background()
+	r.c.Peers.(*appPeers).open["c2"] = true
+	if _, err := r.c.StartToLocal(ctx, ToLocalParams{Workload: appJelly}, "Jellyfin", nil); err == nil || !strings.Contains(err.Error(), "c2 has an unfinished conversion") {
+		t.Fatalf("started while c2 converts it: %v", err)
+	}
+	// A (another server) took media out and holds it; B's record says it
+	// asked for a hold too but never took it out.
+	if err := r.stor.SetShareCluster(ctx, storagesvc.ShareRequest{Pool: "nas", ID: "media", In: false}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.stor.HAShareHold(ctx, storagesvc.HARequest{Workload: cluster.WorkloadRef{Kind: "share", ID: "media"}, Conv: "aconv00001s0"}); err != nil {
+		t.Fatal(err)
+	}
+	b := &Record{ID: "bconv00001", Direction: DirLocal, Kind: cluster.KindApp, Workload: "jellyfin", Name: "Jellyfin", LocalPool: "tank",
+		Options: Options{Attempt: 1, Shares: []ShareMove{{ID: "media", Name: "Media", Pool: "tank", SourcePool: "nas", Conv: "bconv00001s0", StorageHeld: true}}}}
+	if err := r.c.giveUpShares(b, cluster.Actor{}); err != nil {
+		t.Fatal(err)
+	}
+	if r.w.Snapshot().ClusterShares["media"] != nil || r.stor.holders["media"] != "aconv00001s0" {
+		t.Fatal("B touched a folder A holds")
+	}
+	// A gives up having lost track of taking it out: it goes back in anyway.
+	a := &Record{ID: "aconv00001", Direction: DirLocal, Kind: cluster.KindApp, Workload: "jellyfin", Name: "Jellyfin", LocalPool: "tank",
+		Options: Options{Attempt: 1, Shares: []ShareMove{{ID: "media", Name: "Media", Pool: "tank", SourcePool: "nas", Conv: "aconv00001s0", StorageHeld: true}}}}
+	if err := r.c.giveUpShares(a, cluster.Actor{}); err != nil {
+		t.Fatal(err)
+	}
+	if r.w.Snapshot().ClusterShares["media"] == nil {
+		t.Fatal("a folder nobody holds was left out of the cluster")
+	}
+}
+
+// Resume after the cluster forgot the app, when the storage server's hold
+// was ended by hand meanwhile (decision 539): this server's held copy goes
+// aside, the folder is held again, a new final snapshot copied and adopted
+// held, and only then parked (with that snapshot).
+func TestResumeRetakesALostHold(t *testing.T) {
+	r := localShareRig(t)
+	ctx := context.Background()
+	if err := r.stor.SetShareCluster(ctx, storagesvc.ShareRequest{Pool: "nas", ID: "media", In: false}); err != nil {
+		t.Fatal(err)
+	}
+	rec := &Record{ID: "lost000001", Direction: DirLocal, Kind: cluster.KindApp, Workload: "jellyfin", Name: "Jellyfin", LocalPool: "tank", Phase: PhaseLPark,
+		Options: Options{Attempt: 1, Removed: true, Shares: []ShareMove{{ID: "media", Name: "Media", Pool: "tank", SourcePool: "nas", Conv: "lost000001s0",
+			Path: cluster.RemoteMountRoot + "/nas/shares/media", StorageHeld: true, Adopted: true}}}}
+	if err := r.c.parkSharesOnStorage(ctx, rec, cluster.Actor{}); err != nil {
+		t.Fatal(err)
+	}
+	final := snapName("lost000001s0", "final", 1001)
+	inOrder(t, r.logged(), "aside share media", "storage hold share media", "storage share snapshot "+final, "adopt share media", "park storage share media")
+	if p := r.stor.shareParks[0]; p.Since != final {
+		t.Fatalf("parked since %q", p.Since)
+	}
+	if s := rec.Options.Shares[0]; s.Redo != 1 || !s.Adopted || s.ClusterName == "" {
+		t.Fatalf("the record %+v", s)
+	}
+}
+
 // Giving up: this server's adopted (held) copy goes aside before the
 // storage server lets go of its own, which then goes back in the cluster
 // (never two copies anyone can write); a hold that can't be let go of
@@ -229,6 +304,9 @@ func TestGiveUpSharesOrder(t *testing.T) {
 	r := localShareRig(t)
 	ctx := context.Background()
 	if err := r.stor.SetShareCluster(ctx, storagesvc.ShareRequest{Pool: "nas", ID: "media", In: false}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.stor.HAShareHold(ctx, storagesvc.HARequest{Workload: cluster.WorkloadRef{Kind: "share", ID: "media"}, Conv: "local0001s0"}); err != nil {
 		t.Fatal(err)
 	}
 	rec := &Record{ID: "local0001", Direction: DirLocal, Kind: cluster.KindApp, Workload: "jellyfin", Name: "Jellyfin", LocalPool: "tank",

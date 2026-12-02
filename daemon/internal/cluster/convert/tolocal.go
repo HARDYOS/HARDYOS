@@ -83,9 +83,15 @@ func (c *Converter) StartToLocal(ctx context.Context, p ToLocalParams, confirm s
 		if w.Kind == cluster.KindApp {
 			// Its shared folders come back with it (decision 530), each one
 			// refused with its reason when it can't (decision 532).
-			if probs, _, _, _ := c.localShareCheck(ctx, w, p.Pool, nil); len(probs) > 0 {
+			probs, _, ready, _ := c.localShareCheck(ctx, w, p.Pool, nil)
+			if len(probs) > 0 {
 				return nil, &Refused{Problems: probs, Local: true}
 			}
+			if err := c.openElsewhere(ctx, w, len(ready) > 0); err != nil {
+				return nil, &Refused{Problems: []string{err.Error()}, Local: true}
+			}
+		} else if err := c.openElsewhere(ctx, w, false); err != nil {
+			return nil, &Refused{Problems: []string{err.Error()}, Local: true}
 		}
 		p.Conv = newID()
 	}
@@ -334,6 +340,13 @@ func (c *Converter) localCopy(jc *jobs.Context, r *Record, local hacopy.Ref, act
 	// first (this attempt copies afresh).
 	if err := c.planLocalShares(jc, r); err != nil {
 		return err
+	}
+	if len(r.Options.Shares) > 0 {
+		// Again now that this conversion's own record is there for the
+		// others to see: two started at once both stop here (decision 538).
+		if err := c.openElsewhere(jc, w, true); err != nil {
+			return err
+		}
 	}
 	if err := c.asideHere(jc, r); err != nil {
 		return fmt.Errorf("putting an earlier attempt's copies of its shared folders aside: %w", err)

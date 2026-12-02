@@ -373,29 +373,48 @@ func (c *Converter) copySharesBack(ctx context.Context, r *Record, what string, 
 	n := float64(len(r.Options.Shares))
 	for i := range r.Options.Shares {
 		s := &r.Options.Shares[i]
-		name := snapName(s.Conv, what, attempt)
-		t, err := c.Storage.HATree(ctx, storagesvc.HARequest{Workload: s.workload(), Pool: s.SourcePool})
-		if err != nil {
-			return fmt.Errorf("%s: %w", s.Name, err)
-		}
-		has := false
-		for _, d := range t.Datasets {
-			if d.Child == "" && slices.ContainsFunc(d.Snaps, func(x hacopy.Snap) bool { return x.Name == name }) {
-				has = true
-			}
-		}
-		if !has {
-			if err := c.Storage.HAShareSnapshot(ctx, storagesvc.HARequest{Workload: s.workload(), Pool: s.SourcePool, Name: name, Actor: actor}); err != nil {
-				return fmt.Errorf("%s: %w", s.Name, err)
-			}
-		}
 		a, b := lo+(hi-lo)*float64(i)/n, lo+(hi-lo)*float64(i+1)/n
-		src := pullSource{Workload: s.workload(), Pool: s.SourcePool, Conv: s.Conv}
-		if err := c.pull(ctx, r, s.ref(s.Pool, hacopy.SideLocal), src, actor, report(a, b, "Copying "+s.Name)); err != nil {
-			return fmt.Errorf("%s: %w", s.Name, err)
+		if err := c.copyShareBack(ctx, r, s, what, attempt, actor, report(a, b, "Copying "+s.Name)); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// copyShareBack snapshots one shared folder on the storage server (unless
+// it has that snapshot) and copies it into this server's incoming copy.
+func (c *Converter) copyShareBack(ctx context.Context, r *Record, s *ShareMove, what string, attempt int, actor cluster.Actor, rep func(done, total int64)) error {
+	name := snapName(s.Conv, what, attempt)
+	t, err := c.Storage.HATree(ctx, storagesvc.HARequest{Workload: s.workload(), Pool: s.SourcePool})
+	if err != nil {
+		return fmt.Errorf("%s: %w", s.Name, err)
+	}
+	has := false
+	for _, d := range t.Datasets {
+		if d.Child == "" && slices.ContainsFunc(d.Snaps, func(x hacopy.Snap) bool { return x.Name == name }) {
+			has = true
+		}
+	}
+	if !has {
+		if err := c.Storage.HAShareSnapshot(ctx, storagesvc.HARequest{Workload: s.workload(), Pool: s.SourcePool, Name: name, Actor: actor}); err != nil {
+			return fmt.Errorf("%s: %w", s.Name, err)
+		}
+	}
+	src := pullSource{Workload: s.workload(), Pool: s.SourcePool, Conv: s.Conv}
+	if err := c.pull(ctx, r, s.ref(s.Pool, hacopy.SideLocal), src, actor, rep); err != nil {
+		return fmt.Errorf("%s: %w", s.Name, err)
+	}
+	return nil
+}
+
+// shareFinal is the attempt number a shared folder's final snapshot is
+// named with: the conversion's, or (taken again after its hold was lost
+// once the cluster forgot the app, decision 539) its own redo's.
+func shareFinal(r *Record, s *ShareMove) int {
+	if s.Redo == 0 {
+		return r.Options.Attempt
+	}
+	return 1000*s.Redo + r.Options.Attempt
 }
 
 // holdSharesOnStorage takes each shared folder out of the cluster and has
@@ -403,32 +422,48 @@ func (c *Converter) copySharesBack(ctx context.Context, r *Record, what string, 
 // from its final snapshot nobody writes it there.
 func (c *Converter) holdSharesOnStorage(ctx context.Context, r *Record, actor cluster.Actor) error {
 	for i := range r.Options.Shares {
-		s := &r.Options.Shares[i]
-		if c.snapshot().ClusterShares[s.ID] == nil {
-			continue
-		}
-		// Saved first: a conversion that gives up puts back what it took.
-		s.TookOut = true
-		_ = c.save(ctx, r)
-		if err := c.Storage.SetShareCluster(ctx, storagesvc.ShareRequest{Pool: s.SourcePool, ID: s.ID, In: false, Actor: actor}); err != nil {
-			return fmt.Errorf("taking %s out of the cluster: %w", s.Name, err)
+		if err := c.takeShareOut(ctx, r, &r.Options.Shares[i], actor); err != nil {
+			return err
 		}
 	}
 	for i := range r.Options.Shares {
-		s := &r.Options.Shares[i]
-		s.StorageHeld = true
-		_ = c.save(ctx, r)
-		var last error
-		err := c.waitFor(ctx, 3*time.Minute, "the compute servers letting go of "+s.Name, func(*cluster.Snapshot) (bool, error) {
-			last = c.Storage.HAShareHold(ctx, storagesvc.HARequest{Workload: s.workload(), Pool: s.SourcePool, Conv: s.Conv, Actor: actor})
-			return last == nil, nil
-		})
-		if err != nil {
-			if last != nil {
-				err = last
-			}
-			return fmt.Errorf("holding %s on the storage server: %w", s.Name, err)
+		if err := c.holdShareOnStorage(ctx, r, &r.Options.Shares[i], actor); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// takeShareOut takes a shared folder out of the cluster (recorded first:
+// a conversion that gives up puts back what it took).
+func (c *Converter) takeShareOut(ctx context.Context, r *Record, s *ShareMove, actor cluster.Actor) error {
+	if c.snapshot().ClusterShares[s.ID] == nil {
+		return nil
+	}
+	s.TookOut = true
+	_ = c.save(ctx, r)
+	if err := c.Storage.SetShareCluster(ctx, storagesvc.ShareRequest{Pool: s.SourcePool, ID: s.ID, In: false, Actor: actor}); err != nil {
+		return fmt.Errorf("taking %s out of the cluster: %w", s.Name, err)
+	}
+	return nil
+}
+
+// holdShareOnStorage has the storage server hold a shared folder for this
+// conversion (recorded before it is asked), waiting while compute servers
+// let go of it.
+func (c *Converter) holdShareOnStorage(ctx context.Context, r *Record, s *ShareMove, actor cluster.Actor) error {
+	s.StorageHeld = true
+	_ = c.save(ctx, r)
+	var last error
+	err := c.waitFor(ctx, 3*time.Minute, "the compute servers letting go of "+s.Name, func(*cluster.Snapshot) (bool, error) {
+		last = c.Storage.HAShareHold(ctx, storagesvc.HARequest{Workload: s.workload(), Pool: s.SourcePool, Conv: s.Conv, App: r.Workload, Actor: actor})
+		return last == nil, nil
+	})
+	if err != nil {
+		if last != nil {
+			err = last
+		}
+		return fmt.Errorf("holding %s on the storage server: %w", s.Name, err)
 	}
 	return nil
 }
@@ -442,25 +477,31 @@ func (c *Converter) adoptSharesHere(ctx context.Context, r *Record) error {
 		return err
 	}
 	for i := range r.Options.Shares {
-		s := &r.Options.Shares[i]
-		st := findStorageShare(info, s.ID)
-		if st == nil || st.Settings == nil {
-			return fmt.Errorf("the storage server's shared folder %s isn't there any more", s.Name)
+		if err := c.adoptShareHere(ctx, r, &r.Options.Shares[i], info); err != nil {
+			return err
 		}
-		if st.Mounted {
-			// Never adopted while the storage server's copy may be written.
-			return fmt.Errorf("the storage server doesn't hold %s; resume the conversion", s.Name)
-		}
-		set := *st.Settings
-		s.Settings = &set
-		args := priv.HAAdoptArgs{AdoptArgs: hacopy.AdoptArgs{Ref: s.ref(s.Pool, hacopy.SideLocal), Conv: s.Conv, Share: s.Settings}}
-		var res hacopy.AdoptResult
-		if err := c.Priv.Call(ctx, hacopy.OpAdopt, args, &res); err != nil {
-			return fmt.Errorf("setting up %s on this server: %w", s.Name, err)
-		}
-		s.Adopted = true
-		_ = c.save(ctx, r)
 	}
+	return nil
+}
+
+func (c *Converter) adoptShareHere(ctx context.Context, r *Record, s *ShareMove, info *storagesvc.HASharesInfo) error {
+	st := findStorageShare(info, s.ID)
+	if st == nil || st.Settings == nil {
+		return fmt.Errorf("the storage server's shared folder %s isn't there any more", s.Name)
+	}
+	if st.Mounted {
+		// Never adopted while the storage server's copy may be written.
+		return fmt.Errorf("the storage server doesn't hold %s; resume the conversion", s.Name)
+	}
+	set := *st.Settings
+	s.Settings = &set
+	args := priv.HAAdoptArgs{AdoptArgs: hacopy.AdoptArgs{Ref: s.ref(s.Pool, hacopy.SideLocal), Conv: s.Conv, Share: s.Settings}}
+	var res hacopy.AdoptResult
+	if err := c.Priv.Call(ctx, hacopy.OpAdopt, args, &res); err != nil {
+		return fmt.Errorf("setting up %s on this server: %w", s.Name, err)
+	}
+	s.Adopted = true
+	_ = c.save(ctx, r)
 	return nil
 }
 
@@ -470,21 +511,26 @@ func (c *Converter) adoptSharesHere(ctx context.Context, r *Record) error {
 func (c *Converter) asideHere(ctx context.Context, r *Record) error {
 	var errs []error
 	for i := range r.Options.Shares {
-		s := &r.Options.Shares[i]
-		if !s.Adopted || s.Released {
-			continue
+		if err := c.asideOneHere(ctx, r, &r.Options.Shares[i]); err != nil {
+			errs = append(errs, err)
 		}
-		var pr hacopy.ParkResult
-		err := c.Priv.Call(ctx, hacopy.OpPark, hacopy.ParkArgs{Ref: s.ref(s.Pool, hacopy.SideLocal), Confirm: s.ID, Conv: s.Conv,
-			KeepUntil: c.now().Add(time.Hour).Unix()}, &pr)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("putting this server's copy of %s aside: %w", s.Name, err))
-			continue
-		}
-		s.Adopted = false
-		_ = c.save(ctx, r)
 	}
 	return errors.Join(errs...)
+}
+
+func (c *Converter) asideOneHere(ctx context.Context, r *Record, s *ShareMove) error {
+	if !s.Adopted || s.Released {
+		return nil
+	}
+	var pr hacopy.ParkResult
+	err := c.Priv.Call(ctx, hacopy.OpPark, hacopy.ParkArgs{Ref: s.ref(s.Pool, hacopy.SideLocal), Confirm: s.ID, Conv: s.Conv,
+		KeepUntil: c.now().Add(time.Hour).Unix()}, &pr)
+	if err != nil {
+		return fmt.Errorf("putting this server's copy of %s aside: %w", s.Name, err)
+	}
+	s.Adopted = false
+	_ = c.save(ctx, r)
+	return nil
 }
 
 // giveUpShares puts the shared folders back as they were before the
@@ -504,7 +550,7 @@ func (c *Converter) giveUpShares(r *Record, actor cluster.Actor) error {
 	for i := range r.Options.Shares {
 		s := &r.Options.Shares[i]
 		if s.StorageHeld {
-			err := c.Storage.HAShareHold(ctx, storagesvc.HARequest{Workload: s.workload(), Pool: s.SourcePool, Conv: s.Conv, Release: true, Actor: actor})
+			err := c.Storage.HAShareHold(ctx, storagesvc.HARequest{Workload: s.workload(), Pool: s.SourcePool, Conv: s.Conv, App: r.Workload, Release: true, Actor: actor})
 			if err != nil && notOurHold(err) {
 				// Another conversion holds it (or it is gone): this one's hold
 				// was never taken; nothing of it is this conversion's to put
@@ -529,6 +575,27 @@ func (c *Converter) giveUpShares(r *Record, actor cluster.Actor) error {
 			}
 			s.TookOut = false
 			_ = c.save(ctx, r)
+		}
+	}
+	// Whoever took a folder out of the cluster (another server's "make
+	// local" that gave up meanwhile, decision 538): one that nobody holds,
+	// that isn't put aside and isn't in the cluster goes back in, so its
+	// app never runs without it. A folder another conversion still holds is
+	// left to that conversion.
+	if len(errs) == 0 {
+		if info, err := c.Storage.HAShares(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("checking the shared folders on the storage server: %w", err))
+		} else {
+			for i := range r.Options.Shares {
+				s := &r.Options.Shares[i]
+				st := findStorageShare(info, s.ID)
+				if st == nil || !st.Mounted || c.snapshot().ClusterShares[s.ID] != nil {
+					continue
+				}
+				if err := c.Storage.SetShareCluster(ctx, storagesvc.ShareRequest{Pool: st.Pool, ID: s.ID, In: true, Actor: actor}); err != nil {
+					errs = append(errs, fmt.Errorf("putting %s back in the cluster: %w", s.Name, err))
+				}
+			}
 		}
 	}
 	err := errors.Join(errs...)
@@ -556,10 +623,13 @@ func (c *Converter) parkSharesOnStorage(ctx context.Context, r *Record, actor cl
 		if s.ClusterName != "" {
 			continue
 		}
+		if err := c.reholdIfLost(ctx, r, s, actor); err != nil {
+			return fmt.Errorf("its shared folder %s wasn't held on the storage server any more, and taking it again failed (resume to carry on): %w", s.Name, err)
+		}
 		var pr *hacopy.ParkResult
 		var last error
 		req := storagesvc.HARequest{Workload: s.workload(), Pool: s.SourcePool, Confirm: s.ID, Conv: s.Conv,
-			Since: snapName(s.Conv, "final", r.Options.Attempt), RefuseChanged: true, Actor: actor}
+			Since: snapName(s.Conv, "final", shareFinal(r, s)), RefuseChanged: true, Actor: actor}
 		err := c.waitFor(ctx, 3*time.Minute, "the storage server putting "+s.Name+" aside", func(*cluster.Snapshot) (bool, error) {
 			pr, last = c.Storage.HAPark(ctx, req)
 			return last == nil, nil
@@ -574,6 +644,53 @@ func (c *Converter) parkSharesOnStorage(ctx context.Context, r *Record, actor cl
 		_ = c.save(ctx, r)
 	}
 	return nil
+}
+
+// reholdIfLost: once the cluster forgot the app, the storage server's copy
+// of a shared folder must still be held by this conversion to be parked.
+// When its hold was ended by hand meanwhile (it is mounted there again, and
+// may have been written, maybe used in the cluster), it is the newest copy:
+// this server's held copy goes aside, the folder is taken out of the
+// cluster and held again, a new final snapshot copied in full, and adopted
+// here held again (decision 539). A folder parked there already (by this
+// conversion: the park finds it) or held still is left as it is.
+func (c *Converter) reholdIfLost(ctx context.Context, r *Record, s *ShareMove, actor cluster.Actor) error {
+	info, err := c.Storage.HAShares(ctx)
+	if err != nil {
+		return err
+	}
+	st := findStorageShare(info, s.ID)
+	if st == nil {
+		return nil // parked there already (the park finds this conversion's copy)
+	}
+	if st.Mounted {
+		c.log().Warn("convert: a make-local's shared folder isn't held on the storage server any more; taking it again", "share", s.ID, "conv", r.ID)
+		if err := c.asideOneHere(ctx, r, s); err != nil {
+			return err
+		}
+		s.StorageHeld = false
+		if err := c.takeShareOut(ctx, r, s, actor); err != nil {
+			return err
+		}
+		if err := c.holdShareOnStorage(ctx, r, s, actor); err != nil {
+			return err
+		}
+		s.Redo++
+		_ = c.save(ctx, r)
+	}
+	if s.Adopted {
+		return nil
+	}
+	// Held again (now, or by an earlier try of this that stopped before the
+	// adopt): its new final snapshot, copied in full, adopted held here.
+	if err := c.copyShareBack(ctx, r, s, "final", shareFinal(r, s), actor, func(int64, int64) {}); err != nil {
+		return err
+	}
+	info, err = c.Storage.HAShares(ctx)
+	if err != nil {
+		return err
+	}
+	return c.adoptShareHere(ctx, r, s, info)
 }
 
 // releaseSharesHere lets go of this server's copies (mounted, file sharing

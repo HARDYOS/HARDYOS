@@ -113,10 +113,30 @@ The Game streaming job's two-VM namespace test is the state after a move
 (each VM on its own set); the move itself needs a guest's Sunshine and is
 covered by the API test.
 
+## After the security review (PR #53, decisions 538-539)
+
+- **M1:** "Make local again" is refused while another compute member has
+  an unfinished conversion of the workload (peer `ha/open`; for an app
+  with shared folders a silent member is a refusal), checked again once
+  the conversion's own record exists. A make-local that gives up puts
+  every folder of the app that nobody holds, isn't parked and isn't in
+  the cluster back in it, whoever took it out. App starts already refuse
+  a cluster share that isn't in the mount table (`ShareResolver.Resolve`,
+  asked before every start), now tested.
+- **M2:** a failed streaming move is alerted once per clash and reason
+  and not retried until the clash set changes.
+- **L1:** an HA VM is moved only when placed here with its stored settings
+  the approved ones.
+- **L2:** conversion snapshots of shared folders on the storage server are
+  audited.
+- **L3:** "first seen" is kept in `/run/hardyos/streaming/seen.json`.
+- **L4:** a shared folder not used in the cluster is sent only to the
+  conversion holding it (root checks the hold).
+- **Known gap 2:** the storage server lets go of a make-local's hold only
+  while the cluster has its app; Resume after the removal that finds the
+  hold ended takes it again (aside here, hold, new final snapshot in
+  full, adopt held) before parking.
+
 ## Not done
 
-- Two "make local" conversions of one app started on two servers at the
-  same moment: the second fails at the hold (the first holds the folders)
-  and leaves them as the first has them; a folder the second took out of
-  the cluster is put back by nobody if the first then gives up (put it
-  back with "Use in the cluster" on the storage server).
+- Nothing known.

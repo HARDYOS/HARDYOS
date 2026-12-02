@@ -58,6 +58,14 @@ func TestStreamingClashReslot(t *testing.T) {
 	if err != nil || len(l) != 1 || l[0].Slot != 0 || len(l[0].VMs) != 2 || l[0].VMs[0].ID != "game" || l[0].VMs[1].ID != "game2" {
 		t.Fatalf("clashes %+v %v", l, err)
 	}
+	// hardyd-priv restarts (the VMs keep running): who was here first is
+	// read back, not taken anew (review L3).
+	e.m.streamSeenMu.Lock()
+	e.m.streamSeen = nil
+	e.m.streamSeenMu.Unlock()
+	if l2, _ := e.m.StreamingClashes(ctx); len(l2) != 1 || l2[0].VMs[0].ID != "game" || !l2[0].VMs[0].Since.Equal(l[0].VMs[0].Since) {
+		t.Fatalf("after a restart %+v", l2)
+	}
 	if l[0].VMs[0].Address != "192.168.1.77" || l[0].VMs[1].Address != "" || l[0].VMs[1].Problem == "" || !l[0].VMs[1].AllSlots {
 		t.Fatalf("what decides the move %+v", l[0].VMs)
 	}

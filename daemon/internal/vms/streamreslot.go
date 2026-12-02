@@ -12,13 +12,19 @@ package vms
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"sort"
 	"time"
 
 	"github.com/hardyos/hardyos/daemon/internal/ports"
+	"github.com/hardyos/hardyos/daemon/internal/rootfile"
 )
+
+// streamSeenFile keeps when published VMs were first seen running here.
+const streamSeenFile = "seen.json"
 
 // StreamingClashVM is one published VM in a clash.
 type StreamingClashVM struct {
@@ -71,21 +77,39 @@ func (m *Manager) streamSince(running []*stored) map[string]time.Time {
 	m.streamSeenMu.Lock()
 	defer m.streamSeenMu.Unlock()
 	if m.streamSeen == nil {
+		// Kept in root's run folder, so a restart of hardyd-priv (VMs keep
+		// running) doesn't make every VM "new" (review L3, decision 538); a
+		// reboot starts every VM again anyway.
 		m.streamSeen = map[string]time.Time{}
+		if b, err := rootfile.ReadFile(m.sys(filepath.Join(StreamRunDir, streamSeenFile))); err == nil {
+			_ = json.Unmarshal(b, &m.streamSeen)
+		}
 	}
 	now := time.Now()
 	if m.Now != nil {
 		now = m.Now()
 	}
 	keep := map[string]time.Time{}
+	changed := false
 	for _, st := range running {
 		t, ok := m.streamSeen[st.spec.ID]
 		if !ok {
-			t = now
+			t, changed = now, true
 		}
 		keep[st.spec.ID] = t
 	}
+	if len(keep) != len(m.streamSeen) {
+		changed = true
+	}
 	m.streamSeen = keep
+	if changed {
+		if dir, err := m.streamDir(); err == nil {
+			b, _ := json.Marshal(keep)
+			if err := rootfile.WriteAtomic(m.sys(filepath.Join(dir, streamSeenFile)), b, 0o600); err != nil {
+				m.log().Warn("vms: keeping when published VMs were first seen", "err", err)
+			}
+		}
+	}
 	out := make(map[string]time.Time, len(keep))
 	for k, v := range keep {
 		out[k] = v

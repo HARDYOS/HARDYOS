@@ -475,6 +475,7 @@ type fakeStorage struct {
 	shareSnaps   map[string][]string
 	holdFail     string
 	shareParks   []storagesvc.HARequest
+	holders      map[string]string // shared folder -> the conversion holding it
 }
 
 func (s *fakeStorage) HAPool(context.Context) (string, error) { return "nas", nil }
@@ -627,6 +628,21 @@ func (s *fakeStorage) HAShareHold(_ context.Context, r storagesvc.HARequest) err
 	}
 	if !r.Release && s.holdFail != "" {
 		return errors.New(s.holdFail)
+	}
+	// One conversion's hold at a time, let go of only by it (shares.HAHold).
+	if s.holders == nil {
+		s.holders = map[string]string{}
+	}
+	cur := s.holders[r.Workload.ID]
+	switch {
+	case !r.Release && cur != "" && cur != r.Conv, r.Release && cur != "" && cur != r.Conv:
+		return errors.New("another conversion holds that shared folder")
+	case r.Release && cur == "":
+		return nil
+	case r.Release:
+		delete(s.holders, r.Workload.ID)
+	default:
+		s.holders[r.Workload.ID] = r.Conv
 	}
 	if s.sharesInfo != nil {
 		for i := range s.sharesInfo.Shares {

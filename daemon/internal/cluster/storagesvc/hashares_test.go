@@ -97,7 +97,16 @@ func TestHAShareMakeLocalRules(t *testing.T) {
 		t.Fatalf("hold: %d %s", w.Code, w.Body)
 	}
 	unhold := hold
-	unhold.Release = true
+	unhold.Release, unhold.App = true, "jellyfin"
+	// Let go of only while the cluster still has its app (decision 539).
+	if w := post(t, mux, "storage/ha/share/hold", unhold, c1, alice); w.Code != http.StatusForbidden {
+		t.Fatalf("released for an app the cluster forgot: %d %s", w.Code, w.Body)
+	}
+	jelly := cluster.WorkloadRef{Kind: cluster.KindApp, ID: "jellyfin"}
+	if s.Placements == nil {
+		s.Placements = map[cluster.WorkloadRef]*cluster.Placement{}
+	}
+	s.Placements[jelly] = &cluster.Placement{Workload: jelly, Name: "Jellyfin"}
 	if w := post(t, mux, "storage/ha/share/hold", unhold, c1, alice); w.Code != http.StatusOK {
 		t.Fatalf("release: %d %s", w.Code, w.Body)
 	}
@@ -124,6 +133,12 @@ func TestHAShareMakeLocalRules(t *testing.T) {
 	}
 	if snap.Kind != hacopy.KindShare || snap.Side != hacopy.SideCluster || snap.Pool != "tank" || snap.ID != "media" {
 		t.Fatalf("root snapshotted %+v", snap)
+	}
+	// A shared folder that isn't used in the cluster is sent only to the
+	// conversion holding it (root checks the hold, L4).
+	sendReq := HAStreamRequest{Workload: media, Pool: "tank", To: "hardyos-ha-abcdefgh12s0-final1"}
+	if w := post(t, mux, "storage/ha/send", sendReq, c1, alice); w.Code != http.StatusForbidden {
+		t.Fatalf("sent a folder nobody holds: %d %s", w.Code, w.Body)
 	}
 	if w := post(t, mux, "storage/ha/park", HARequest{Workload: media, Pool: "tank", Confirm: "media", Conv: "abcdefgh12s0", Since: "hardyos-ha-abcdefgh12s0-final1", RefuseChanged: true}, c1, alice); w.Code != http.StatusOK {
 		t.Fatalf("park: %d %s", w.Code, w.Body)
