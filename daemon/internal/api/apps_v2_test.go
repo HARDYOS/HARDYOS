@@ -602,9 +602,13 @@ func TestAppWindowProxy(t *testing.T) {
 		t.Fatalf("open = %d %+v", code, open)
 	}
 	u, _ := url.Parse(open.URL)
-	if p, _ := e.store.ProxyPorts(e.ctx); p["notes"] != base || u.Port() != itoa(base) {
+	// The first free port of the range: usually base, but another test
+	// may have taken it since the probe let it go.
+	p, _ := e.store.ProxyPorts(e.ctx)
+	if p["notes"] < base || p["notes"] > base+ports.AppProxyCount-1 || u.Port() != itoa(p["notes"]) {
 		t.Fatalf("proxy ports %v, url %s", p, open.URL)
 	}
+	base = p["notes"]
 
 	// The admin's browser: the same cookie jar holds the desktop session,
 	// which must never reach the app.

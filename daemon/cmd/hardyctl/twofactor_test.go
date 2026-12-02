@@ -107,6 +107,43 @@ func TestFirstBootCodeWaitsForTheSeed(t *testing.T) {
 	}
 }
 
+// A server updated from a version without two-factor sign-in (its first
+// migrations ran long before 0090) shows no first-boot code: its existing
+// administrator gets the grace period instead (decision 520).
+func TestFirstBootCodeNotOnUpdatedServer(t *testing.T) {
+	ctx := context.Background()
+	path, db := newDB(t)
+	old := store.FormatTime(time.Now().Add(-30 * 24 * time.Hour))
+	if _, err := db.ExecContext(ctx, `UPDATE schema_migrations SET applied_at = ? WHERE version < 90`, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&auth.Users{DB: db}).Create(ctx, auth.NewUser{Username: "cade", Password: "supersecret1", Role: auth.RoleAdmin}); err != nil {
+		t.Fatal(err)
+	}
+	issue := filepath.Join(t.TempDir(), "code.issue")
+	if err := os.WriteFile(issue, []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := firstBootCode(path, issue, "", 0, &out); err != nil || out.Len() != 0 {
+		t.Fatalf("updated server: %v %q", err, out.String())
+	}
+	if _, err := os.Stat(issue); !os.IsNotExist(err) {
+		t.Fatal("the login screen kept a code")
+	}
+	if auditCount(t, db, "recovery.2fa_setup_code") != 0 {
+		t.Fatal("a code was issued")
+	}
+	if _, err := db.GetSetting(ctx, settingFirstBootCode); err != nil {
+		t.Fatalf("not recorded as decided: %v", err)
+	}
+	// A new server's migrations all ran together: it isn't "updated".
+	_, fresh := newDB(t)
+	if up, err := predatesTwoFactor(ctx, fresh); err != nil || up {
+		t.Fatalf("new database counted as updated: %v %v", up, err)
+	}
+}
+
 func TestSetupCodeCommand(t *testing.T) {
 	ctx := context.Background()
 	path, db := newDB(t)

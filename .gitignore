@@ -28,3 +28,8 @@ Thumbs.db
 /daemon/hardyd-priv
 /daemon/hardyctl
 /daemon/hardyos-witness
+
+# Test signing keys CI adds to a build (never trusted by a release: `make
+# release` refuses any key there but release.pub)
+/daemon/internal/update/keys/zz-*.pub
+/daemon/internal/update/keys/*test*.pub

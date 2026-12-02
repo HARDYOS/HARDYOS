@@ -107,6 +107,9 @@ type Manager struct {
 	Stream Streamer
 	// QEMUUser is the user QEMU runs as (default libvirt-qemu).
 	QEMUUser func() (uint32, error)
+	// SwtpmUser is the user and group swtpm runs as (default tss, libvirt's
+	// swtpm_user); ok false when there's none.
+	SwtpmUser func() (uid, gid int, ok bool)
 	// Now replaces time.Now (tests).
 	Now func() time.Time
 	// DevicesInfo adds part D's device overview to capabilities (optional).
@@ -312,6 +315,52 @@ func (m *Manager) qemuUID() (uint32, error) {
 	}
 	id, err := strconv.ParseUint(u.Uid, 10, 32)
 	return uint32(id), err
+}
+
+// swtpmOwner is the user and group swtpm runs as: libvirt's swtpm_user and
+// swtpm_group in qemu.conf when set, else tss and its group (libvirt's
+// default).
+func (m *Manager) swtpmOwner() (int, int, bool) {
+	if m.SwtpmUser != nil {
+		return m.SwtpmUser()
+	}
+	name, group := "tss", ""
+	if b, err := os.ReadFile(m.sys("/etc/libvirt/qemu.conf")); err == nil {
+		if v := qemuConfValue(string(b), "swtpm_user"); v != "" {
+			name = v
+		}
+		group = qemuConfValue(string(b), "swtpm_group")
+	}
+	u, err := user.Lookup(name)
+	if err != nil {
+		return 0, 0, false
+	}
+	uid, err1 := strconv.Atoi(u.Uid)
+	gid, err2 := strconv.Atoi(u.Gid)
+	if group != "" {
+		g, err := user.LookupGroup(group)
+		if err != nil {
+			return 0, 0, false
+		}
+		gid, err2 = strconv.Atoi(g.Gid)
+	}
+	return uid, gid, err1 == nil && err2 == nil
+}
+
+// qemuConfValue reads a quoted setting (key = "value") from libvirt's
+// qemu.conf; "" when it's absent or commented out.
+func qemuConfValue(conf, key string) string {
+	for _, line := range strings.Split(conf, "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok || strings.TrimSpace(k) != key {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
+			return v[1 : len(v)-1]
+		}
+	}
+	return ""
 }
 
 func (m *Manager) mounts() shares.MountVerifier {
@@ -1506,6 +1555,9 @@ func (m *Manager) checkStateFiles(st *stored) error {
 		}
 		if sys, ok := fi.Sys().(*syscall.Stat_t); ok && rootfile.Enforce && (sys.Nlink != 1 || (sys.Uid != 0 && !m.qemuOwned(name, sys.Uid))) {
 			return fmt.Errorf("the VM's %s isn't root's own file", name)
+		} else if ok && rootfile.Enforce && sys.Uid != 0 && sys.Mode&0o077 != 0 {
+			// QEMU's file (decisions 141, 522) is QEMU's alone.
+			return fmt.Errorf("the VM's %s can be read by others than QEMU (mode %#o)", name, sys.Mode&0o777)
 		}
 	}
 	return nil

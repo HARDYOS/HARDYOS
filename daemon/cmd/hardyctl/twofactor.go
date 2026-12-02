@@ -100,6 +100,18 @@ func firstBootCode(dbPath, issue, seed string, wait time.Duration, out io.Writer
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
+	// A server updated from a version without two-factor sign-in isn't a
+	// new server: its administrators get the grace period at home, and a
+	// code from the console (setup-code) or another administrator for
+	// outside (decision 520).
+	if upgraded, err := predatesTwoFactor(ctx, db); err != nil {
+		return err
+	} else if upgraded {
+		if err := db.SetSetting(ctx, settingFirstBootCode, "updated server: not shown"); err != nil {
+			return err
+		}
+		return clear()
+	}
 	var admins []*auth.User
 	for deadline := time.Now().Add(wait); ; {
 		users, err := (&auth.Users{DB: db}).List(ctx)
@@ -164,6 +176,28 @@ func firstBootCode(dbPath, issue, seed string, wait time.Duration, out io.Writer
 		return err
 	}
 	return os.WriteFile(issue, []byte(text), 0o600)
+}
+
+// totpMigration is the migration that brought two-factor sign-in
+// (0090_totp.sql).
+const totpMigration = 90
+
+// predatesTwoFactor reports whether the database was made by a version
+// without two-factor sign-in: its first migration ran well before the one
+// that added it. A new server's database gets every migration in one go
+// when hardyd first opens it (decision 520).
+func predatesTwoFactor(ctx context.Context, db *store.DB) (bool, error) {
+	var first, totp string
+	err := db.QueryRowContext(ctx, `SELECT
+		COALESCE((SELECT applied_at FROM schema_migrations ORDER BY version LIMIT 1), ''),
+		COALESCE((SELECT applied_at FROM schema_migrations WHERE version = ?), '')`, totpMigration).Scan(&first, &totp)
+	if err != nil {
+		return false, err
+	}
+	if first == "" || totp == "" {
+		return false, nil
+	}
+	return store.ParseTime(totp).Sub(store.ParseTime(first)) > 10*time.Minute, nil
 }
 
 // trustRouter turns "this server is behind NAT: trust the router's

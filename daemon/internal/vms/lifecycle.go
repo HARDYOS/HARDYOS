@@ -694,7 +694,7 @@ func (m *Manager) saveTPM(st *stored) error {
 	dst := filepath.Join(m.sys(st.dir), tpmDir)
 	tmp := dst + ".new"
 	_ = os.RemoveAll(tmp)
-	if err := copyTree(src, tmp); err != nil {
+	if err := copyTree(src, tmp, nil); err != nil {
 		return err
 	}
 	_ = os.RemoveAll(dst)
@@ -718,7 +718,24 @@ func (m *Manager) restoreTPM(st *stored) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o711); err != nil {
 		return err
 	}
-	return copyTree(src, dst)
+	// The copy keeps nothing of the owner it was saved with (swtpm's user
+	// on the version that saved it): a new image can number that user
+	// differently (v0.4.0's tss was 107, 0.5.0's is 113), and the state
+	// must never belong, even for a moment, to whoever has that number now
+	// (decision 521).
+	uid, gid, ok := m.swtpmOwner()
+	if !ok {
+		return errors.New("swtpm's user (libvirt's swtpm_user, tss by default) doesn't exist; is swtpm installed?")
+	}
+	// Made beside it and renamed, so a copy cut short is never taken for
+	// libvirt's own state at the next start.
+	tmp := dst + ".new"
+	_ = os.RemoveAll(tmp)
+	if err := copyTree(src, tmp, &treeOwner{UID: uid, GID: gid}); err != nil {
+		_ = os.RemoveAll(tmp)
+		return err
+	}
+	return os.Rename(tmp, dst)
 }
 
 // addresses asks the guest agent, then the neighbour table, for the VM's
