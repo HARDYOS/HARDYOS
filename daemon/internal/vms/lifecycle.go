@@ -694,7 +694,7 @@ func (m *Manager) saveTPM(st *stored) error {
 	dst := filepath.Join(m.sys(st.dir), tpmDir)
 	tmp := dst + ".new"
 	_ = os.RemoveAll(tmp)
-	if err := copyTree(src, tmp); err != nil {
+	if err := copyTree(src, tmp, nil); err != nil {
 		return err
 	}
 	_ = os.RemoveAll(dst)
@@ -718,32 +718,24 @@ func (m *Manager) restoreTPM(st *stored) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o711); err != nil {
 		return err
 	}
-	if err := copyTree(src, dst); err != nil {
+	// The copy keeps nothing of the owner it was saved with (swtpm's user
+	// on the version that saved it): a new image can number that user
+	// differently (v0.4.0's tss was 107, 0.5.0's is 113), and the state
+	// must never belong, even for a moment, to whoever has that number now
+	// (decision 521).
+	uid, gid, ok := m.swtpmOwner()
+	if !ok {
+		return errors.New("swtpm's user (libvirt's swtpm_user, tss by default) doesn't exist; is swtpm installed?")
+	}
+	// Made beside it and renamed, so a copy cut short is never taken for
+	// libvirt's own state at the next start.
+	tmp := dst + ".new"
+	_ = os.RemoveAll(tmp)
+	if err := copyTree(src, tmp, &treeOwner{UID: uid, GID: gid}); err != nil {
+		_ = os.RemoveAll(tmp)
 		return err
 	}
-	// The copy keeps the owner it was saved with: swtpm's user on the
-	// version that saved it. A new image can give swtpm's user another
-	// number (v0.4.0's tss was 107, 0.5.0's is 113), so the state is given
-	// to swtpm's user as it is now; otherwise the VM's TPM can't be read,
-	// or a different system user owns it (decision 521).
-	if uid, gid, ok := m.swtpmOwner(); ok {
-		return chownTree(dst, uid, gid)
-	}
-	return nil
-}
-
-// chownTree gives a tree root just made (no links in it: copyTree skips
-// them) to uid:gid, without following links.
-func chownTree(root string, uid, gid int) error {
-	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.Type()&fs.ModeSymlink != 0 {
-			return nil
-		}
-		return os.Lchown(p, uid, gid)
-	})
+	return os.Rename(tmp, dst)
 }
 
 // addresses asks the guest agent, then the neighbour table, for the VM's

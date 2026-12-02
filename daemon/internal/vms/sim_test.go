@@ -723,8 +723,9 @@ func newEnv(t *testing.T) *testEnv {
 	arch, _ := ArchFor("amd64")
 	e.m = &Manager{
 		Runner: s, Root: root, Library: e.lib, Network: e.bridge, Devices: e.devs, Arch: &arch, Stream: e.stream,
-		Mounts:   shares.MountFunc(func(string, string) (uint64, error) { return 42, nil }),
-		QEMUUser: func() (uint32, error) { return uint32(os.Getuid()), nil },
+		Mounts:    shares.MountFunc(func(string, string) (uint64, error) { return 42, nil }),
+		QEMUUser:  func() (uint32, error) { return uint32(os.Getuid()), nil },
+		SwtpmUser: func() (int, int, bool) { return os.Getuid(), os.Getgid(), true },
 	}
 	e.m.grant = func(_ *Folder, name string, _ uint32) error {
 		e.granted = append(e.granted, name)

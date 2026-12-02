@@ -27,7 +27,11 @@
 # Checks after the update don't stop at the first failure: every problem is
 # listed at the end (exit 1 if any).
 #
-# Usage: os/upgrade-test.sh <old.iso> <new.hupd> <upgtest.hardyapp>
+# Usage: os/upgrade-test.sh <old.iso> <new.hupd> <upgtest.hardyapp> <signer.pub>
+#
+# signer.pub is the public key new.hupd is signed with. It's put into the old
+# server's /etc/hardyos/trusted-keys.d (as root, through the web terminal)
+# just before the update, so neither build has to carry a test key.
 # Needs qemu-system-x86_64, OVMF, bsdtar, curl, jq, python3 and smbclient;
 # NFS checks need sudo and mount.nfs4. KVM makes it fast.
 set -euo pipefail
@@ -36,6 +40,7 @@ export LC_ALL=C
 ISO=$(realpath "$1")
 UPDATE=$(realpath "$2")
 APP_PKG=$(realpath "$3")
+SIGNER_PUB=$(head -n1 "$4")
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 WORK=${UPGRADE_WORK:-$(mktemp -d)}
@@ -390,6 +395,11 @@ cp "$JAR" "$WORK/old-session.jar"
 # =============================================================================
 # 4. The update
 # =============================================================================
+
+log "Trusting this run's update key on the old server"
+[[ $SIGNER_PUB =~ ^hardyos-ed25519\ [A-Za-z0-9+/=]+\ [A-Za-z0-9._-]+$ ]] || fail "unexpected public key format: $SIGNER_PUB"
+gsh trust-key "install -d -m 0755 /etc/hardyos/trusted-keys.d && printf '%s\\n' '$SIGNER_PUB' > /etc/hardyos/trusted-keys.d/ci-upgrade.pub && chmod 0644 /etc/hardyos/trusted-keys.d/ci-upgrade.pub" ||
+  fail "couldn't add the update key to the old server"
 
 log "Updating to $(basename "$UPDATE")"
 out=$(curl -sk -m 1800 -b "$JAR" -X POST -H 'X-HardyOS-Request: 1' -H 'Content-Type: application/octet-stream' \

@@ -77,6 +77,15 @@ func TestCheckStateFilesNVRAMLeftToQEMU(t *testing.T) {
 	if err := m.checkStateFiles(st); err != nil {
 		t.Fatalf("NVRAM left to QEMU: %v", err)
 	}
+	if err := os.Chmod(nv, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.checkStateFiles(st); err == nil || !strings.Contains(err.Error(), "others than QEMU") {
+		t.Fatalf("QEMU's NVRAM readable by its group: %v", err)
+	}
+	if err := os.Chmod(nv, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chown(nv, 1234, 1234); err != nil {
 		t.Fatal(err)
 	}

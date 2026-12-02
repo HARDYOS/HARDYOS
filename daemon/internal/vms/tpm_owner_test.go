@@ -24,6 +24,9 @@ func TestRestoreTPMGivesStateToSwtpmUser(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(state, "tpm2-00.permall"), []byte("state"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(filepath.Join(state, "tpm2-00.permall"), 0o640); err != nil {
+		t.Fatal(err)
+	}
 	// Saved by the old image's tss (107).
 	for _, p := range []string{filepath.Join(dir, tpmDir), state, filepath.Join(state, "tpm2-00.permall")} {
 		if err := os.Chown(p, 107, 107); err != nil {
@@ -51,5 +54,21 @@ func TestRestoreTPMGivesStateToSwtpmUser(t *testing.T) {
 	}
 	if b, err := os.ReadFile(filepath.Join(dst, "tpm2", "tpm2-00.permall")); err != nil || string(b) != "state" {
 		t.Fatalf("state %q %v", b, err)
+	}
+	if fi, _ := os.Stat(filepath.Join(dst, "tpm2", "tpm2-00.permall")); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v: group and other bits must be dropped", fi.Mode())
+	}
+}
+
+func TestQemuConfValue(t *testing.T) {
+	conf := "# swtpm_user = \"nobody\"\n#swtpm_group = \"nogroup\"\nuser = \"libvirt-qemu\"\n  swtpm_user = \"swtpm\"\nswtpm_group=\"tss\"\n"
+	if got := qemuConfValue(conf, "swtpm_user"); got != "swtpm" {
+		t.Errorf("swtpm_user = %q", got)
+	}
+	if got := qemuConfValue(conf, "swtpm_group"); got != "tss" {
+		t.Errorf("swtpm_group = %q", got)
+	}
+	if got := qemuConfValue("#swtpm_user = \"x\"\n", "swtpm_user"); got != "" {
+		t.Errorf("commented out: %q", got)
 	}
 }

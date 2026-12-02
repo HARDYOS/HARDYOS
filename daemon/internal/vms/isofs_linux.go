@@ -213,12 +213,15 @@ const (
 )
 
 // copyTree copies a small tree of plain files and folders from src to a
-// new folder dst, keeping modes and owners (TPM state belongs to swtpm's
-// user, who can change it under us). Everything goes through descriptors:
-// names are opened beneath their folder without following links, links
-// and special files are skipped, owners and modes are set on the
-// descriptors of the copies.
-func copyTree(src, dst string) error {
+// new folder dst. Owners are kept, or with to set every copy is given to
+// to's user and group (decision 521: the user swtpm runs as now, never a
+// number the state was saved with); modes keep only the owner's bits (TPM
+// state is the owner's alone). Everything goes through descriptors: names
+// are opened beneath their folder without following links, links and
+// special files are skipped, and each copy is made root's 0600/0700 and
+// then given its owner and mode on its own descriptor, so no other user
+// owns or can open anything before it's complete.
+func copyTree(src, dst string, to *treeOwner) error {
 	sfd, err := unix.Open(src, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return err
@@ -233,21 +236,30 @@ func copyTree(src, dst string) error {
 	}
 	defer unix.Close(dfd)
 	budget := maxTreeEntries
-	if err := copyDirFD(sfd, dfd, 0, &budget); err != nil {
+	if err := copyDirFD(sfd, dfd, 0, &budget, to); err != nil {
 		return err
 	}
-	return sameOwnerMode(sfd, dfd)
+	return ownerMode(sfd, dfd, to)
 }
 
-func sameOwnerMode(from, to int) error {
+// treeOwner is who copyTree gives the copies to.
+type treeOwner struct{ UID, GID int }
+
+// ownerMode gives the copy (descriptor dst) its owner (to's, else the
+// source's) and the owner's bits of the source's mode.
+func ownerMode(src, dst int, to *treeOwner) error {
 	var st unix.Stat_t
-	if err := unix.Fstat(from, &st); err != nil {
+	if err := unix.Fstat(src, &st); err != nil {
 		return err
 	}
-	if err := unix.Fchown(to, int(st.Uid), int(st.Gid)); err != nil {
+	uid, gid := int(st.Uid), int(st.Gid)
+	if to != nil {
+		uid, gid = to.UID, to.GID
+	}
+	if err := unix.Fchown(dst, uid, gid); err != nil {
 		return err
 	}
-	return unix.Fchmod(to, st.Mode&0o777)
+	return unix.Fchmod(dst, st.Mode&0o700)
 }
 
 func openBeneath(dirfd int, name string, flags int, mode uint32) (int, error) {
@@ -265,7 +277,7 @@ func openBeneath(dirfd int, name string, flags int, mode uint32) (int, error) {
 	}
 }
 
-func copyDirFD(sfd, dfd, depth int, budget *int) error {
+func copyDirFD(sfd, dfd, depth int, budget *int, to *treeOwner) error {
 	dup, err := unix.Dup(sfd)
 	if err != nil {
 		return err
@@ -288,7 +300,7 @@ func copyDirFD(sfd, dfd, depth int, budget *int) error {
 		if err != nil {
 			return err
 		}
-		err = copyEntryFD(fd, dfd, name, depth, budget)
+		err = copyEntryFD(fd, dfd, name, depth, budget, to)
 		unix.Close(fd)
 		if err != nil {
 			return err
@@ -297,7 +309,7 @@ func copyDirFD(sfd, dfd, depth int, budget *int) error {
 	return nil
 }
 
-func copyEntryFD(fd, dfd int, name string, depth int, budget *int) error {
+func copyEntryFD(fd, dfd int, name string, depth int, budget *int, to *treeOwner) error {
 	var st unix.Stat_t
 	if err := unix.Fstat(fd, &st); err != nil {
 		return err
@@ -315,10 +327,10 @@ func copyEntryFD(fd, dfd int, name string, depth int, budget *int) error {
 			return err
 		}
 		defer unix.Close(cfd)
-		if err := copyDirFD(fd, cfd, depth+1, budget); err != nil {
+		if err := copyDirFD(fd, cfd, depth+1, budget, to); err != nil {
 			return err
 		}
-		return sameOwnerMode(fd, cfd)
+		return ownerMode(fd, cfd, to)
 	case unix.S_IFREG:
 		if st.Size > maxTreeFile {
 			return fmt.Errorf("%s in the TPM state is too big", name)
@@ -343,7 +355,7 @@ func copyEntryFD(fd, dfd int, name string, depth int, budget *int) error {
 		if err := out.Sync(); err != nil {
 			return err
 		}
-		return sameOwnerMode(fd, wfd)
+		return ownerMode(fd, wfd, to)
 	}
 	return nil // fifos, devices
 }

@@ -101,9 +101,12 @@ jobs:
 
   # A server on the last release, set up like a family server, updated to
   # this build the way an owner does it (an uploaded .hupd), restarted and
-  # checked (os/upgrade-test.sh). v0.4.0 is built from its tag with a
-  # signing key made for this job only and kept with that build in the
-  # Actions cache: nothing else trusts it.
+  # checked (os/upgrade-test.sh). v0.4.0 is built from its tag exactly as
+  # released (no key added; the tag must resolve to OLD_COMMIT) and that
+  # ISO is cached by commit. Every run makes a fresh signing key, signs this
+  # build's update with it and puts its public key into the installed old
+  # server's /etc/hardyos/trusted-keys.d (as root, through the web
+  # terminal): no key outlives the run or is shared between runs.
   upgrade:
     name: Upgrade from v0.4.0
     runs-on: ubuntu-24.04
@@ -111,6 +114,7 @@ jobs:
     env:
       OLD_TAG: v0.4.0
       OLD_VERSION: 0.4.0
+      OLD_COMMIT: c609829a453d5e1066fbaed169eb487026d3bf25
     steps:
       - name: free disk space
         run: |
@@ -136,32 +140,45 @@ jobs:
           echo "VERSION=0.5.0~ci${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
           echo "BASE=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
           echo "OLD=$RUNNER_TEMP/old" >> "$GITHUB_ENV"
-      - name: the old release's tree
-        run: git worktree add --detach "$OLD" "$OLD_TAG"
-      - name: cached old release build
+          echo "KEYS=$RUNNER_TEMP/keys" >> "$GITHUB_ENV"
+      - name: the old release's tree (the tag must be the released commit)
+        run: |
+          got=$(git rev-parse "$OLD_TAG^{commit}")
+          if [ "$got" != "$OLD_COMMIT" ]; then
+            echo "$OLD_TAG is $got, expected $OLD_COMMIT: the tag moved; refusing to build it" >&2
+            exit 1
+          fi
+          git worktree add --detach "$OLD" "$OLD_COMMIT"
+      - name: cached old release build (by commit, no keys in it)
         id: base
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/base
-          key: upgrade-base-v0.4.0-1
-      - name: build the old release (with this job's test key)
+          key: upgrade-base-${{ env.OLD_TAG }}-${{ env.OLD_COMMIT }}-2
+      - name: build the old release as it was released
         if: steps.base.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$BASE"
-          (cd daemon && go run ./cmd/hardyrelease keygen -key "$BASE/test.key" -pub "$BASE/test.pub" -comment "ci-upgrade-test")
-          cp "$BASE/test.pub" "$OLD/daemon/internal/update/keys/zz-ci-test.pub"
+          ls "$OLD/daemon/internal/update/keys/"
           (cd "$OLD" && make deb VERSION="$OLD_VERSION" && VERSION="$OLD_VERSION" os/build-iso.sh)
           mv "$OLD/dist/hardyos-$OLD_VERSION-amd64.iso" "$BASE/old.iso"
+          echo "$OLD_COMMIT" > "$BASE/commit"
           sudo docker volume rm hardyos-live-build || true
+      - name: check the cached build is that commit's
+        run: test "$(cat "$BASE/commit")" = "$OLD_COMMIT"
+      - name: this run's signing key
+        run: |
+          mkdir -p "$KEYS"
+          (cd daemon && go run ./cmd/hardyrelease keygen -key "$KEYS/test.key" -pub "$KEYS/test.pub" -comment "ci-upgrade-${GITHUB_RUN_ID}")
       - name: the test app, packed by the old release
         run: cd "$OLD/daemon" && go run ./cmd/hardyctl app-pack -o "$RUNNER_TEMP/upgtest.hardyapp" "$GITHUB_WORKSPACE/os/upgrade/testapp"
-      - name: build this version and sign its update with the test key
+      - name: build this version and sign its update with this run's key
         run: |
           make deb VERSION="$VERSION"
           os/build-iso.sh
-          (cd daemon && go run ./cmd/hardyrelease bundle -key "$BASE/test.key" -version "$VERSION" \
+          (cd daemon && go run ./cmd/hardyrelease bundle -key "$KEYS/test.key" -version "$VERSION" \
             -rootfs "../dist/hardyos-$VERSION-amd64.squashfs" -out "$RUNNER_TEMP/new.hupd" -notes "Upgrade test")
-          rm -f dist/*.iso dist/*.squashfs
+          rm -f dist/*.iso dist/*.squashfs "$KEYS/test.key"
       - name: QEMU, KVM, SMB and NFS clients
         run: |
           sudo apt-get update -qq
@@ -173,7 +190,7 @@ jobs:
       - name: upgrade test
         env:
           UPGRADE_WORK: ${{ runner.temp }}/upgrade
-        run: os/upgrade-test.sh "$BASE/old.iso" "$RUNNER_TEMP/new.hupd" "$RUNNER_TEMP/upgtest.hardyapp"
+        run: os/upgrade-test.sh "$BASE/old.iso" "$RUNNER_TEMP/new.hupd" "$RUNNER_TEMP/upgtest.hardyapp" "$KEYS/test.pub"
       - name: upgrade logs
         if: always()
         uses: actions/upload-artifact@v4
