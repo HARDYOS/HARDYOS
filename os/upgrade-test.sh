@@ -421,7 +421,7 @@ step=$(login "$JAR" "$ADMIN_USER" "$ADMIN_PASS") || fail "sign-in after the upda
 [ -z "$step" ] || fail "the existing administrator was asked for '$step' at home (expected the grace period)"
 me=$(api GET /auth/me) || fail "who am I after the update"
 jq -e '.role == "admin"' > /dev/null <<<"$me" || problem "not an administrator after the update: $me"
-jq -e '.twoFactor.required == true and .twoFactor.enabled == false and .twoFactor.mustEnroll == false' > /dev/null <<<"$me" ||
+jq -e '.twoFactor.required == true and .twoFactor.enabled == false and .twoFactor.mustEnroll == false and (.twoFactor.active // false) == false and (.twoFactor.passkeys // 0) == 0' > /dev/null <<<"$me" ||
   problem "two-factor status for an existing administrator: $(jq -c .twoFactor <<<"$me")"
 grace=$(jq -r '.twoFactor.graceUntil // empty' <<<"$me")
 if [ -z "$grace" ] || [ "$(date -d "$grace" +%s 2>/dev/null || echo 0)" -le "$(date +%s)" ]; then
