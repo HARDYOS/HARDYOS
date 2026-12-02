@@ -314,7 +314,11 @@ done
 api POST /domain/users "$(jq -nc --arg p "$ALICE_PASS" '{username:"alice", givenName:"Alice", surname:"Hardy", password:$p}')" > /dev/null || fail "domain user alice"
 api POST /domain/users "$(jq -nc --arg p "$BOB_PASS" '{username:"bob", givenName:"Bob", surname:"Hardy", password:$p}')" > /dev/null || fail "domain user bob"
 api POST /domain/groups '{"name":"Family","members":["alice","bob"]}' > /dev/null || fail "domain group Family"
-job POST /files/join "$(jq -nc --arg p "$DC_ADMIN_PASS" '{adminPassword:$p}')" 600
+# Creating the domain joins the file server to it; join by hand only if
+# that step didn't.
+if ! api GET /files | jq -e '.joined' > /dev/null; then
+  job POST /files/join "$(jq -nc --arg p "$DC_ADMIN_PASS" '{adminPassword:$p}')" 600
+fi
 job PATCH /files/settings '{"smbEnabled":true}' 300
 
 log "Local family account"
