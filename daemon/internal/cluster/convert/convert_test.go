@@ -476,6 +476,7 @@ type fakeStorage struct {
 	holdFail     string
 	shareParks   []storagesvc.HARequest
 	holders      map[string]string // shared folder -> the conversion holding it
+	snapFail     int               // HAShareSnapshot fails while > 0
 }
 
 func (s *fakeStorage) HAPool(context.Context) (string, error) { return "nas", nil }
@@ -629,6 +630,9 @@ func (s *fakeStorage) HAShareHold(_ context.Context, r storagesvc.HARequest) err
 	if !r.Release && s.holdFail != "" {
 		return errors.New(s.holdFail)
 	}
+	if r.Release && r.Removed && s.r.w.Snapshot().Placements[cluster.WorkloadRef{Kind: cluster.KindApp, ID: r.App}] == nil {
+		return errors.New("its app isn't a cluster workload any more")
+	}
 	// One conversion's hold at a time, let go of only by it (shares.HAHold).
 	if s.holders == nil {
 		s.holders = map[string]string{}
@@ -664,6 +668,10 @@ func (s *fakeStorage) HAShareSnapshot(_ context.Context, r storagesvc.HARequest)
 	if r.Destroy {
 		s.r.log("storage drop snapshot " + r.Name)
 		return nil
+	}
+	if s.snapFail > 0 {
+		s.snapFail--
+		return errors.New("the storage server didn't answer")
 	}
 	if s.shareSnaps == nil {
 		s.shareSnaps = map[string][]string{}

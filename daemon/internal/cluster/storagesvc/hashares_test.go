@@ -98,16 +98,22 @@ func TestHAShareMakeLocalRules(t *testing.T) {
 	}
 	unhold := hold
 	unhold.Release, unhold.App = true, "jellyfin"
-	// Let go of only while the cluster still has its app (decision 539).
-	if w := post(t, mux, "storage/ha/share/hold", unhold, c1, alice); w.Code != http.StatusForbidden {
-		t.Fatalf("released for an app the cluster forgot: %d %s", w.Code, w.Body)
+	// Not let go of once the asking conversion removed the app from the
+	// cluster (decision 539); one whose app left some other way may.
+	removed := unhold
+	removed.Removed = true
+	if w := post(t, mux, "storage/ha/share/hold", removed, c1, alice); w.Code != http.StatusForbidden {
+		t.Fatalf("released after the conversion removed its app: %d %s", w.Code, w.Body)
+	}
+	if w := post(t, mux, "storage/ha/share/hold", unhold, c1, alice); w.Code != http.StatusOK {
+		t.Fatalf("release for an app that left the cluster some other way: %d %s", w.Code, w.Body)
 	}
 	jelly := cluster.WorkloadRef{Kind: cluster.KindApp, ID: "jellyfin"}
 	if s.Placements == nil {
 		s.Placements = map[cluster.WorkloadRef]*cluster.Placement{}
 	}
 	s.Placements[jelly] = &cluster.Placement{Workload: jelly, Name: "Jellyfin"}
-	if w := post(t, mux, "storage/ha/share/hold", unhold, c1, alice); w.Code != http.StatusOK {
+	if w := post(t, mux, "storage/ha/share/hold", removed, c1, alice); w.Code != http.StatusOK {
 		t.Fatalf("release: %d %s", w.Code, w.Body)
 	}
 	var holds []shares.HAHoldArgs
@@ -116,7 +122,7 @@ func TestHAShareMakeLocalRules(t *testing.T) {
 			holds = append(holds, c.args.(shares.HAHoldArgs))
 		}
 	}
-	if len(holds) != 2 || holds[0].Release || holds[0].Adopted || !holds[1].Release || holds[1].Adopted || holds[1].Conv != "abcdefgh12s0" {
+	if len(holds) != 3 || holds[0].Release || holds[0].Adopted || !holds[1].Release || holds[1].Adopted || holds[1].Conv != "abcdefgh12s0" {
 		t.Fatalf("root was asked %+v", holds)
 	}
 	if w := post(t, mux, "storage/ha/share/snapshot", HARequest{Workload: web, Pool: "tank", Name: "hardyos-ha-x-final1"}, c1, alice); w.Code != http.StatusForbidden {

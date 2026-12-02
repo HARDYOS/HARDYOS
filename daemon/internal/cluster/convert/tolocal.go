@@ -162,6 +162,17 @@ func (c *Converter) runToLocal(jc *jobs.Context) (any, error) {
 	r.State, r.Problem, r.JobID = StateRunning, "", jc.ID()
 	_ = c.save(jc, r)
 	err = c.toLocal(jc, self, r, p.Actor)
+	var nt *nothingTaken
+	if errors.As(err, &nt) && r.Options.Attempt == 0 {
+		// Refused before its first attempt changed or copied anything
+		// (another server converts it): closed, so it never holds up the
+		// conversion that goes ahead. (A resume stays open: what it copied
+		// earlier is Abandon's to clean up.)
+		c.audit(p.Actor, "cluster.ha.local", refString(w), "refused", err)
+		r.State, r.Problem, r.Finished = StateAbandoned, err.Error(), c.now().UTC()
+		_ = c.save(jc, r)
+		return nil, err
+	}
 	if err != nil {
 		c.audit(p.Actor, "cluster.ha.local", refString(w), "phase "+r.Phase, err)
 		c.alert("cluster.ha.local", notify.SeverityWarning, r.Name+" wasn't made local again",
@@ -181,8 +192,11 @@ func (c *Converter) toLocal(jc *jobs.Context, self cluster.Node, r *Record, acto
 		// workload, requested as it was, and its shared folders the storage
 		// server's as they were (decision 534).
 		err := c.localCopy(jc, r, local, actor)
-		if err != nil {
+		var nt *nothingTaken
+		if err != nil && !errors.As(err, &nt) {
 			c.localGiveUp(r, actor)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -345,7 +359,9 @@ func (c *Converter) localCopy(jc *jobs.Context, r *Record, local hacopy.Ref, act
 		// Again now that this conversion's own record is there for the
 		// others to see: two started at once both stop here (decision 538).
 		if err := c.openElsewhere(jc, w, true); err != nil {
-			return err
+			// Nothing was taken yet: no give-up (its sweep and request could
+			// undo the other conversion's steps, decision 538).
+			return &nothingTaken{err}
 		}
 	}
 	if err := c.asideHere(jc, r); err != nil {
@@ -451,6 +467,13 @@ func (c *Converter) localCopy(jc *jobs.Context, r *Record, local hacopy.Ref, act
 	c.phase(jc, jc, r, PhaseLShareAdopt, 84, "Setting up its shared folders on this server (held)")
 	return c.adoptSharesHere(jc, r)
 }
+
+// nothingTaken: a "make local" stopped before it changed anything, so it
+// doesn't give anything back either.
+type nothingTaken struct{ err error }
+
+func (e *nothingTaken) Error() string { return e.err.Error() }
+func (e *nothingTaken) Unwrap() error { return e.err }
 
 // localGiveUp puts things back as they were when a "make local" gives up
 // before the cluster forgot the workload: its shared folders first (this

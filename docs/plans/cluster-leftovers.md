@@ -129,13 +129,20 @@ covered by the API test.
   the approved ones.
 - **L2:** conversion snapshots of shared folders on the storage server are
   audited.
-- **L3:** "first seen" is kept in `/run/hardyos/streaming/seen.json`.
+- **L3:** "first seen" is kept in `/run/hardyos-streaming/seen.json`.
 - **L4:** a shared folder not used in the cluster is sent only to the
   conversion holding it (root checks the hold).
 - **Known gap 2:** the storage server lets go of a make-local's hold only
   while the cluster has its app; Resume after the removal that finds the
   hold ended takes it again (aside here, hold, new final snapshot in
   full, adopt held) before parking.
+
+After the re-review (d97d7e0): a refusal by the in-job check gives
+nothing back (no sweep, no request; a first attempt refused that way is
+closed so it never blocks the winner); a hold is let go of when the app
+left the cluster some other way (the conversion never removed it), and a
+refused release alerts with the manual `zfs` steps; the redo's snapshot
+number is saved before the folder is held again.
 
 ## Not done
 

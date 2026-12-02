@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/cluster/state"
 	"github.com/hardyos/hardyos/daemon/internal/cluster/storagesvc"
 	"github.com/hardyos/hardyos/daemon/internal/jobs"
+	"github.com/hardyos/hardyos/daemon/internal/notify"
 	"github.com/hardyos/hardyos/daemon/internal/shares"
 )
 
@@ -122,11 +124,20 @@ type appPeers struct {
 	// open are the members with an unfinished conversion of the asked
 	// workload.
 	open map[cluster.NodeID]bool
+	// openFrom: the first openFrom questions are answered "not open";
+	// onOpen runs on each question after those.
+	openFrom, openCalls int
+	onOpen              func()
 }
 
 func (a *appPeers) Call(_ context.Context, node cluster.NodeID, method, path string, _, out any) error {
 	if strings.Contains(path, PathOpen) {
-		b, _ := json.Marshal(OpenInfo{Open: a.open[node], Phase: "share-hold"})
+		a.openCalls++
+		open := a.open[node] && a.openCalls > a.openFrom
+		if open && a.onOpen != nil {
+			a.onOpen()
+		}
+		b, _ := json.Marshal(OpenInfo{Open: open, Phase: "share-hold"})
 		return json.Unmarshal(b, out)
 	}
 	_, id, _ := strings.Cut(path, "?id=")
@@ -267,6 +278,140 @@ func TestConcurrentMakeLocal(t *testing.T) {
 	}
 	if r.w.Snapshot().ClusterShares["media"] == nil {
 		t.Fatal("a folder nobody holds was left out of the cluster")
+	}
+
+	// Started at once: the loser passes the first look, and its job finds
+	// c2's conversion open while c2 (the winner) has just stopped the app.
+	// It gives nothing back (no sweep, no request: the app stays stopped,
+	// the folder as the winner has it), is closed, and the winner goes on.
+	peers := r.c.Peers.(*appPeers)
+	peers.openCalls, peers.openFrom = 0, 1
+	peers.onOpen = func() {
+		pl := r.w.Snapshot().Placements[appJelly]
+		if pl.Requested != cluster.RequestStopped {
+			_ = r.w.Propose("c2", cluster.CmdRequested, state.RequestedSet{Workload: appJelly, Generation: pl.Generation, Requested: cluster.RequestStopped})
+		}
+	}
+	r.mu.Lock()
+	r.events = nil
+	r.mu.Unlock()
+	j, err := r.c.StartToLocal(ctx, ToLocalParams{Workload: appJelly}, "Jellyfin", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.wait(j); got.State != jobs.Failed || !strings.Contains(got.Error, "c2 has an unfinished conversion") {
+		t.Fatalf("the loser: %s %s", got.State, got.Error)
+	}
+	for _, e := range r.logged() {
+		if strings.Contains(e, "cluster media") || strings.Contains(e, "hold share") || strings.Contains(e, "release share") || strings.Contains(e, "snapshot") {
+			t.Fatalf("the loser changed something: %v", r.logged())
+		}
+	}
+	if pl := r.w.Snapshot().Placements[appJelly]; pl == nil || pl.Requested != cluster.RequestStopped || r.w.Snapshot().ClusterShares["media"] == nil {
+		t.Fatal("the loser undid the winner's steps")
+	}
+	recs, _ := r.c.List(ctx, 10)
+	if recs[0].State != StateAbandoned {
+		t.Fatalf("the loser's record stays open: %+v", recs[0])
+	}
+	// The winner (here, now that c2 has nothing open) completes.
+	peers.open["c2"], peers.onOpen = false, nil
+	j, err = r.c.StartToLocal(ctx, ToLocalParams{Workload: appJelly}, "Jellyfin", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.wait(j); got.State != jobs.Succeeded {
+		t.Fatalf("the winner: %s", got.Error)
+	}
+}
+
+type alerts struct {
+	mu sync.Mutex
+	l  []notify.Event
+}
+
+func (a *alerts) Notify(_ context.Context, e notify.Event) {
+	a.mu.Lock()
+	a.l = append(a.l, e)
+	a.mu.Unlock()
+}
+
+// A hold is let go of when the app left the cluster some other way (this
+// conversion never removed it), and refused only when this conversion
+// removed it; a refused release alerts with the manual step (decision 539).
+func TestGiveUpReleaseAfterTheAppLeft(t *testing.T) {
+	r := localShareRig(t)
+	ctx := context.Background()
+	al := &alerts{}
+	r.c.Notify = al
+	if err := r.stor.SetShareCluster(ctx, storagesvc.ShareRequest{Pool: "nas", ID: "media", In: false}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.stor.HAShareHold(ctx, storagesvc.HARequest{Workload: cluster.WorkloadRef{Kind: "share", ID: "media"}, Conv: "gone000001s0"}); err != nil {
+		t.Fatal(err)
+	}
+	pl := r.w.Snapshot().Placements[appJelly]
+	if err := r.w.Propose("c1", cluster.CmdRequested, state.RequestedSet{Workload: appJelly, Generation: pl.Generation, Requested: cluster.RequestStopped}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2000 && r.w.Snapshot().Placements[appJelly].State != cluster.PlacementStopped; i++ {
+		time.Sleep(time.Millisecond)
+	}
+	pl = r.w.Snapshot().Placements[appJelly]
+	if err := r.w.Propose("c1", cluster.CmdWorkloadRemove, state.WorkloadRemove{Workload: appJelly, Generation: pl.Generation}); err != nil {
+		t.Fatal(err)
+	}
+	rec := &Record{ID: "gone000001", Direction: DirLocal, Kind: cluster.KindApp, Workload: "jellyfin", Name: "Jellyfin", LocalPool: "tank",
+		Options: Options{Attempt: 1, Removed: true, Shares: []ShareMove{{ID: "media", Name: "Media", Pool: "tank", SourcePool: "nas", Conv: "gone000001s0", StorageHeld: true}}}}
+	if err := r.c.giveUpShares(rec, cluster.Actor{}); err == nil {
+		t.Fatal("let go of after this conversion removed the app")
+	}
+	al.mu.Lock()
+	n := len(al.l)
+	body := ""
+	if n > 0 {
+		body = al.l[n-1].Body
+	}
+	al.mu.Unlock()
+	if !strings.Contains(body, "zfs inherit org.hardyos:ha-hold") {
+		t.Fatalf("the alert doesn't name the manual step: %q", body)
+	}
+	rec.Options.Removed = false
+	if err := r.c.giveUpShares(rec, cluster.Actor{}); err != nil {
+		t.Fatalf("not let go of though this conversion never removed the app: %v", err)
+	}
+	if r.w.Snapshot().ClusterShares["media"] == nil {
+		t.Fatal("not back in the cluster")
+	}
+}
+
+// A crash after the folder was held again (decision 539): the resume
+// copies and parks with the new final snapshot, never the old one.
+func TestResumeAfterCrashPastTheRehold(t *testing.T) {
+	r := localShareRig(t)
+	ctx := context.Background()
+	if err := r.stor.SetShareCluster(ctx, storagesvc.ShareRequest{Pool: "nas", ID: "media", In: false}); err != nil {
+		t.Fatal(err)
+	}
+	rec := &Record{ID: "crash00001", Direction: DirLocal, Kind: cluster.KindApp, Workload: "jellyfin", Name: "Jellyfin", LocalPool: "tank", Phase: PhaseLPark,
+		Options: Options{Attempt: 1, Removed: true, Shares: []ShareMove{{ID: "media", Name: "Media", Pool: "tank", SourcePool: "nas", Conv: "crash00001s0",
+			Path: cluster.RemoteMountRoot + "/nas/shares/media", StorageHeld: true, Adopted: true}}}}
+	r.stor.snapFail = 1 // "hardyd stops" right after the hold
+	if err := r.c.parkSharesOnStorage(ctx, rec, cluster.Actor{}); err == nil {
+		t.Fatal("the crash didn't stop it")
+	}
+	if s := rec.Options.Shares[0]; s.Redo != 1 || !s.StorageHeld || s.Adopted {
+		t.Fatalf("after the crash %+v", s)
+	}
+	if err := r.c.parkSharesOnStorage(ctx, rec, cluster.Actor{}); err != nil {
+		t.Fatal(err)
+	}
+	final := snapName("crash00001s0", "final", 1001)
+	if p := r.stor.shareParks[0]; p.Since != final {
+		t.Fatalf("parked since %q", p.Since)
+	}
+	if got := r.priv.incoming["share:media/"]; len(got) == 0 || got[len(got)-1] != final {
+		t.Fatalf("copied %v", got)
 	}
 }
 

@@ -550,7 +550,7 @@ func (c *Converter) giveUpShares(r *Record, actor cluster.Actor) error {
 	for i := range r.Options.Shares {
 		s := &r.Options.Shares[i]
 		if s.StorageHeld {
-			err := c.Storage.HAShareHold(ctx, storagesvc.HARequest{Workload: s.workload(), Pool: s.SourcePool, Conv: s.Conv, App: r.Workload, Release: true, Actor: actor})
+			err := c.Storage.HAShareHold(ctx, storagesvc.HARequest{Workload: s.workload(), Pool: s.SourcePool, Conv: s.Conv, App: r.Workload, Removed: r.Options.Removed, Release: true, Actor: actor})
 			if err != nil && notOurHold(err) {
 				// Another conversion holds it (or it is gone): this one's hold
 				// was never taken; nothing of it is this conversion's to put
@@ -602,7 +602,7 @@ func (c *Converter) giveUpShares(r *Record, actor cluster.Actor) error {
 	if err != nil {
 		c.log().Warn("convert: putting a make-local's shared folders back", "app", r.Workload, "err", err)
 		c.alert("cluster.ha.local", notify.SeverityWarning, r.Name+"'s shared folders aren't back as they were",
-			"Making it local again stopped, and putting its shared folders back on the storage server failed: "+err.Error()+". Abandon the conversion to try again (Cluster › Workloads and HA).")
+			"Making it local again stopped, and putting its shared folders back on the storage server failed: "+err.Error()+". Nothing is lost: a folder held there is read-only and not shared. Abandon the conversion to try again (Cluster › Workloads and HA). If that keeps failing, end the hold by hand on the storage server, as root: zfs inherit org.hardyos:ha-hold <pool>/shares/<id>; zfs inherit readonly <pool>/shares/<id>; zfs set canmount=on <pool>/shares/<id>; zfs mount <pool>/shares/<id>, then turn on Use in the cluster for the folder (Cluster › Storage).")
 	}
 	return err
 }
@@ -668,15 +668,18 @@ func (c *Converter) reholdIfLost(ctx context.Context, r *Record, s *ShareMove, a
 		if err := c.asideOneHere(ctx, r, s); err != nil {
 			return err
 		}
+		// The new final snapshot's number is saved before the folder is held
+		// again: a resume after a crash past the hold then names (and parks
+		// with) a snapshot taken after the hold, never the old one.
 		s.StorageHeld = false
+		s.Redo++
+		_ = c.save(ctx, r)
 		if err := c.takeShareOut(ctx, r, s, actor); err != nil {
 			return err
 		}
 		if err := c.holdShareOnStorage(ctx, r, s, actor); err != nil {
 			return err
 		}
-		s.Redo++
-		_ = c.save(ctx, r)
 	}
 	if s.Adopted {
 		return nil

@@ -97,8 +97,11 @@ type HARequest struct {
 	// App is the cluster app a shared folder's hold is for: its hold is
 	// let go of (Release) only while the cluster still has the app
 	// (decision 539).
-	App   string        `json:"app,omitempty"`
-	Actor cluster.Actor `json:"actor"`
+	App string `json:"app,omitempty"`
+	// Removed: the conversion asking removed the app from the cluster (a
+	// release is refused then once the cluster no longer has the app).
+	Removed bool          `json:"removed,omitempty"`
+	Actor   cluster.Actor `json:"actor"`
 }
 
 // HASharesInfo is what the storage server has that a shared folder moving
@@ -818,11 +821,13 @@ func (s *Service) registerHAPeer(h func(path string, fn func(r *http.Request, c 
 		}
 		args := shares.HAHoldArgs{ID: p.Workload.ID, Conv: p.Conv, Release: p.Release}
 		if p.Release {
-			// Only while the cluster still has the app: once it forgot it,
-			// this server's copy is on its way to being put aside and the
-			// other server's is what comes next; letting go here would make
-			// two copies people can write (decision 539).
-			if !idRE.MatchString(p.App) || snap.Placements[cluster.WorkloadRef{Kind: cluster.KindApp, ID: p.App}] == nil {
+			// Not once the conversion asking removed the app from the
+			// cluster: this server's copy is then on its way to being put
+			// aside and the other server's is what comes next; letting go
+			// here would make two copies people can write (decision 539).
+			// One whose app left the cluster some other way may let go.
+			gone := !idRE.MatchString(p.App) || snap.Placements[cluster.WorkloadRef{Kind: cluster.KindApp, ID: p.App}] == nil
+			if gone && p.Removed {
 				return nil, &forbidden{fmt.Errorf("the shared folder %s isn't let go of here: its app isn't a cluster workload any more (resume its conversion)", p.Workload.ID)}
 			}
 		}
