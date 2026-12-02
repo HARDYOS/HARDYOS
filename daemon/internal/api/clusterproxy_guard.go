@@ -75,6 +75,8 @@ var clusterAdminDenied = []struct{ method, path string }{
 	{"", "/api/v1/cluster/witness/"},
 	{"DELETE", "/api/v1/cluster/nodes/"},
 	{"", "/api/v1/cluster/admin-trust"},
+	// Sign-in: which base passkeys are shared under (decision 551).
+	{"PUT", "/api/v1/cluster/passkeys"},
 }
 
 // clusterAdminMay reports whether an administrator of another member may

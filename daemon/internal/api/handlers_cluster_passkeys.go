@@ -31,7 +31,19 @@ func (c *clusterAPI) attachPasskeys() {
 		Gone: func(ctx context.Context, uid int64) {
 			s.challenges.DropUser(uid)
 			s.passkeys.Ceremonies.DropUser(uid)
+			// Left without a second factor here: as for a removal made here
+			// (544, 546): recovery codes go, an administrator sets one up at
+			// the next sign-in.
+			name := fmt.Sprint(uid)
+			if u, err := s.users.Get(ctx, uid); err == nil {
+				name = u.Username
+				if s.mfa != nil {
+					_ = s.mfa.FactorRemoved(ctx, uid)
+					_ = s.mfa.EnrollNowIfNone(ctx, u)
+				}
+			}
 			s.secondFactorSet(ctx, uid)
+			s.recordSystem(ctx, "auth.passkey.remove", name, "a shared passkey was removed on another server of the cluster; this account's sessions here ended")
 		},
 	}
 	s.passkeys.Cluster = c.pks
