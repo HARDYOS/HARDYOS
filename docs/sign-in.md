@@ -114,6 +114,12 @@ the administrator on the console login screen. Sign in with the password,
 then enter that code to set up your authenticator. Later, root can make a new
 one with `hardyctl setup-code <username>`.
 
+**A server updated from v0.4.0 or older** isn't a new server: no code is shown
+on the console. Its administrators get the grace period and set up an
+authenticator from home (account menu › Two-factor sign-in). Reaching it only
+from outside (a published desktop, through the router)? Run
+`hardyctl setup-code <username>` as root on the console first.
+
 
 **Lost your phone?** Use a recovery code, then *New phone* in the account
 menu. No codes left: another administrator uses *Reset two-factor sign-in*

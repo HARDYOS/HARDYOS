@@ -5,7 +5,8 @@
 #
 # Everything is signed with a key made for this run only: its public key is
 # built into this ISO and nothing else, so these builds can never update a
-# real HardyOS server.
+# real HardyOS server. The "Upgrade from v0.4.0" job updates a server on the
+# last release to this build (os/upgrade-test.sh).
 name: Smoke test
 
 on:
@@ -96,4 +97,106 @@ jobs:
           name: hardyos-test-updates
           path: dist/updates/*.hupd
           compression-level: 0
+          retention-days: 7
+
+  # A server on the last release, set up like a family server, updated to
+  # this build the way an owner does it (an uploaded .hupd), restarted and
+  # checked (os/upgrade-test.sh). v0.4.0 is built from its tag exactly as
+  # released (no key added; the tag must resolve to OLD_COMMIT) and that
+  # ISO is cached by commit. Every run makes a fresh signing key, signs this
+  # build's update with it and puts its public key into the installed old
+  # server's /etc/hardyos/trusted-keys.d (as root, through the web
+  # terminal): no key outlives the run or is shared between runs.
+  upgrade:
+    name: Upgrade from v0.4.0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      OLD_TAG: v0.4.0
+      OLD_VERSION: 0.4.0
+      OLD_COMMIT: c609829a453d5e1066fbaed169eb487026d3bf25
+    steps:
+      - name: free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache: false
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: versions
+        run: |
+          echo "VERSION=0.5.0~ci${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          echo "BASE=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
+          echo "OLD=$RUNNER_TEMP/old" >> "$GITHUB_ENV"
+          echo "KEYS=$RUNNER_TEMP/keys" >> "$GITHUB_ENV"
+      - name: the old release's tree (the tag must be the released commit)
+        run: |
+          got=$(git rev-parse "$OLD_TAG^{commit}")
+          if [ "$got" != "$OLD_COMMIT" ]; then
+            echo "$OLD_TAG is $got, expected $OLD_COMMIT: the tag moved; refusing to build it" >&2
+            exit 1
+          fi
+          git worktree add --detach "$OLD" "$OLD_COMMIT"
+      - name: cached old release build (by commit, no keys in it)
+        id: base
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/base
+          key: upgrade-base-${{ env.OLD_TAG }}-${{ env.OLD_COMMIT }}-2
+      - name: build the old release as it was released
+        if: steps.base.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$BASE"
+          ls "$OLD/daemon/internal/update/keys/"
+          (cd "$OLD" && make deb VERSION="$OLD_VERSION" && VERSION="$OLD_VERSION" os/build-iso.sh)
+          mv "$OLD/dist/hardyos-$OLD_VERSION-amd64.iso" "$BASE/old.iso"
+          echo "$OLD_COMMIT" > "$BASE/commit"
+          sudo docker volume rm hardyos-live-build || true
+      - name: check the cached build is that commit's
+        run: test "$(cat "$BASE/commit")" = "$OLD_COMMIT"
+      - name: this run's signing key
+        run: |
+          mkdir -p "$KEYS"
+          (cd daemon && go run ./cmd/hardyrelease keygen -key "$KEYS/test.key" -pub "$KEYS/test.pub" -comment "ci-upgrade-${GITHUB_RUN_ID}")
+      - name: the test app, packed by the old release
+        run: cd "$OLD/daemon" && go run ./cmd/hardyctl app-pack -o "$RUNNER_TEMP/upgtest.hardyapp" "$GITHUB_WORKSPACE/os/upgrade/testapp"
+      - name: build this version and sign its update with this run's key
+        run: |
+          make deb VERSION="$VERSION"
+          os/build-iso.sh
+          (cd daemon && go run ./cmd/hardyrelease bundle -key "$KEYS/test.key" -version "$VERSION" \
+            -rootfs "../dist/hardyos-$VERSION-amd64.squashfs" -out "$RUNNER_TEMP/new.hupd" -notes "Upgrade test")
+          rm -f dist/*.iso dist/*.squashfs "$KEYS/test.key"
+      - name: QEMU, KVM, SMB and NFS clients
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf libarchive-tools jq smbclient nfs-common >/dev/null
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: upgrade test
+        env:
+          UPGRADE_WORK: ${{ runner.temp }}/upgrade
+        run: os/upgrade-test.sh "$BASE/old.iso" "$RUNNER_TEMP/new.hupd" "$RUNNER_TEMP/upgtest.hardyapp" "$KEYS/test.pub"
+      - name: upgrade logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-logs
+          path: |
+            ${{ runner.temp }}/upgrade/*.log
+            ${{ runner.temp }}/upgrade/*.txt
           retention-days: 7

@@ -16,5 +16,8 @@ func createTemp(*Folder, string) (*os.File, error) { return nil, errNotLinux }
 func renameInto(*Folder, string, string) error     { return errNotLinux }
 func removeFile(*Folder, string) error             { return errNotLinux }
 
-func copyTree(string, string) error    { return errNotLinux }
-func verifyPath(*Folder, string) error { return errNotLinux }
+func copyTree(string, string, *treeOwner) error { return errNotLinux }
+func verifyPath(*Folder, string) error          { return errNotLinux }
+
+// treeOwner is who copyTree gives the copies to.
+type treeOwner struct{ UID, GID int }

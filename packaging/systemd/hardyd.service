@@ -11,10 +11,11 @@ Requires=hardyd-priv.service
 # alerts while mail is on.
 After=hardyd-mail-auth.socket hardyd-sftp-auth.socket
 # The SFTP sign-in socket (hardyd-sftp-auth.socket, decision 514).
-Sockets=hardyd-mail-auth.socket hardyd-sftp-auth.socket
 
 [Service]
 Type=simple
+# Sockets= belongs here, not in [Unit] (systemd ignored it there).
+Sockets=hardyd-mail-auth.socket hardyd-sftp-auth.socket
 User=hardyd
 Group=hardyd
 ExecStart=/usr/bin/hardyd -https :443 -http :80 -web-root /usr/share/hardyos/web

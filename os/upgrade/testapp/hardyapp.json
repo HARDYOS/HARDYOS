@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "id": "upgtest",
+  "name": "Upgrade test",
+  "version": "1.0.0",
+  "summary": "Serves a shared folder over HTTP, for the upgrade test in CI.",
+  "description": "Installed on the old version by os/upgrade-test.sh and checked again after the update: the app, its own user and its read-only shared folder must all still work.",
+  "publisher": "HardyOS CI",
+  "website": "https://github.com/HARDYOS/HARDYOS",
+  "icon": "icon.svg",
+  "arch": ["amd64", "arm64"],
+  "minMemoryMB": 64,
+  "web": { "port": "WEB", "path": "/" },
+  "ports": [
+    { "name": "WEB", "label": "Website", "default": 8090 }
+  ],
+  "shares": [
+    {
+      "name": "WWW",
+      "label": "Files to serve",
+      "help": "Read only; served at /.",
+      "access": "read",
+      "suggest": "family"
+    }
+  ]
+}

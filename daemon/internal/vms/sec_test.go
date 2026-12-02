@@ -329,13 +329,13 @@ func TestCopyTreeSkipsLinks(t *testing.T) {
 	_ = os.Symlink(secret, filepath.Join(src, "tpm2", "link"))
 	_ = os.Symlink(filepath.Dir(secret), filepath.Join(src, "dirlink"))
 	dst := filepath.Join(t.TempDir(), "dst")
-	if err := copyTree(src, dst); err != nil {
+	if err := copyTree(src, dst, nil); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(filepath.Join(dst, "tpm2", "state")); err != nil || string(b) != "tpm" {
 		t.Fatalf("state = %q %v", b, err)
 	}
-	if fi, _ := os.Stat(filepath.Join(dst, "tpm2", "state")); fi.Mode().Perm() != 0o640 {
+	if fi, _ := os.Stat(filepath.Join(dst, "tpm2", "state")); fi.Mode().Perm() != 0o600 { // group and other bits dropped (decision 521)
 		t.Fatalf("mode = %v", fi.Mode())
 	}
 	for _, n := range []string{"tpm2/link", "dirlink"} {
@@ -346,7 +346,7 @@ func TestCopyTreeSkipsLinks(t *testing.T) {
 	// An existing destination (a link someone planted) is refused.
 	planted := filepath.Join(t.TempDir(), "planted")
 	_ = os.Symlink(t.TempDir(), planted)
-	if err := copyTree(src, planted); err == nil {
+	if err := copyTree(src, planted, nil); err == nil {
 		t.Fatal("copied into a link")
 	}
 }

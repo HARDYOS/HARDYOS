@@ -1,0 +1,13 @@
+# The upgrade test's app (os/upgrade-test.sh): busybox's httpd serving a
+# shared folder read only, as the app's own user. The image comes from
+# Amazon's public mirror of Docker's library, so the test doesn't use the
+# Docker Hub pull allowance.
+services:
+  web:
+    image: public.ecr.aws/docker/library/busybox:1.37.0
+    user: "${HARDY_UID}:${HARDY_GID}"
+    command: ["httpd", "-f", "-p", "8080", "-h", "/www"]
+    ports:
+      - "${HARDY_PORT_WEB}:8080"
+    volumes:
+      - ${HARDY_SHARE_WWW}:/www:ro
