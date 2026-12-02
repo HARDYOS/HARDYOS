@@ -501,6 +501,53 @@ type WatchdogOverride struct {
 	At    time.Time `json:"at"`
 }
 
+// PasskeyState is the passkeys every member that takes part shares
+// (decisions 550-559). Only public data: credential ids, public keys and
+// their metadata, the directory anchor they belong to and the random user
+// handle; never a username, an address or anything secret.
+type PasskeyState struct {
+	// Base is the shared relying party ID (a base domain, lower case).
+	Base string `json:"base"`
+	// Members are the servers taking part, with the desktop label they
+	// serve under Base (<desktop>.<base>); unique per base.
+	Members map[NodeID]*PasskeyMember `json:"members,omitempty"`
+	// Creds by credential id (base64url, no padding).
+	Creds map[string]*SyncedPasskey `json:"creds,omitempty"`
+	// Handles: directory anchor -> the user handle new passkeys of that
+	// account are made with.
+	Handles map[string][]byte `json:"handles,omitempty"`
+}
+
+// PasskeyMember is a member taking part in shared passkeys.
+type PasskeyMember struct {
+	Desktop string    `json:"desktop"`
+	Since   time.Time `json:"since"`
+}
+
+// SyncedPasskey is one shared passkey (a domain account's).
+type SyncedPasskey struct {
+	ID           []byte     `json:"id"`
+	Anchor       string     `json:"anchor"`
+	Handle       []byte     `json:"handle"`
+	PublicKey    []byte     `json:"publicKey"`
+	SignCount    uint32     `json:"signCount"`
+	AAGUID       []byte     `json:"aaguid,omitempty"`
+	Transports   []string   `json:"transports,omitempty"`
+	Format       string     `json:"format,omitempty"`
+	Flags        uint8      `json:"flags"`
+	RPID         string     `json:"rpId"`
+	Name         string     `json:"name"`
+	Passwordless bool       `json:"passwordless"`
+	Created      time.Time  `json:"created"`
+	AddedVia     NodeID     `json:"addedVia"`
+	LastUsed     *time.Time `json:"lastUsed,omitempty"`
+	LastUsedVia  NodeID     `json:"lastUsedVia,omitempty"`
+	// CloneWarning: its counter didn't go up on some member (it may have
+	// been copied); it works nowhere from then on.
+	CloneWarning    *time.Time `json:"cloneWarning,omitempty"`
+	CloneWarningVia NodeID     `json:"cloneWarningVia,omitempty"`
+}
+
 // StorageHealth is the storage node's report.
 type StorageHealth struct {
 	Node      NodeID `json:"node"`
@@ -557,6 +604,9 @@ type Snapshot struct {
 	// HAOverrides: nodes an administrator allowed to host HA workloads
 	// without a hardware watchdog (CmdHAWatchdog; part C amendment).
 	HAOverrides map[NodeID]*WatchdogOverride `json:"haOverrides,omitempty"`
+	// Passkeys are the domain accounts' passkeys shared by every member
+	// under one base domain (decisions 550-559); nil until a base is set.
+	Passkeys *PasskeyState `json:"passkeys,omitempty"`
 	// Index is the Raft index this snapshot reflects.
 	Index uint64 `json:"index"`
 }
@@ -621,6 +671,16 @@ const (
 	// settings (its owner, after an administrator changed them; part C
 	// amendment, decision 386).
 	CmdWorkloadSpec CommandType = "workload.spec"
+
+	// Shared passkeys (decisions 550-559).
+	CmdPasskeyBase    CommandType = "passkey.base"    // the shared base ("" = off)
+	CmdPasskeyMember  CommandType = "passkey.member"  // a member takes part (or stops)
+	CmdPasskeyAdd     CommandType = "passkey.add"     // a new passkey
+	CmdPasskeyMigrate CommandType = "passkey.migrate" // a member's existing passkeys
+	CmdPasskeyUpdate  CommandType = "passkey.update"  // rename, passwordless on/off
+	CmdPasskeyRemove  CommandType = "passkey.remove"  // one or more of an account's
+	CmdPasskeyPurge   CommandType = "passkey.purge"   // every passkey of an anchor
+	CmdPasskeyUsed    CommandType = "passkey.used"    // a sign-in: counter, clone check
 )
 
 // Actor is who caused a command: a person through a node, or HardyOS

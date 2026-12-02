@@ -11,6 +11,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/auth"
 	"github.com/hardyos/hardyos/daemon/internal/cluster"
 	"github.com/hardyos/hardyos/daemon/internal/cluster/member"
+	"github.com/hardyos/hardyos/daemon/internal/passkeysync"
 )
 
 // The cluster core's endpoints (phase 8 part A, docs/cluster.md): status,
@@ -33,6 +34,9 @@ type clusterAPI struct {
 
 	// dir is the other members' app windows (clusterwindows.go).
 	dir windowDirectory
+
+	// pks shares domain accounts' passkeys (handlers_cluster_passkeys.go).
+	pks *passkeysync.Service
 }
 
 type sidEntry struct {
@@ -78,6 +82,8 @@ func (s *Server) AttachCluster(svc *member.Service) *ClusterAPI {
 	m.Handle("POST /api/v1/cluster/witness/script", s.admin(c.handleWitnessScript))
 	m.Handle("GET /api/v1/cluster/admin-trust", s.admin(c.handleAdminTrust))
 	m.Handle("PUT /api/v1/cluster/admin-trust", s.admin(c.handleAdminTrustSet))
+
+	c.attachPasskeys()
 
 	m.Handle("GET /api/v1/cluster/events", s.authed(c.handleEvents))
 	m.Handle("GET /api/v1/cluster/windows", s.authed(c.handleWindows))

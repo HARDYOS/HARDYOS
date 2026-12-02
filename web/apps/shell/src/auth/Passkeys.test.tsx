@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryClient } from "../api";
 import { App } from "../App";
 import { useWM } from "../wm/store";
+import { PasskeyScope } from "./Passkeys";
 
 type Handler = (req: Request) => { status?: number; body?: unknown } | undefined;
 
@@ -195,5 +196,24 @@ describe("passkeys", () => {
     fireEvent.click(screen.getByRole("button", { name: "I've saved them" }));
     await waitFor(() => expect(screen.getByText("YubiKey")).toBeTruthy());
     expect(screen.getByText("Signs in without password")).toBeTruthy();
+  });
+});
+
+describe("passkeys in a cluster", () => {
+  it("labels shared and server-only passkeys with the reason", () => {
+    render(
+      <ul>
+        <li>
+          <PasskeyScope p={{ scope: "cluster", rpId: "home.example.net" }} />
+        </li>
+        <li>
+          <PasskeyScope p={{ scope: "server", scopeReason: "local_account", rpId: "home.example.net" }} />
+        </li>
+      </ul>,
+    );
+    expect(screen.getByText("Works on all cluster servers")).toBeTruthy();
+    expect(screen.getByText("Shared with every server of the cluster under home.example.net.")).toBeTruthy();
+    expect(screen.getByText("This server only")).toBeTruthy();
+    expect(screen.getByText(/Local accounts belong to one server/)).toBeTruthy();
   });
 });

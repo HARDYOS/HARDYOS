@@ -89,6 +89,36 @@ export function passkeyKind(p: Pick<Passkey, "synced" | "transports">): string {
   return "Passkey on a device";
 }
 
+/**
+ * Where a passkey works (decisions 550-559): on every server of the
+ * cluster (shared under the cluster's base domain) or on this server only,
+ * and why. `label` is the badge, `why` the line under it.
+ */
+export function passkeyScopeText(p: Pick<Passkey, "scope" | "scopeReason" | "rpId">): { label: string; why: string; cluster: boolean } {
+  if (p.scope === "cluster") {
+    return { label: "Works on all cluster servers", why: `Shared with every server of the cluster under ${p.rpId}.`, cluster: true };
+  }
+  const label = "This server only";
+  switch (p.scopeReason) {
+    case "local_account":
+      return { label, why: "Local accounts belong to one server, so their passkeys do too.", cluster: false };
+    case "no_cluster":
+      return { label, why: "This server isn't in a cluster.", cluster: false };
+    case "not_shared":
+      return { label, why: "The cluster doesn't share passkeys (Cluster › Servers › Passkeys).", cluster: false };
+    case "other_base":
+      return { label, why: "This server's base domain isn't the one the cluster shares passkeys under.", cluster: false };
+    case "old_base":
+      return { label, why: `Made for ${p.rpId}, which isn't the base domain any more: it doesn't work.`, cluster: false };
+    case "anchor_unknown":
+      return { label, why: "Sign in with your password once so this server knows your domain account; then it's shared.", cluster: false };
+    case "pending":
+      return { label, why: "Being shared with the other servers now.", cluster: false };
+    default:
+      return { label, why: "", cluster: false };
+  }
+}
+
 /** "used 3 days ago from 203.0.113.9" or "never used". */
 export function passkeyUsedText(p: Pick<Passkey, "lastUsedAt" | "lastUsedIp">, rel: (s: string) => string = relativeTime): string {
   if (!p.lastUsedAt) return "never used";

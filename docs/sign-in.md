@@ -173,10 +173,25 @@ second factor (a passkey alone is enough).
   off, the hostnames' domain is used. If the base domain changes, add your
   passkeys again: Control Panel › Remote Access warns first and lists the
   people who would be left with only their recovery codes.
-- **Several servers in a cluster**: each server keeps its own passkeys. On
-  the cluster desktop you sign in once on one server, so its passkey is
-  enough; to sign in on another server directly, add a passkey there too
-  (your phone keeps one per server, shown with the server's name).
+- **Several servers in a cluster**: with **Cluster › Servers › Passkeys**
+  set to the base domain the servers share (e.g. `home.example.net`), a
+  **domain account's** passkey added on any server works on every server
+  whose own base domain is that one, at `https://<that server's
+  desktop>.<base>` and `https://sso.<base>`, even while the server it was
+  added on is down. Security shows each passkey as *Works on all cluster
+  servers* or *This server only*, with the reason: local accounts' passkeys
+  always stay on their server (even if another server has an account with
+  the same name), a server under another base domain keeps its own, and a
+  domain account that never signed in with its password on a server must
+  do so once there first. Renaming, *sign in without password*, removing
+  (by you or an administrator), a two-factor reset and a copied passkey
+  being turned off apply to every server at once. A server that can't
+  reach the rest of the cluster (no quorum) refuses shared passkeys with a
+  message: use your authenticator app, a recovery code or your password
+  there. Authenticator apps and recovery codes stay each server's own.
+  Without sharing, each server keeps its own passkeys: on the cluster
+  desktop you sign in once on one server, so its passkey is enough. See
+  [cluster.md](cluster.md#passkeys).
 - **A copied passkey**: if a passkey signs in with a counter lower than
   before, it may have been copied. HardyOS turns it off, tells you and the
   administrators; remove it and add it again.

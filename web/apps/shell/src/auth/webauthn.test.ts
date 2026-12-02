@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { clusterPasskeysText } from "../apps/cluster/ClusterPasskeys";
 import { removePasskeysText } from "../apps/control-panel/UserPasskeys";
-import { passkeyKind, passkeyUsedText, secondStepText } from "./twoFactorRules";
+import { passkeyKind, passkeyScopeText, passkeyUsedText, secondStepText } from "./twoFactorRules";
 import { b64urlToBuf, bufToB64url, decodeCreationOptions, decodeRequestOptions, encodeCredential, passkeyErrorText } from "./webauthn";
 
 const bytes = (...b: number[]) => new Uint8Array(b).buffer;
@@ -84,7 +85,33 @@ describe("passkey wording", () => {
     expect(passkeyUsedText({ lastUsedAt: "2026-11-30T00:00:00Z", lastUsedIp: "203.0.113.9" }, () => "yesterday")).toBe("used yesterday from 203.0.113.9");
   });
 
+  it("says where a passkey works in a cluster", () => {
+    const shared = passkeyScopeText({ scope: "cluster", rpId: "home.example.net" });
+    expect(shared).toEqual({ label: "Works on all cluster servers", why: "Shared with every server of the cluster under home.example.net.", cluster: true });
+    const local = (scopeReason: Parameters<typeof passkeyScopeText>[0]["scopeReason"]) => passkeyScopeText({ scope: "server", scopeReason, rpId: "old.example.net" });
+    expect(local("local_account")).toMatchObject({ label: "This server only", cluster: false, why: expect.stringMatching(/^Local accounts belong to one server/) });
+    expect(local("not_shared").why).toMatch(/doesn't share passkeys/);
+    expect(local("other_base").why).toMatch(/isn't the one the cluster shares/);
+    expect(local("old_base").why).toBe("Made for old.example.net, which isn't the base domain any more: it doesn't work.");
+    expect(local("anchor_unknown").why).toMatch(/password once/);
+    expect(local("pending").why).toMatch(/Being shared/);
+    expect(local("no_cluster").why).toBe("This server isn't in a cluster.");
+    expect(local(undefined)).toEqual({ label: "This server only", why: "", cluster: false });
+  });
+
+  it("describes the cluster's passkey sharing", () => {
+    const v = { base: "home.example.net", ownBase: "home.example.net", taking: true, quorate: true, passkeys: 3, accounts: 2 };
+    expect(clusterPasskeysText({ ...v, base: "" })).toMatch(/^Passkeys are each server's own/);
+    expect(clusterPasskeysText(v)).toBe("Domain accounts' passkeys are shared under home.example.net: 3 passkeys of 2 accounts.");
+    expect(clusterPasskeysText({ ...v, taking: false, ownBase: "other.example.net" })).toMatch(/base domain is other\.example\.net, so its passkeys stay its own/);
+    expect(clusterPasskeysText({ ...v, taking: false, ownBase: "" })).toMatch(/no base domain/);
+    expect(clusterPasskeysText({ ...v, quorate: false })).toMatch(/can't reach the cluster/);
+  });
+
   it("says what an administrator's removal does", () => {
+    expect(removePasskeysText({ username: "kid", role: "user", twoFactor: undefined }, { id: 1, name: "Phone" } as never, 2, true)).toMatch(
+      /^This removes the passkey “Phone” of kid from every server of the cluster and signs them out/,
+    );
     const kid = { username: "kid", role: "user" as const, twoFactor: undefined };
     const pk = { id: 1, name: "Phone" } as never;
     expect(removePasskeysText(kid, pk, 2)).toMatch(/^This removes the passkey “Phone” of kid and signs them out everywhere/);

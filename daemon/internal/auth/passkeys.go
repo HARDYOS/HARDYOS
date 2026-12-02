@@ -68,6 +68,96 @@ var (
 	ErrPasskeyAnchor     = errors.New("this passkey belongs to an earlier owner of this account name; it no longer works")
 	ErrAnchorUnknown     = errors.New("sign in with your password once before using a passkey without it")
 	ErrLastFactor        = errors.New("administrators must keep a second factor: set up an authenticator app or add another passkey before removing this one")
+	// ErrPasskeyStale: a shared passkey is used only once the cluster
+	// accepted the use (decision 555); this server can't reach it now.
+	ErrPasskeyStale = errors.New("this server can't reach the rest of the cluster right now, so it can't be sure this passkey still works; sign in with your authenticator app, a recovery code or your password instead")
+	// ErrPasskeyClusterDown: changes to shared passkeys are cluster-state
+	// changes (decision 554).
+	ErrPasskeyClusterDown = errors.New("this passkey works on every server of the cluster, so it can only be changed while this server reaches the cluster; try again in a moment")
+	// ErrPasskeyChurn: too many passkey changes for one account (decision 559).
+	ErrPasskeyChurn = errors.New("too many passkey changes for this account; wait a few minutes")
+)
+
+// ---- the cluster ------------------------------------------------------------------
+
+// PasskeyCluster shares domain accounts' passkeys with the other members
+// of a cluster under one base domain (decisions 550-559,
+// docs/plans/cluster-passkeys.md). Every change it makes is committed to
+// the cluster's replicated state before it returns. hardyd: package
+// passkeysync; nil outside a cluster.
+type PasskeyCluster interface {
+	// Status is how sharing stands on this server.
+	Status(ctx context.Context) ClusterPasskeyStatus
+	// Sync brings this server's copies up to the state it has applied.
+	Sync(ctx context.Context) error
+	// Handle is the user handle anchor's shared passkeys are made with
+	// (nil: none yet).
+	Handle(anchor string) []byte
+	// Fresh: this server holds a quorum lease now (a hint for offering
+	// shared passkeys; Used is what decides).
+	Fresh() bool
+	Add(ctx context.Context, c ClusterCred) error
+	Update(ctx context.Context, id []byte, anchor string, name *string, passwordless *bool) error
+	// Remove removes some of anchor's passkeys; keepOne refuses
+	// (ErrLastFactor) to remove the last usable one.
+	Remove(ctx context.Context, anchor string, ids [][]byte, keepOne bool) error
+	// Purge removes every passkey of anchor.
+	Purge(ctx context.Context, anchor string) error
+	// Used asks the cluster to accept a verified assertion: nil once it
+	// did; ErrPasskeyCloned when the counter showed a copy (the passkey is
+	// off everywhere now); ErrPasskeyStale when the cluster can't be
+	// reached; ErrPasskeyRejected when the passkey is gone or not allowed.
+	Used(ctx context.Context, id []byte, anchor string, count uint32, passwordless bool) error
+}
+
+// ClusterPasskeyStatus is how sharing stands on this server.
+type ClusterPasskeyStatus struct {
+	InCluster bool `json:"inCluster"`
+	// Base is the cluster's shared base ("": not shared).
+	Base string `json:"base"`
+	// Taking: this server takes part (its own base is Base and its desktop
+	// is registered under it).
+	Taking bool `json:"taking"`
+	// OwnBase is this server's own passkey base.
+	OwnBase string `json:"ownBase"`
+}
+
+// ClusterCred is a shared passkey as this package sees it.
+type ClusterCred struct {
+	ID, Handle, PublicKey, AAGUID []byte
+	Anchor                        string
+	SignCount                     uint32
+	Transports                    []string
+	Format                        string
+	Flags                         uint8
+	RPID, Name                    string
+	Passwordless                  bool
+	Created                       time.Time
+	LastUsed, CloneWarning        *time.Time
+}
+
+// SyncView is the shared passkeys this server should hold copies of.
+type SyncView struct {
+	// Active: this server takes part; otherwise it holds no copies.
+	Active bool
+	Creds  []ClusterCred
+}
+
+// Scopes of a passkey: on every cluster server, or this server only.
+const (
+	ScopeCluster = "cluster"
+	ScopeServer  = "server"
+)
+
+// Why a passkey works on this server only.
+const (
+	ScopeLocalAccount  = "local_account"  // local accounts are each server's own
+	ScopeNoCluster     = "no_cluster"     // this server isn't in a cluster
+	ScopeNotShared     = "not_shared"     // the cluster doesn't share passkeys
+	ScopeOtherBase     = "other_base"     // this server's base isn't the shared one
+	ScopeOldBase       = "old_base"       // made for another base domain
+	ScopeAnchorUnknown = "anchor_unknown" // sign in with the password once
+	ScopePending       = "pending"        // being shared now
 )
 
 // RP is where a ceremony runs: the relying party id (the base domain) and
@@ -102,6 +192,11 @@ type Passkey struct {
 	// CloneWarningAt: its counter went backwards (it may have been copied)
 	// and it no longer works.
 	CloneWarningAt *time.Time `json:"cloneWarningAt"`
+	// Scope: "cluster" (works on every server of the cluster, kept in the
+	// cluster's state) or "server" (this server only), and why
+	// (ScopeLocalAccount, …; decision 553).
+	Scope       string `json:"scope"`
+	ScopeReason string `json:"scopeReason,omitempty"`
 }
 
 // ---- ceremonies ------------------------------------------------------------------
@@ -119,6 +214,8 @@ type Ceremony struct {
 	// anchor is the account's directory anchor when a registration began:
 	// it must still be the same when it finishes.
 	anchor string
+	// handle is the user handle a registration began with.
+	handle []byte
 }
 
 // Ceremonies holds started ceremonies by key (what they are bound to: a
@@ -252,9 +349,14 @@ type Passkeys struct {
 	Anchor IdentityAnchor
 	// Notify hears about clone warnings (nil: nobody).
 	Notify func(ctx context.Context, e PasskeyEvent)
-	Now    func() time.Time
+	// Cluster shares domain accounts' passkeys across the cluster (nil:
+	// every passkey is this server's own).
+	Cluster PasskeyCluster
+	Now     func() time.Time
 
 	once sync.Once
+	// applyMu: one ApplySynced at a time.
+	applyMu sync.Mutex
 	// lim counts failed passkey answers per account and place (at home one
 	// bucket, from outside per address), caps per account from outside
 	// across addresses (decision 545).
@@ -345,14 +447,20 @@ type pkRow struct {
 	lastUsed     sql.NullString
 	lastIP       string
 	clone        sql.NullString
+	// synced: this server's copy of a passkey kept in the cluster's state
+	// (decision 553); changes to it are cluster-state changes.
+	synced bool
+	// handle is the user handle it was made with when that isn't the
+	// account's handle here (nil: the account's).
+	handle []byte
 }
 
-const pkCols = `id, user_id, credential_id, public_key, sign_count, aaguid, transports, attestation_format, flags, rp_id, name, passwordless, created_at, last_used_at, last_used_ip, clone_warning_at, anchor`
+const pkCols = `id, user_id, credential_id, public_key, sign_count, aaguid, transports, attestation_format, flags, rp_id, name, passwordless, created_at, last_used_at, last_used_ip, clone_warning_at, anchor, synced, handle`
 
 func scanPK(row interface{ Scan(...any) error }) (*pkRow, error) {
 	var r pkRow
 	err := row.Scan(&r.id, &r.userID, &r.credID, &r.pub, &r.signCount, &r.aaguid, &r.transports, &r.format, &r.flags,
-		&r.rpID, &r.name, &r.passwordless, &r.created, &r.lastUsed, &r.lastIP, &r.clone, &r.anchor)
+		&r.rpID, &r.name, &r.passwordless, &r.created, &r.lastUsed, &r.lastIP, &r.clone, &r.anchor, &r.synced, &r.handle)
 	return &r, err
 }
 
@@ -381,9 +489,55 @@ func (r *pkRow) public() Passkey {
 	if id, err := uuid.FromBytes(r.aaguid); err == nil && id != uuid.Nil {
 		aa = id.String()
 	}
+	scope := ScopeServer
+	if r.synced {
+		scope = ScopeCluster
+	}
 	return Passkey{ID: r.id, Name: r.name, Passwordless: r.passwordless, UserVerified: f.UserVerified, Synced: f.BackupEligible,
 		AAGUID: aa, Transports: names, RPID: r.rpID, CreatedAt: store.ParseTime(r.created), LastUsedAt: timePtr(r.lastUsed),
-		LastUsedIP: r.lastIP, CloneWarningAt: timePtr(r.clone)}
+		LastUsedIP: r.lastIP, CloneWarningAt: timePtr(r.clone), Scope: scope}
+}
+
+// syncNow brings the cluster copies up to date (best effort: a server
+// that can't is refused at the use itself).
+func (p *Passkeys) syncNow(ctx context.Context) {
+	if p.Cluster != nil {
+		_ = p.Cluster.Sync(ctx)
+	}
+}
+
+// scopeReason says why a passkey of uid that isn't shared works on this
+// server only (decision 553).
+func (p *Passkeys) scopeReason(ctx context.Context, uid int64, r *pkRow, st ClusterPasskeyStatus) string {
+	var source string
+	if err := p.DB.QueryRowContext(ctx, `SELECT source FROM users WHERE id = ?`, uid).Scan(&source); err != nil || source != SourceDomain {
+		return ScopeLocalAccount
+	}
+	switch {
+	case !st.InCluster:
+		return ScopeNoCluster
+	case st.Base == "":
+		return ScopeNotShared
+	case !st.Taking:
+		return ScopeOtherBase
+	case r.rpID != st.Base:
+		return ScopeOldBase
+	}
+	if a, err := p.currentAnchor(ctx, uid); err != nil || a == "" || a != r.anchor {
+		return ScopeAnchorUnknown
+	}
+	return ScopePending
+}
+
+// shares reports whether a new passkey of u at rp goes into the cluster's
+// state: a domain account with a recorded anchor, on a server taking part
+// under rp's base (decision 553).
+func (p *Passkeys) shares(ctx context.Context, u *User, rp RP, anchor string) bool {
+	if p.Cluster == nil || u.Source != SourceDomain || anchor == "" {
+		return false
+	}
+	st := p.Cluster.Status(ctx)
+	return st.Taking && st.Base == rp.ID
 }
 
 func (p *Passkeys) rows(ctx context.Context, uid int64) ([]*pkRow, error) {
@@ -405,13 +559,22 @@ func (p *Passkeys) rows(ctx context.Context, uid int64) ([]*pkRow, error) {
 
 // List is uid's passkeys.
 func (p *Passkeys) List(ctx context.Context, uid int64) ([]Passkey, error) {
+	p.syncNow(ctx)
 	rs, err := p.rows(ctx, uid)
 	if err != nil {
 		return nil, err
 	}
+	var st ClusterPasskeyStatus
+	if p.Cluster != nil {
+		st = p.Cluster.Status(ctx)
+	}
 	out := []Passkey{}
 	for _, r := range rs {
-		out = append(out, r.public())
+		pk := r.public()
+		if !r.synced {
+			pk.ScopeReason = p.scopeReason(ctx, uid, r, st)
+		}
+		out = append(out, pk)
 	}
 	return out, nil
 }
@@ -490,6 +653,7 @@ func options(v any) (json.RawMessage, error) {
 // BeginRegistration starts adding a passkey for u at rp, bound to key.
 func (p *Passkeys) BeginRegistration(ctx context.Context, u *User, rp RP, key string) (json.RawMessage, error) {
 	p.init()
+	p.syncNow(ctx)
 	if n, err := p.Count(ctx, u.ID); err != nil {
 		return nil, err
 	} else if n >= MaxPasskeys {
@@ -507,12 +671,19 @@ func (p *Passkeys) BeginRegistration(ctx context.Context, u *User, rp RP, key st
 	if err != nil {
 		return nil, err
 	}
+	if p.shares(ctx, u, rp, anchor) {
+		// One handle per account across the cluster, so the passkey's user
+		// handle is the same wherever it's used (decision 553).
+		if h := p.Cluster.Handle(anchor); len(h) > 0 {
+			wu.handle = h
+		}
+	}
 	creation, sess, err := wa.BeginRegistration(wu, webauthn.WithExclusions(webauthn.Credentials(wu.creds).CredentialDescriptors()),
 		webauthn.WithConveyancePreference(protocol.PreferNoAttestation))
 	if err != nil {
 		return nil, err
 	}
-	if err := p.Ceremonies.Put(key, &Ceremony{Kind: "register", UserID: u.ID, RP: rp, Session: *sess, anchor: anchor}); err != nil {
+	if err := p.Ceremonies.Put(key, &Ceremony{Kind: "register", UserID: u.ID, RP: rp, Session: *sess, anchor: anchor, handle: wu.handle}); err != nil {
 		return nil, err
 	}
 	return options(creation.Response)
@@ -572,6 +743,9 @@ func (p *Passkeys) FinishRegistration(ctx context.Context, u *User, rp RP, key s
 	if err != nil {
 		return nil, err
 	}
+	if len(cer.handle) > 0 {
+		wu.handle = cer.handle
+	}
 	cred, err := wa.CreateCredential(wu, cer.Session, parsed)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrPasskeyRejected, protoDetail(err))
@@ -599,6 +773,32 @@ func (p *Passkeys) FinishRegistration(ctx context.Context, u *User, rp RP, key s
 		tr = []string{}
 	}
 	trJSON, _ := json.Marshal(tr)
+	if p.shares(ctx, u, rp, anchor) {
+		// A domain account's passkey under the shared base goes into the
+		// cluster's state; this server's copy appears once it's committed
+		// (decision 554).
+		if n, err := p.Count(ctx, u.ID); err != nil {
+			return nil, err
+		} else if n >= MaxPasskeys {
+			return nil, ErrTooManyPasskeys
+		}
+		err := p.Cluster.Add(ctx, ClusterCred{ID: cred.ID, Anchor: anchor, Handle: wu.handle, PublicKey: cred.PublicKey,
+			SignCount: cred.Authenticator.SignCount, AAGUID: cred.Authenticator.AAGUID, Transports: tr, Format: cred.AttestationFormat,
+			Flags: cred.Flags.MsgpByte(), RPID: rp.ID, Name: name, Passwordless: passwordless})
+		if err != nil {
+			return nil, err
+		}
+		if err := p.Cluster.Sync(ctx); err != nil {
+			return nil, err
+		}
+		return p.byCredential(ctx, u.ID, cred.ID)
+	}
+	var own []byte // the handle when it isn't the account's here
+	if acct, err := p.handle(ctx, u.ID); err != nil {
+		return nil, err
+	} else if !bytes.Equal(acct, wu.handle) {
+		own = wu.handle
+	}
 	tx, err := p.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -612,10 +812,10 @@ func (p *Passkeys) FinishRegistration(ctx context.Context, u *User, rp RP, key s
 		return nil, ErrTooManyPasskeys
 	}
 	now := store.FormatTime(p.now())
-	res, err := tx.ExecContext(ctx, `INSERT INTO user_webauthn (user_id, credential_id, public_key, sign_count, aaguid, transports, attestation_format, flags, rp_id, name, passwordless, created_at, anchor)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(credential_id) DO NOTHING`,
+	res, err := tx.ExecContext(ctx, `INSERT INTO user_webauthn (user_id, credential_id, public_key, sign_count, aaguid, transports, attestation_format, flags, rp_id, name, passwordless, created_at, anchor, handle)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(credential_id) DO NOTHING`,
 		u.ID, cred.ID, cred.PublicKey, int64(cred.Authenticator.SignCount), cred.Authenticator.AAGUID, string(trJSON), cred.AttestationFormat,
-		int64(cred.Flags.MsgpByte()), rp.ID, name, passwordless, now, anchor)
+		int64(cred.Flags.MsgpByte()), rp.ID, name, passwordless, now, anchor, own)
 	if err != nil {
 		return nil, err
 	}
@@ -632,8 +832,28 @@ func (p *Passkeys) FinishRegistration(ctx context.Context, u *User, rp RP, key s
 
 // Get is one of uid's passkeys.
 func (p *Passkeys) Get(ctx context.Context, uid, id int64) (*Passkey, error) {
+	r, err := p.row(ctx, uid, id)
+	if err != nil {
+		return nil, err
+	}
+	pk := r.public()
+	return &pk, nil
+}
+
+func (p *Passkeys) row(ctx context.Context, uid, id int64) (*pkRow, error) {
 	r, err := scanPK(p.DB.QueryRowContext(ctx, `SELECT `+pkCols+` FROM user_webauthn WHERE user_id = ? AND id = ?`, uid, id))
 	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrPasskeyNotFound
+	}
+	return r, err
+}
+
+// byCredential is uid's passkey with that credential id.
+func (p *Passkeys) byCredential(ctx context.Context, uid int64, credID []byte) (*Passkey, error) {
+	r, err := scanPK(p.DB.QueryRowContext(ctx, `SELECT `+pkCols+` FROM user_webauthn WHERE user_id = ? AND credential_id = ?`, uid, credID))
+	if errors.Is(err, sql.ErrNoRows) {
+		// Committed, but this server's copy isn't there (its anchor
+		// changed meanwhile): it isn't this account's here.
 		return nil, ErrPasskeyNotFound
 	}
 	if err != nil {
@@ -647,13 +867,31 @@ func (p *Passkeys) Get(ctx context.Context, uid, id int64) (*Passkey, error) {
 // key. ErrNoPasskey when u has none that works there.
 func (p *Passkeys) BeginLogin(ctx context.Context, u *User, rp RP, key string) (json.RawMessage, error) {
 	p.init()
+	p.syncNow(ctx)
 	wa, err := p.webAuthn(rp, protocol.VerificationPreferred)
 	if err != nil {
 		return nil, err
 	}
-	wu, _, err := p.user(ctx, u, rp, false)
+	wu, used, err := p.user(ctx, u, rp, false)
 	if err != nil {
 		return nil, err
+	}
+	if p.Cluster != nil && !p.Cluster.Fresh() {
+		// Shared passkeys work only once the cluster accepts the use: not
+		// offered while this server can't reach it (decision 555).
+		var keep []webauthn.Credential
+		stale := false
+		for i, r := range used {
+			if r.synced {
+				stale = true
+				continue
+			}
+			keep = append(keep, wu.creds[i])
+		}
+		wu.creds = keep
+		if stale && len(keep) == 0 {
+			return nil, ErrPasskeyStale
+		}
 	}
 	if len(wu.creds) == 0 {
 		return nil, ErrNoPasskey
@@ -699,11 +937,33 @@ func (p *Passkeys) FinishLogin(ctx context.Context, u *User, rp RP, key string, 
 	if err != nil {
 		return nil, err
 	}
-	cred, err := wa.ValidateLogin(wu, cer.Session, parsed)
+	// The ceremony offered only some of them (shared ones left out while
+	// the cluster can't be reached): the same set is checked.
+	allowed := map[string]bool{}
+	for _, d := range cer.Session.AllowedCredentialIDs {
+		allowed[string(d)] = true
+	}
+	var creds []webauthn.Credential
+	var rows []*pkRow
+	for i, r := range used {
+		if allowed[string(r.credID)] {
+			creds, rows = append(creds, wu.creds[i]), append(rows, r)
+		}
+	}
+	wu.creds = creds
+	sess := cer.Session
+	for _, r := range rows {
+		if bytes.Equal(r.credID, parsed.RawID) && len(r.handle) > 0 {
+			// Made with another handle (on another member, or kept after
+			// leaving the cluster): its assertion carries that one.
+			wu.handle, sess.UserID = r.handle, r.handle
+		}
+	}
+	cred, err := wa.ValidateLogin(wu, sess, parsed)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrPasskeyRejected, protoDetail(err))
 	}
-	pk, err := p.used(ctx, u.ID, used, cred, o)
+	pk, err := p.used(ctx, u.ID, rows, cred, o, false)
 	if err != nil {
 		return nil, err
 	}
@@ -730,7 +990,7 @@ func parseAssertion(answer []byte) (*protocol.ParsedCredentialAssertionData, err
 // where. A counter that didn't go up (other than authenticators that
 // always send 0) marks a clone warning and refuses the passkey from then
 // on (decision 541).
-func (p *Passkeys) used(ctx context.Context, uid int64, rows []*pkRow, cred *webauthn.Credential, o Origin) (*Passkey, error) {
+func (p *Passkeys) used(ctx context.Context, uid int64, rows []*pkRow, cred *webauthn.Credential, o Origin, passwordless bool) (*Passkey, error) {
 	var row *pkRow
 	for _, r := range rows {
 		if bytes.Equal(r.credID, cred.ID) {
@@ -751,6 +1011,9 @@ func (p *Passkeys) used(ctx context.Context, uid int64, rows []*pkRow, cred *web
 		return nil, ErrPasskeyAnchor
 	}
 	now := store.FormatTime(p.now())
+	if row.synced {
+		return p.usedShared(ctx, uid, row, cred, o, passwordless, now)
+	}
 	if cred.Authenticator.CloneWarning {
 		_, _ = p.DB.ExecContext(ctx, `UPDATE user_webauthn SET clone_warning_at = ? WHERE id = ? AND clone_warning_at IS NULL`, now, row.id)
 		if p.Notify != nil {
@@ -810,6 +1073,7 @@ func (p *Passkeys) FinishDiscoverable(ctx context.Context, rp RP, key string, an
 	if err != nil {
 		return 0, nil, err
 	}
+	p.syncNow(ctx)
 	var owner int64
 	var rows []*pkRow
 	handler := func(rawID, userHandle []byte) (webauthn.User, error) {
@@ -817,9 +1081,13 @@ func (p *Passkeys) FinishDiscoverable(ctx context.Context, rp RP, key string, an
 		if err != nil || r.rpID != rp.ID || !r.passwordless || r.clone.Valid {
 			return nil, ErrPasskeyRejected
 		}
-		var h []byte
-		if err := p.DB.QueryRowContext(ctx, `SELECT handle FROM user_webauthn_handles WHERE user_id = ?`, r.userID).Scan(&h); err != nil ||
-			len(userHandle) == 0 || !bytes.Equal(h, userHandle) {
+		h := r.handle // made with its own handle (another member's)
+		if len(h) == 0 {
+			if err := p.DB.QueryRowContext(ctx, `SELECT handle FROM user_webauthn_handles WHERE user_id = ?`, r.userID).Scan(&h); err != nil {
+				return nil, ErrPasskeyRejected
+			}
+		}
+		if len(userHandle) == 0 || !bytes.Equal(h, userHandle) {
 			return nil, ErrPasskeyRejected
 		}
 		owner, rows = r.userID, []*pkRow{r}
@@ -832,7 +1100,7 @@ func (p *Passkeys) FinishDiscoverable(ctx context.Context, rp RP, key string, an
 	if !cred.Flags.UserVerified {
 		return 0, nil, ErrPasskeyNoUV
 	}
-	pk, err := p.used(ctx, owner, rows, cred, o)
+	pk, err := p.used(ctx, owner, rows, cred, o, true)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -842,16 +1110,37 @@ func (p *Passkeys) FinishDiscoverable(ctx context.Context, rp RP, key string, an
 // Update renames a passkey or changes whether it may sign in on its own
 // (only one whose authenticator verified the person when it was added).
 func (p *Passkeys) Update(ctx context.Context, uid, id int64, name *string, passwordless *bool) (*Passkey, error) {
-	pk, err := p.Get(ctx, uid, id)
+	r, err := p.row(ctx, uid, id)
 	if err != nil {
 		return nil, err
 	}
+	pk := r.public()
 	if name != nil {
 		n, err := CleanPasskeyName(*name)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := p.DB.ExecContext(ctx, `UPDATE user_webauthn SET name = ? WHERE user_id = ? AND id = ?`, n, uid, id); err != nil {
+		name = &n
+	}
+	if passwordless != nil && *passwordless && !pk.UserVerified {
+		return nil, ErrPasskeyNoUV
+	}
+	if r.synced {
+		// A cluster-state change, committed before it counts (decision 554).
+		if err := p.clusterReady(); err != nil {
+			return nil, err
+		}
+		if err := p.Cluster.Update(ctx, r.credID, r.anchor, name, passwordless); err != nil {
+			return nil, err
+		}
+		if err := p.Cluster.Sync(ctx); err != nil {
+			return nil, err
+		}
+		return p.byCredential(ctx, uid, r.credID)
+	}
+	if name != nil {
+		n := *name
+		if _, err := p.DB.ExecContext(ctx, `UPDATE user_webauthn SET name = ? WHERE user_id = ? AND id = ? AND synced = 0`, n, uid, id); err != nil {
 			return nil, err
 		}
 	}
@@ -859,16 +1148,30 @@ func (p *Passkeys) Update(ctx context.Context, uid, id int64, name *string, pass
 		if *passwordless && !pk.UserVerified {
 			return nil, ErrPasskeyNoUV
 		}
-		if _, err := p.DB.ExecContext(ctx, `UPDATE user_webauthn SET passwordless = ? WHERE user_id = ? AND id = ?`, *passwordless, uid, id); err != nil {
+		if _, err := p.DB.ExecContext(ctx, `UPDATE user_webauthn SET passwordless = ? WHERE user_id = ? AND id = ? AND synced = 0`, *passwordless, uid, id); err != nil {
 			return nil, err
 		}
 	}
 	return p.Get(ctx, uid, id)
 }
 
-// Remove deletes one of uid's passkeys.
+// Remove deletes one of uid's passkeys (an administrator's removal: a
+// shared one goes from every server, committed first; decision 554).
 func (p *Passkeys) Remove(ctx context.Context, uid, id int64) error {
-	res, err := p.DB.ExecContext(ctx, `DELETE FROM user_webauthn WHERE user_id = ? AND id = ?`, uid, id)
+	r, err := p.row(ctx, uid, id)
+	if err != nil {
+		return err
+	}
+	if r.synced {
+		if err := p.clusterReady(); err != nil {
+			return err
+		}
+		if err := p.Cluster.Remove(ctx, r.anchor, [][]byte{r.credID}, false); err != nil {
+			return err
+		}
+		return p.Cluster.Sync(ctx)
+	}
+	res, err := p.DB.ExecContext(ctx, `DELETE FROM user_webauthn WHERE user_id = ? AND id = ? AND synced = 0`, uid, id)
 	if err != nil {
 		return err
 	}
@@ -878,14 +1181,20 @@ func (p *Passkeys) Remove(ctx context.Context, uid, id int64) error {
 	return nil
 }
 
-// RemoveAll deletes every passkey of uid and returns how many.
+// RemoveAll deletes every passkey of uid and returns how many. A domain
+// account's shared passkeys go from every server first (decision 554).
 func (p *Passkeys) RemoveAll(ctx context.Context, uid int64) (int, error) {
-	res, err := p.DB.ExecContext(ctx, `DELETE FROM user_webauthn WHERE user_id = ?`, uid)
+	n, err := p.Count(ctx, uid)
 	if err != nil {
 		return 0, err
 	}
-	n, _ := res.RowsAffected()
-	return int(n), nil
+	if err := p.PurgeUser(ctx, uid); err != nil {
+		return 0, err
+	}
+	if _, err := p.DB.ExecContext(ctx, `DELETE FROM user_webauthn WHERE user_id = ?`, uid); err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // protoDetail is the library's reason, short, for the audit log.
@@ -940,6 +1249,13 @@ func usablePasskeys(ctx context.Context, q rowQuerier, uid int64, rpID string, e
 func (p *Passkeys) RemoveKeepingFactor(ctx context.Context, u *User, id int64, rpID string) error {
 	unlock := lockFactors(u.ID)
 	defer unlock()
+	r, err := p.row(ctx, u.ID, id)
+	if err != nil {
+		return err
+	}
+	if r.synced {
+		return p.removeShared(ctx, u, r, rpID)
+	}
 	return immediateTx(ctx, p.DB, func(q txConn) error {
 		if u.IsAdmin() {
 			var totp int
@@ -954,7 +1270,7 @@ func (p *Passkeys) RemoveKeepingFactor(ctx context.Context, u *User, id int64, r
 				return ErrLastFactor
 			}
 		}
-		res, err := q.ExecContext(ctx, `DELETE FROM user_webauthn WHERE user_id = ? AND id = ?`, u.ID, id)
+		res, err := q.ExecContext(ctx, `DELETE FROM user_webauthn WHERE user_id = ? AND id = ? AND synced = 0`, u.ID, id)
 		if err != nil {
 			return err
 		}

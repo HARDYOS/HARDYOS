@@ -700,6 +700,13 @@ func (s *Server) handleUser2FAReset(w http.ResponseWriter, r *http.Request, admi
 		writeError(w, http.StatusBadRequest, "confirm_required", "type the account's username ("+t.Username+") to reset its two-factor sign-in")
 		return
 	}
+	// The account's passkeys shared across the cluster go from every
+	// server first; nothing changes when the cluster can't be reached
+	// (decision 554).
+	if err := s.passkeys.PurgeUser(s.pkCtx(r, admin), t.ID); err != nil {
+		s.writePasskeyError(w, err)
+		return
+	}
 	// An administrator sets up a new authenticator at their next sign-in,
 	// with no new grace period.
 	if err := s.mfa.Reset(r.Context(), t.ID, t.IsAdmin()); err != nil {

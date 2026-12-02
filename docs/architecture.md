@@ -105,6 +105,15 @@ undo only writes the network files).
   `handlers_passkeys.go`; the provider's `/login/passkey`,
   `/login/passkey-signin` and `/login/passkey-enroll` use one static script
   (`assets/passkey.js`, CSP `script-src 'self'` on those pages only).
+- Passkeys across the cluster (decisions 550-559,
+  [plans/cluster-passkeys.md](plans/cluster-passkeys.md)): domain
+  accounts' passkeys under the shared base live in the replicated state
+  (`cluster/state/passkeys.go`, entries `passkey.*`); `internal/passkeysync`
+  (hardyd's `auth.PasskeyCluster`) commits every change and every use
+  through the log and keeps this server's copies (`user_webauthn.synced`,
+  migration `0200_cluster_passkeys.sql`) mapped by directory anchor
+  (`auth.Passkeys.ApplySynced`). Cluster › Servers › Passkeys sets the base
+  (`handlers_cluster_passkeys.go`).
 - Services without a code step (WebDAV, mail through Dovecot, calendars) go
   through `servicePassword`: a scoped app password always, the account's own
   password only from inside and only without 2FA.
