@@ -91,6 +91,17 @@ func (p *Provider) subjectFor(ctx context.Context, u *auth.User, interactive boo
 	return cur, nil
 }
 
+// RecordedAnchor implements auth.IdentityAnchor: the anchor recorded for
+// uid ("" when none).
+func (p *Provider) RecordedAnchor(ctx context.Context, uid int64) (string, error) {
+	var guid string
+	err := p.cfg.DB.QueryRowContext(ctx, `SELECT guid FROM oidc_subjects WHERE user_id = ?`, uid).Scan(&guid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return guid, err
+}
+
 // CheckAnchor implements auth.IdentityAnchor with oidc_subjects: the
 // directory object (GUID, else SID) each domain account row belongs to.
 // A row without one gets anchor. Another anchor means the name was given
@@ -148,6 +159,10 @@ func (p *Provider) endPredecessor(ctx context.Context, u *auth.User) {
 	_, _ = revokeWhere(ctx, db, p.now(), `user_id = ?`, u.ID)
 	_, _ = db.ExecContext(ctx, `DELETE FROM oidc_consents WHERE user_id = ?`, u.ID)
 	_, _ = db.ExecContext(ctx, `DELETE FROM oidc_browser_sessions WHERE user_id = ?`, u.ID)
+	// The predecessor's passkeys are theirs: they never sign in the new
+	// owner of the name, not even as a second factor (decision 541).
+	_, _ = db.ExecContext(ctx, `DELETE FROM user_webauthn WHERE user_id = ?`, u.ID)
+	_, _ = db.ExecContext(ctx, `DELETE FROM user_webauthn_handles WHERE user_id = ?`, u.ID)
 	if p.cfg.EndSessions != nil {
 		p.cfg.EndSessions(ctx, u.ID)
 	}

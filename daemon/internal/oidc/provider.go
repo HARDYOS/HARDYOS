@@ -154,6 +154,12 @@ type Config struct {
 	// provider's pages: everything signed in before ends (desktop, app
 	// windows, WebDAV, Office). nil: EndSessions.
 	SecondFactorSet func(ctx context.Context, userID int64)
+	// Passkeys are WebAuthn passkeys (decisions 540-549) and PasskeyRP the
+	// relying party for a request, or why passkeys don't work there (nil:
+	// nowhere). The pages that use them load one script of the provider's
+	// own; every other page stays script-free.
+	Passkeys  *auth.Passkeys
+	PasskeyRP func(r *http.Request) (auth.RP, string)
 	// Insecure allows an http:// issuer (development without TLS).
 	Insecure bool
 	Log      *slog.Logger
@@ -179,6 +185,9 @@ type Provider struct {
 	// challenges are sign-ins whose password was right, waiting for a
 	// second factor.
 	challenges auth.Challenges
+	// pkStarts bounds passwordless starts per address (IPv6 per /64),
+	// decision 545.
+	pkStarts *auth.LoginLimiter
 }
 
 type settingsCache struct {
@@ -222,7 +231,8 @@ func New(cfg Config) (*Provider, error) {
 			return h
 		}
 	}
-	p := &Provider{cfg: cfg, csrfKey: make([]byte, 32), anchorOK: map[int64]time.Time{}, pending: map[string][]time.Time{}}
+	p := &Provider{cfg: cfg, csrfKey: make([]byte, 32), anchorOK: map[int64]time.Time{}, pending: map[string][]time.Time{},
+		pkStarts: &auth.LoginLimiter{MaxFailures: PasswordlessStarts, Window: 5 * time.Minute, Lockout: 5 * time.Minute}}
 	_, _ = rand.Read(p.csrfKey)
 	p.keys = &keyring{db: cfg.DB, secrets: cfg.Secrets, now: cfg.Now}
 	p.Clients = &Clients{DB: cfg.DB}

@@ -94,6 +94,17 @@ undo only writes the network files).
 - Sign-in provider: after the password, `/login/code`, `/login/setup` and
   `/login/enroll` (script-free pages, inline SVG QR code from
   `internal/qrsvg`, forms bound to the browser like the login form).
+- Passkeys (decisions 540-549, [plans/passkeys.md](plans/passkeys.md)):
+  `internal/auth/passkeys.go` (`user_webauthn`, `user_webauthn_handles`,
+  migration `0190_passkeys.sql`) wraps `go-webauthn/webauthn`;
+  `auth.Ceremonies` keeps challenges in memory (5 minutes, single use).
+  `MFA.Active` (authenticator app or passkey) is what the policy checks.
+  `api.Server.passkeyRP` decides the relying party: the base domain, only
+  for `https://<desktop>.<base>` and `https://sso.<base>` with a trusted
+  certificate (hostnames active, or the gateway). Desktop endpoints are in
+  `handlers_passkeys.go`; the provider's `/login/passkey`,
+  `/login/passkey-signin` and `/login/passkey-enroll` use one static script
+  (`assets/passkey.js`, CSP `script-src 'self'` on those pages only).
 - Services without a code step (WebDAV, mail through Dovecot, calendars) go
   through `servicePassword`: a scoped app password always, the account's own
   password only from inside and only without 2FA.

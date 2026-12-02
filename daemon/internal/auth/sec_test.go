@@ -59,6 +59,12 @@ type fakeAnchor struct {
 	calls []bool // interactive?
 }
 
+func (a *fakeAnchor) RecordedAnchor(_ context.Context, uid int64) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.known[uid], nil
+}
+
 func (a *fakeAnchor) CheckAnchor(_ context.Context, u *User, anchor string, interactive bool) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()

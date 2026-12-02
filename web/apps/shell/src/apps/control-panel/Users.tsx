@@ -11,6 +11,7 @@ import { Alert, Badge, Button, Card, ErrorBox, Field, IconButton, Loading, PageH
 import { ConfirmDialog, Dialog } from "../../ui/Dialog";
 import { toast } from "../../ui/toasts";
 import { UserAppPasswordsDialog } from "./UserAppPasswords";
+import { UserPasskeysDialog } from "./UserPasskeys";
 
 const useUsers = () => useQuery({ queryKey: ["users"], queryFn: () => unwrap(api.GET("/users")) });
 
@@ -22,6 +23,7 @@ export function Users() {
   const [resetting, setResetting] = useState<User | null>(null);
   const [deleting, setDeleting] = useState<User | null>(null);
   const [resetting2FA, setResetting2FA] = useState<User | null>(null);
+  const [passkeysFor, setPasskeysFor] = useState<User | null>(null);
   const [setupFor, setSetupFor] = useState<User | null>(null);
   const [appPwFor, setAppPwFor] = useState<User | null>(null);
   const [revokeAppPw, setRevokeAppPw] = useState(true);
@@ -98,7 +100,12 @@ export function Users() {
                         <KeyIcon size={16} />
                       </IconButton>
                     )}
-                    {u.twoFactor?.enabled ? (
+                    {(u.twoFactor?.passkeys ?? 0) > 0 && (
+                      <IconButton label={`Passkeys of ${u.username}`} onClick={() => setPasskeysFor(u)}>
+                        <KeyIcon size={16} />
+                      </IconButton>
+                    )}
+                    {u.twoFactor?.enabled || u.twoFactor?.active ? (
                       <IconButton label={`Reset two-factor sign-in for ${u.username}`} onClick={() => setResetting2FA(u)}>
                         <ShieldIcon size={16} />
                       </IconButton>
@@ -128,6 +135,7 @@ export function Users() {
       {resetting && <ResetPasswordDialog user={resetting} onClose={() => setResetting(null)} />}
       {setupFor && <SetupCodeDialog user={setupFor} onClose={() => setSetupFor(null)} />}
       {appPwFor && <UserAppPasswordsDialog user={appPwFor} onClose={() => setAppPwFor(null)} />}
+      {passkeysFor && <UserPasskeysDialog user={passkeysFor} onClose={() => setPasskeysFor(null)} />}
       {resetting2FA && (
         <ConfirmDialog
           title={`Reset two-factor sign-in for ${resetting2FA.username}?`}

@@ -24,6 +24,11 @@ type SecondFactors interface {
 	ConsumeSetupCode(ctx context.Context, uid int64, code string, o auth.Origin) error
 	BeginEnroll(ctx context.Context, u *auth.User, issuer, bind string) (*auth.Enrollment, error)
 	ConfirmEnroll(ctx context.Context, u *auth.User, code, bind string, o auth.Origin) ([]string, error)
+	// Passkeys (decisions 540-549): which factors the account has, and
+	// finishing a first passkey.
+	Status(ctx context.Context, u *auth.User) (*auth.MFAStatus, error)
+	IssueRecoveryCodes(ctx context.Context, uid int64) ([]string, error)
+	FactorAdded(ctx context.Context, uid int64) error
 }
 
 var _ SecondFactors = (*auth.MFA)(nil)
@@ -103,26 +108,40 @@ func (p *Provider) askSecondFactor(w http.ResponseWriter, r *http.Request, base 
 		return
 	}
 	if need == auth.NeedCode {
-		p.codePage(w, http.StatusOK, base, a, c, b, tok, "")
+		p.codePage(w, r, http.StatusOK, base, a, c, b, tok, u, "")
 		return
 	}
-	p.setupPage(w, http.StatusOK, base, a, c, b, tok, need == auth.NeedSetupCode, "")
+	p.setupPage(w, r, http.StatusOK, base, a, c, b, tok, need == auth.NeedSetupCode, "")
 }
 
-func (p *Provider) codePage(w http.ResponseWriter, status int, base string, a *authRequest, c *Client, b, tok, msg string) {
-	p.render(w, status, &page{Kind: "code", Base: base, Title: "Two-factor sign-in", Heading: "Enter your code",
+func (p *Provider) codePage(w http.ResponseWriter, r *http.Request, status int, base string, a *authRequest, c *Client, b, tok string, u *auth.User, msg string) {
+	box := p.secondFactorBox(r, u, tok)
+	pg := &page{Kind: "code", Base: base, Title: "Two-factor sign-in", Heading: "Enter your code",
 		Lead:   "Open your authenticator app and enter the 6-digit code for HardyOS, or one of your recovery codes.",
-		Client: c.Name, AppHost: appHost(a.RedirectURI), ID: a.ID, Challenge: tok, CSRF: p.mac("code", a.ID, b, tok), Error: msg})
+		Client: c.Name, AppHost: appHost(a.RedirectURI), ID: a.ID, Challenge: tok, CSRF: p.mac("code", a.ID, b, tok), Error: msg,
+		PasskeyCSRF: p.mac("passkey", a.ID, b, tok)}
+	box.apply(pg, "/login/passkey")
+	switch {
+	case pg.PasskeyOptions != "" && box.totp:
+		pg.Heading, pg.Lead = "Confirm it's you", "Use your passkey, or enter the 6-digit code from your authenticator app or one of your recovery codes."
+	case pg.PasskeyOptions != "":
+		pg.Heading, pg.Lead = "Use your passkey", "Confirm with your passkey, or enter one of your recovery codes."
+	case !box.totp:
+		pg.Heading, pg.Lead = "Enter a recovery code", "Your passkeys don't work at this address. Enter one of your recovery codes, or sign in where your passkeys work."
+	}
+	p.render(w, status, pg)
 }
 
-func (p *Provider) setupPage(w http.ResponseWriter, status int, base string, a *authRequest, c *Client, b, tok string, setupCode bool, msg string) {
+func (p *Provider) setupPage(w http.ResponseWriter, r *http.Request, status int, base string, a *authRequest, c *Client, b, tok string, setupCode bool, msg string) {
+	_, why := p.rp(r)
 	lead := "Administrators must use two-factor sign-in. Set up an authenticator app now to continue."
 	if setupCode {
 		lead = "Signing in from outside your home network needs two-factor sign-in, and this account hasn't set it up. " +
 			"Set it up at home (Settings > Two-factor sign-in on the HardyOS desktop), or enter the one-time setup code an administrator gave you."
 	}
 	p.render(w, status, &page{Kind: "setup", Base: base, Title: "Set up two-factor sign-in", Heading: "Set up two-factor sign-in",
-		Lead: lead, Client: c.Name, ID: a.ID, Challenge: tok, CSRF: p.mac("setup", a.ID, b, tok), SetupCode: setupCode, Error: msg})
+		Lead: lead, Client: c.Name, ID: a.ID, Challenge: tok, CSRF: p.mac("setup", a.ID, b, tok), SetupCode: setupCode, Error: msg,
+		PasskeyEnroll: why == ""})
 }
 
 func (p *Provider) enrollPage(w http.ResponseWriter, status int, base string, a *authRequest, c *Client, b, tok string, e *auth.Enrollment, msg string) {
@@ -154,7 +173,8 @@ func codeError(err error) string {
 	switch {
 	case errors.As(err, &rl):
 		return sentence(rl.Error())
-	case errors.Is(err, auth.ErrCodeLocked), errors.Is(err, auth.ErrSecretUnusable), errors.Is(err, auth.ErrBadSetupCode), errors.Is(err, auth.ErrNoPending):
+	case errors.Is(err, auth.ErrCodeLocked), errors.Is(err, auth.ErrSecretUnusable), errors.Is(err, auth.ErrBadSetupCode), errors.Is(err, auth.ErrNoPending),
+		errors.Is(err, auth.ErrNoAuthenticator):
 		return sentence(err.Error())
 	}
 	return "That code isn't right. Check your authenticator app's clock and try the newest code."
@@ -207,7 +227,7 @@ func (p *Provider) secondFactorPost(w http.ResponseWriter, r *http.Request, base
 			if errors.As(err, &rl) {
 				status = http.StatusTooManyRequests
 			}
-			p.codePage(w, status, base, a, c, b, tok, codeError(err))
+			p.codePage(w, r, status, base, a, c, b, tok, u, codeError(err))
 			return
 		}
 		p.chal().Done(tok)
@@ -227,11 +247,17 @@ func (p *Provider) secondFactorPost(w http.ResponseWriter, r *http.Request, base
 			// Used up the moment it's accepted (one compare-and-clear).
 			if err := p.cfg.MFA.ConsumeSetupCode(ctx, u.ID, r.PostForm.Get("setup_code"), p.origin(r)); err != nil {
 				p.audit(ctx, ip, u, "oidc.signin", c.Name, audit.Failure, "two-factor setup code: "+err.Error()+note)
-				p.setupPage(w, http.StatusUnauthorized, base, a, c, b, tok, true, codeError(err))
+				p.setupPage(w, r, http.StatusUnauthorized, base, a, c, b, tok, true, codeError(err))
 				return
 			}
 		}
 		p.chal().Update(tok, func(c *auth.Challenge) { c.SetupOK = true })
+		if r.PostForm.Get("method") == "passkey" && p.cfg.Passkeys != nil {
+			// A passkey instead of an authenticator app (decision 540).
+			p.audit(ctx, ip, u, "auth.2fa.enroll_start", u.Username, audit.Success, "passkey, from the sign-in page"+note)
+			p.passkeyEnrollPage(w, r, http.StatusOK, base, a, c, b, tok, u, "")
+			return
+		}
 		p.audit(ctx, ip, u, "auth.2fa.enroll_start", u.Username, audit.Success, "from the sign-in page"+note)
 		e, err := p.cfg.MFA.BeginEnroll(ctx, u, p.totpIssuer(), auth.BindHash("challenge", tok))
 		if err != nil {

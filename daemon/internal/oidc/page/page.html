@@ -26,6 +26,17 @@
   {{- if .Error}}
   <p class="error" role="alert" id="error">{{.Error}}</p>
   {{- end}}
+  {{- if .PasskeyOptions}}
+  {{template "passkey" .}}
+  <p class="or muted small">or with your password</p>
+  {{- else if .PasskeyStart}}
+  <form method="post" action="{{.Base}}/login/passkey-start" class="form" novalidate>
+    <input type="hidden" name="id" value="{{.ID}}">
+    <input type="hidden" name="csrf" value="{{.PasskeyStartCSRF}}">
+    <button type="submit" class="btn secondary">Sign in with a passkey</button>
+  </form>
+  <p class="or muted small">or with your password</p>
+  {{- end}}
   <form method="post" action="{{.Base}}/login" class="form" novalidate>
     <input type="hidden" name="id" value="{{.ID}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -81,15 +92,23 @@
   {{- if .Error}}
   <p class="error" role="alert" id="error">{{.Error}}</p>
   {{- end}}
+  {{- if .PasskeyOptions}}
+  {{template "passkey" .}}
+  <p class="or muted small">or</p>
+  {{- else if .PasskeyNote}}
+  <p class="muted small">{{.PasskeyNote}}</p>
+  {{- end}}
   <form method="post" action="{{.Base}}/login/code" class="form" novalidate>
     <input type="hidden" name="id" value="{{.ID}}">
     <input type="hidden" name="challenge" value="{{.Challenge}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label for="code">Code</label>
-    <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false"
-      required autofocus class="mono"{{if .Error}} aria-describedby="error"{{end}}>
+    <label for="code">{{if .TOTP}}Code{{else}}Recovery code{{end}}</label>
+    <input id="code" name="code" type="text" {{if .TOTP}}inputmode="numeric" {{end}}autocomplete="one-time-code" autocapitalize="none" spellcheck="false"
+      required {{if not .PasskeyOptions}}autofocus {{end}}class="mono"{{if .Error}} aria-describedby="error"{{end}}>
+    {{- if .TOTP}}
     <p class="hint">Lost your phone? Enter a recovery code (<span class="mono">xxxx-xxxx-xxxx-xxxx</span>) instead.</p>
-    <button type="submit" class="btn">Continue</button>
+    {{- end}}
+    <button type="submit" class="btn{{if .PasskeyOptions}} secondary{{end}}">Continue</button>
   </form>
 
   {{- else if eq .Kind "setup"}}
@@ -105,7 +124,16 @@
     <input id="setup_code" name="setup_code" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" required autofocus class="mono"{{if .Error}} aria-describedby="error"{{end}}>
     {{- end}}
     <button type="submit" class="btn">Set up an authenticator</button>
+    {{- if .PasskeyEnroll}}
+    <button type="submit" name="method" value="passkey" class="btn secondary">Use a passkey instead</button>
+    {{- end}}
   </form>
+
+  {{- else if eq .Kind "passkey-enroll"}}
+  {{- if .Error}}
+  <p class="error" role="alert" id="error">{{.Error}}</p>
+  {{- end}}
+  {{template "passkey" .}}
 
   {{- else if eq .Kind "enroll"}}
   {{- if .QR}}<div class="qr">{{.QR}}</div>{{end}}
@@ -143,3 +171,19 @@
 </main>
 </body>
 </html>
+{{- define "passkey"}}
+  <form method="post" action="{{.Base}}{{.PasskeyAction}}" class="form" id="passkey-form" data-mode="{{.PasskeyMode}}" data-options="{{.PasskeyOptions}}"{{if .PasskeyAutostart}} data-autostart="1"{{end}} novalidate>
+    <input type="hidden" name="id" value="{{.ID}}">
+    <input type="hidden" name="challenge" value="{{.Challenge}}">
+    <input type="hidden" name="csrf" value="{{.PasskeyCSRF}}">
+    <input type="hidden" name="credential" id="passkey-credential" value="">
+    {{- if eq .PasskeyMode "create"}}
+    <label for="passkey-name">Name</label>
+    <input id="passkey-name" name="name" type="text" maxlength="64" required autofocus value="Passkey">
+    <label class="check"><input type="checkbox" name="passwordless"> Also sign in with this passkey alone, without my password (it must check my PIN, fingerprint or face)</label>
+    {{- end}}
+    <p class="error" role="alert" id="passkey-error" hidden></p>
+    <button type="submit" class="btn{{if eq .Kind "login"}} secondary{{end}}">{{if eq .PasskeyMode "create"}}Add the passkey{{else if eq .Kind "login"}}Sign in with a passkey{{else}}Use a passkey{{end}}</button>
+  </form>
+  <script src="{{.Base}}/assets/passkey.js"></script>
+{{- end}}

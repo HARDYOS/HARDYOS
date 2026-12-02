@@ -159,3 +159,77 @@ func (s *SignIn) SyncDomainAccount(ctx context.Context, typed string) (*User, er
 	s.Users.touchLogin(ctx, u.ID)
 	return u, nil
 }
+
+// PasskeyDomainAccount brings the row of domain account u up to date for a
+// sign-in with a passkey and no password. A passkey proves only that this
+// is the person who registered it, never who owns the name in the
+// directory now: the directory object must be the one recorded for the
+// row (checked before anything is written; no recorded anchor, no anchor
+// from the directory or another one: ErrAccountReplaced, and nothing is
+// re-anchored), the account must be usable and not locked, and only then
+// are its groups and role refreshed and the sign-in recorded (decision
+// 541, review H1).
+func (s *SignIn) PasskeyDomainAccount(ctx context.Context, u *User) (*User, error) {
+	if s.Domain == nil {
+		return nil, ErrNoLocalDC
+	}
+	if u == nil || u.Source != SourceDomain {
+		return nil, ErrBadCredentials
+	}
+	if s.Anchor == nil {
+		// No record of which directory object the row belongs to.
+		return nil, ErrAccountReplaced
+	}
+	_, name, _ := splitName(u.Principal)
+	if !samRE.MatchString(name) {
+		return nil, ErrBadCredentials
+	}
+	ctx, cancel := context.WithTimeout(ctx, domainCheckTimeout)
+	defer cancel()
+	info, err := s.Domain.Info(ctx)
+	if err != nil {
+		return nil, ErrDomainUnavailable
+	}
+	if info == nil {
+		return nil, ErrNoLocalDC
+	}
+	a, err := s.Domain.Account(ctx, name)
+	if err != nil {
+		return nil, ErrDomainUnavailable
+	}
+	if err := accountUsable(a); err != nil {
+		return nil, err
+	}
+	if a.LockedOut {
+		return nil, ErrAccountLocked
+	}
+	anchor := AccountAnchor(a)
+	recorded, err := s.Anchor.RecordedAnchor(ctx, u.ID)
+	if err != nil {
+		return nil, ErrDomainUnavailable
+	}
+	if anchor == "" || recorded == "" {
+		return nil, ErrAccountReplaced
+	}
+	if recorded != anchor {
+		// Another person has the name now: end what the old one held (never
+		// re-anchoring), and refuse.
+		_ = s.Anchor.CheckAnchor(ctx, u, anchor, false)
+		return nil, ErrAccountReplaced
+	}
+	fresh, err := s.Users.UpsertDomain(ctx, domainUpdate(info, a))
+	if err != nil {
+		return nil, err
+	}
+	if fresh.ID != u.ID {
+		return nil, ErrAccountReplaced
+	}
+	if fresh.Disabled {
+		return nil, ErrDisabledHere
+	}
+	if s.PasswordSet != nil && !a.PasswordSetAt.IsZero() {
+		s.PasswordSet(ctx, fresh, a.PasswordSetAt)
+	}
+	s.Users.touchLogin(ctx, fresh.ID)
+	return fresh, nil
+}

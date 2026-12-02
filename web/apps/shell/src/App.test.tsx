@@ -116,7 +116,7 @@ describe("App", () => {
     mockServer({
       "GET /setup": () => ({ body: { needsAdmin: false } }),
       "GET /auth/me": () => (signedIn ? { body: admin } : { status: 401, body: { code: "unauthenticated", message: "x" } }),
-      "POST /auth/login": () => ({ status: 202, body: { challenge: "chal-123", step: "totp", expiresAt: "2026-11-21T00:10:00Z" } }),
+      "POST /auth/login": () => ({ status: 202, body: { challenge: "chal-123", step: "totp", expiresAt: "2026-11-21T00:10:00Z", factors: ["totp", "recovery"] } }),
       "POST /auth/login/2fa": () => {
         if (sent.length === 1) return { status: 401, body: { code: "bad_code", message: "that code isn't right" } };
         signedIn = true;
@@ -148,7 +148,7 @@ describe("App", () => {
     mockServer({
       "GET /setup": () => ({ body: { needsAdmin: false } }),
       "GET /auth/me": () => ({
-        body: { ...admin, twoFactor: { enabled: false, enabledAt: null, recoveryCodesLeft: 0, required: true, graceUntil: "2026-11-01T00:00:00Z", locked: false, outsideFailures: 0, setupCodeExpires: null, mustEnroll: true } },
+        body: { ...admin, twoFactor: { enabled: false, passkeys: 0, active: false, enabledAt: null, recoveryCodesLeft: 0, required: true, graceUntil: "2026-11-01T00:00:00Z", locked: false, outsideFailures: 0, setupCodeExpires: null, mustEnroll: true } },
       }),
       "POST /auth/2fa/enroll": () => ({ body: { secret: "GEZD GNBV", uri: "otpauth://totp/x", qr: { size: 29, path: "M4 4h7v1h-7z" } } }),
       ...desktopRoutes,
@@ -157,7 +157,7 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { name: "Set up two-factor sign-in" })).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Dock" })).toBeNull();
     fireEvent.change(screen.getByLabelText("Your password"), { target: { value: "supersecret1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set up an authenticator app" }));
     expect(await screen.findByRole("img", { name: "QR code to scan with your authenticator app" })).toBeTruthy();
     expect(screen.getByText("GEZD GNBV")).toBeTruthy();
   });
