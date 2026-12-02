@@ -798,3 +798,48 @@ func TestPasswordlessPasswordFirst(t *testing.T) {
 		t.Fatalf("no anchor = %d %+v", code, er)
 	}
 }
+
+// The previous owner's app passwords stop at once when the name is given
+// to someone else, even though the directory reports no password change
+// (review of #54, 2).
+func TestReanchorRevokesAppPasswordsAndWebDAV(t *testing.T) {
+	e := newMFAEnv(t)
+	e.dc.mu.Lock()
+	e.dc.accounts["alice"].ObjectGUID = "11111111-1111-1111-1111-111111111111"
+	e.dc.mu.Unlock()
+	alice := e.client(t)
+	e.login(t, alice, "", "alice", alicePW)
+	var made AppPasswordCreated
+	if code := alice.do("POST", "/api/v1/auth/app-passwords", map[string]any{"name": "Laptop", "scopes": []string{"files"}, "password": alicePW}, &made); code != 201 {
+		t.Fatalf("create = %d", code)
+	}
+	dav := func(pw string) int {
+		r, _ := http.NewRequest("PROPFIND", e.srv.URL+"/dav/", nil)
+		r.SetBasicAuth("alice", pw)
+		r.Header.Set("Depth", "0")
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	if code := dav(made.Password); code != 207 {
+		t.Fatalf("app password = %d", code)
+	}
+	// Another person gets the name (no password change reported) and signs
+	// in with their own password.
+	e.dc.mu.Lock()
+	e.dc.accounts["alice"].ObjectGUID = "22222222-2222-2222-2222-222222222222"
+	e.dc.passwords["alice"] = "N3w-Al1ce-Passw0rd!"
+	e.dc.mu.Unlock()
+	e.login(t, e.client(t), "", "alice", "N3w-Al1ce-Passw0rd!")
+	if code := dav(made.Password); code != 401 {
+		t.Fatalf("predecessor's app password after the re-anchor = %d", code)
+	}
+	var n int
+	_ = e.server.cfg.DB.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM app_passwords`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d app passwords kept", n)
+	}
+}

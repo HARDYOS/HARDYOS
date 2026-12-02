@@ -556,15 +556,22 @@ func TestPasskeyAnchorBound(t *testing.T) {
 	f.u.Source = SourceDomain
 	anch := &fakeAnchor{known: map[int64]string{}}
 	// No anchor recorded (nothing records them, or not yet): no passkey.
+	if _, err := f.p.BeginRegistration(ctx, f.u, testRP, "r"); !errors.Is(err, ErrAnchorUnknown) {
+		t.Fatalf("registration without an anchor: %v", err)
+	}
+	f.p.Anchor = anch
+	anch.known[f.u.ID] = "guid-a"
+	// Begun under one anchor, finished under another (the name changed
+	// owner meanwhile): refused.
 	opts, err := f.p.BeginRegistration(ctx, f.u, testRP, "r")
 	if err != nil {
 		t.Fatal(err)
 	}
 	ans, _ := f.a.Create(opts, testRP.Origin)
-	if _, err := f.p.FinishRegistration(ctx, f.u, testRP, "r", ans, "Phone", false); !errors.Is(err, ErrAnchorUnknown) {
-		t.Fatalf("registration without an anchor: %v", err)
+	anch.known[f.u.ID] = "guid-z"
+	if _, err := f.p.FinishRegistration(ctx, f.u, testRP, "r", ans, "Phone", false); !errors.Is(err, ErrPasskeyAnchor) {
+		t.Fatalf("registration across an owner change: %v", err)
 	}
-	f.p.Anchor = anch
 	anch.known[f.u.ID] = "guid-a"
 	f.a = webauthntest.New()
 	f.register(t, f.u, testRP, f.a, false)

@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hardyos/hardyos/daemon/internal/auth"
 	"github.com/hardyos/hardyos/daemon/internal/auth/webauthntest"
@@ -196,5 +197,75 @@ func TestProviderPasswordlessNeedsPasswordFirst(t *testing.T) {
 	_ = e.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM oidc_subjects WHERE user_id = ?`, id).Scan(&n)
 	if n != 0 {
 		t.Fatal("the passkey anchored the account")
+	}
+}
+
+// Passkeys made before the account's directory object was recorded are
+// removed when it is first recorded, never adopted (review of #54, 1).
+func TestFirstAnchorRemovesUnanchoredPasskeys(t *testing.T) {
+	e := newEnv(t)
+	pk := withPasskeys(e)
+	ctx := context.Background()
+	e.domain.add("alice", "pw", aliceGUID)
+	_, f := confidentialClient(e, ClientSpec{})
+	e.browser().login(f, "alice", "pw")
+	var id int64
+	_ = e.db.QueryRowContext(ctx, `SELECT id FROM users WHERE source = 'domain'`).Scan(&id)
+	u, _ := e.users.Get(ctx, id)
+	opts, _ := pk.BeginRegistration(ctx, u, pkTestRP, "r")
+	ans, _ := webauthntest.New().Create(opts, pkTestRP.Origin)
+	if _, err := pk.FinishRegistration(ctx, u, pkTestRP, "r", ans, "Phone", false); err != nil {
+		t.Fatal(err)
+	}
+	// As before anchors were kept.
+	if _, err := e.db.ExecContext(ctx, `UPDATE oidc_subjects SET guid = '' WHERE user_id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.db.ExecContext(ctx, `UPDATE user_webauthn SET anchor = '' WHERE user_id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	_, f2 := confidentialClient(e, ClientSpec{})
+	e.browser().login(f2, "alice", "pw")
+	var guid string
+	_ = e.db.QueryRowContext(ctx, `SELECT guid FROM oidc_subjects WHERE user_id = ?`, id).Scan(&guid)
+	if guid != aliceGUID {
+		t.Fatalf("anchor %q", guid)
+	}
+	if n, _ := pk.Count(ctx, id); n != 0 {
+		t.Fatalf("%d unanchored passkeys adopted", n)
+	}
+	if !e.sawAudit("auth.passkey.remove success 1 passkeys made before") {
+		t.Fatalf("not audited: %v", e.audits)
+	}
+}
+
+// Re-anchoring takes the account's factor lock, so an enrollment or
+// registration of the old owner can't land between the purge and the end
+// of their sessions (review of #54, 3).
+func TestReanchorTakesFactorLock(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.domain.add("alice", "pw", aliceGUID)
+	_, f := confidentialClient(e, ClientSpec{})
+	e.browser().login(f, "alice", "pw")
+	var id int64
+	_ = e.db.QueryRowContext(ctx, `SELECT id FROM users WHERE source = 'domain'`).Scan(&id)
+	u, _ := e.users.Get(ctx, id)
+	unlock := auth.LockFactors(id)
+	done := make(chan error, 1)
+	go func() { done <- e.p.CheckAnchor(ctx, u, otherGUIDpk, true) }()
+	select {
+	case err := <-done:
+		t.Fatalf("re-anchored while the factor lock was held: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	unlock()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("re-anchoring never finished")
 	}
 }

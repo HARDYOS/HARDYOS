@@ -50,6 +50,9 @@ func (s *Server) newOIDC() *oidc.Provider {
 				_ = s.sessions.RevokeUser(ctx, id)
 			}
 			s.proxy.endUser(id)
+			// WebDAV remembers working passwords for a while: an account row
+			// that now belongs to someone else keeps none (decision 541).
+			s.dav.dropUser(id)
 		},
 		MFA:             s.mfa,
 		Outside:         s.outside,

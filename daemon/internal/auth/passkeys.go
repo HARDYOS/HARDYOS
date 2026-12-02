@@ -116,6 +116,9 @@ type Ceremony struct {
 	Session webauthn.SessionData
 	expires time.Time
 	source  string
+	// anchor is the account's directory anchor when a registration began:
+	// it must still be the same when it finishes.
+	anchor string
 }
 
 // Ceremonies holds started ceremonies by key (what they are bound to: a
@@ -500,12 +503,16 @@ func (p *Passkeys) BeginRegistration(ctx context.Context, u *User, rp RP, key st
 	if err != nil {
 		return nil, err
 	}
+	anchor, err := p.currentAnchor(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
 	creation, sess, err := wa.BeginRegistration(wu, webauthn.WithExclusions(webauthn.Credentials(wu.creds).CredentialDescriptors()),
 		webauthn.WithConveyancePreference(protocol.PreferNoAttestation))
 	if err != nil {
 		return nil, err
 	}
-	if err := p.Ceremonies.Put(key, &Ceremony{Kind: "register", UserID: u.ID, RP: rp, Session: *sess}); err != nil {
+	if err := p.Ceremonies.Put(key, &Ceremony{Kind: "register", UserID: u.ID, RP: rp, Session: *sess, anchor: anchor}); err != nil {
 		return nil, err
 	}
 	return options(creation.Response)
@@ -572,9 +579,17 @@ func (p *Passkeys) FinishRegistration(ctx context.Context, u *User, rp RP, key s
 	if passwordless && !cred.Flags.UserVerified {
 		return nil, ErrPasskeyNoUV
 	}
+	// Under the account's factor lock: a re-anchoring (which removes the
+	// previous owner's factors) can't happen between this check and the
+	// insert, and a registration begun under another anchor is refused.
+	unlock := lockFactors(u.ID)
+	defer unlock()
 	anchor, err := p.currentAnchor(ctx, u.ID)
 	if err != nil {
 		return nil, err
+	}
+	if anchor != cer.anchor {
+		return nil, ErrPasskeyAnchor
 	}
 	var tr []string
 	for _, t := range cred.Transport {
@@ -889,6 +904,10 @@ func protoDetail(err error) string {
 // see the other's factor and remove both (decision 544).
 var factorLocks sync.Map // user id -> *sync.Mutex
 
+// LockFactors takes the account's factor lock (released by calling the
+// returned function). Order: the lock first, then any transaction.
+func LockFactors(uid int64) func() { return lockFactors(uid) }
+
 func lockFactors(uid int64) func() {
 	v, _ := factorLocks.LoadOrStore(uid, &sync.Mutex{})
 	mu := v.(*sync.Mutex)
@@ -944,6 +963,15 @@ func (p *Passkeys) RemoveKeepingFactor(ctx context.Context, u *User, id int64, r
 		}
 		return nil
 	})
+}
+
+// TxConn is what ImmediateTx's function runs its statements on.
+type TxConn = txConn
+
+// ImmediateTx is immediateTx for other packages (the sign-in provider's
+// re-anchoring).
+func ImmediateTx(ctx context.Context, db *store.DB, f func(q TxConn) error) error {
+	return immediateTx(ctx, db, f)
 }
 
 // txConn is what immediateTx's function runs its statements on.
