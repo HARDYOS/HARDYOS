@@ -355,7 +355,7 @@ caps=$(api GET /vms/capabilities) || fail "VM capabilities"
 KVM=$(jq -r '.supported // false' <<<"$caps")
 echo "VMs can run here: $KVM"
 vm=$(jq -nc --argjson run "$KVM" '{spec:{id:"upgvm", name:"Upgrade test VM", template:"other", os:"other", pool:"tank",
-  cpu:{cores:1, threads:1}, memory:{mb:256, balloon:false}, firmware:{type:"uefi", secureBoot:false, tpm:false},
+  cpu:{cores:1, threads:1}, memory:{mb:256, balloon:false}, firmware:{type:"uefi", secureBoot:false, tpm:true},
   disks:[{name:"disk0", sizeGB:1, bus:"virtio-blk"}], media:[{kind:"empty"}],
   nics:[{mode:"bridge", model:"virtio", allowSpoofing:false}], video:"virtio", guestAgent:false,
   boot:["disk","cdrom"], autostart:{enabled:$run, order:0, delaySec:0}, devices:[]}, start:$run}')
@@ -521,11 +521,26 @@ for p in "${PROBES[@]}"; do
   fi
 done
 if [ "${BEFORE[vm-running]}" = ok ]; then
+  if ! probe vm-running; then
+    # Why it didn't start with the server, and whether it starts by hand.
+    gsh after-vm-diag 'virsh list --all; journalctl -b --no-pager -u hardyd-priv | grep -iE "vms|guard|qemu|nwfilter" | tail -n 60;
+      virsh dumpxml upgvm | grep -iE -A3 "<interface|filterref"; tail -n 30 /var/log/libvirt/qemu/*.log' || true
+    if res=$(api POST /vms/upgvm/start '{}'); then
+      jid=$(jq -r '.job.id // empty' <<<"$res")
+      for _ in $(seq 60); do
+        j=$(api GET "/jobs/$jid") || break
+        case $(jq -r .state <<<"$j") in succeeded | failed | cancelled) break ;; esac
+        sleep 5
+      done
+      echo "starting it by hand: $(jq -c '{state, error}' <<<"$j")"
+      probe vm-running && echo "the VM starts by hand after the update"
+    fi
+  fi
   gsh after-vmguard 'nft list table bridge hardyos_vmguard6 | head -n 20' > /dev/null || problem "no IPv6 filter table for the running VM's card"
 fi
 
 log "Logs for the record"
-gsh after-journal 'journalctl -b --no-pager -p warning -u hardyd -u hardyd-priv | tail -n 80' > /dev/null || true
+gsh after-journal 'journalctl -b --no-pager -p warning -u hardyd -u hardyd-priv | tail -n 80; journalctl -b --no-pager -u hardyd-priv | grep -E "level=(WARN|ERROR)" | tail -n 80' > /dev/null || true
 
 echo
 if [ "${#WARNINGS[@]}" -gt 0 ]; then

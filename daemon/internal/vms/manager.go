@@ -107,6 +107,9 @@ type Manager struct {
 	Stream Streamer
 	// QEMUUser is the user QEMU runs as (default libvirt-qemu).
 	QEMUUser func() (uint32, error)
+	// SwtpmUser is the user and group swtpm runs as (default tss, libvirt's
+	// swtpm_user); ok false when there's none.
+	SwtpmUser func() (uid, gid int, ok bool)
 	// Now replaces time.Now (tests).
 	Now func() time.Time
 	// DevicesInfo adds part D's device overview to capabilities (optional).
@@ -307,6 +310,20 @@ func (m *Manager) qemuUID() (uint32, error) {
 	}
 	id, err := strconv.ParseUint(u.Uid, 10, 32)
 	return uint32(id), err
+}
+
+// swtpmOwner is swtpm's user and group (libvirt's default swtpm_user tss).
+func (m *Manager) swtpmOwner() (int, int, bool) {
+	if m.SwtpmUser != nil {
+		return m.SwtpmUser()
+	}
+	u, err := user.Lookup("tss")
+	if err != nil {
+		return 0, 0, false
+	}
+	uid, err1 := strconv.Atoi(u.Uid)
+	gid, err2 := strconv.Atoi(u.Gid)
+	return uid, gid, err1 == nil && err2 == nil
 }
 
 func (m *Manager) mounts() shares.MountVerifier {

@@ -718,7 +718,32 @@ func (m *Manager) restoreTPM(st *stored) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o711); err != nil {
 		return err
 	}
-	return copyTree(src, dst)
+	if err := copyTree(src, dst); err != nil {
+		return err
+	}
+	// The copy keeps the owner it was saved with: swtpm's user on the
+	// version that saved it. A new image can give swtpm's user another
+	// number (v0.4.0's tss was 107, 0.5.0's is 113), so the state is given
+	// to swtpm's user as it is now; otherwise the VM's TPM can't be read,
+	// or a different system user owns it (decision 521).
+	if uid, gid, ok := m.swtpmOwner(); ok {
+		return chownTree(dst, uid, gid)
+	}
+	return nil
+}
+
+// chownTree gives a tree root just made (no links in it: copyTree skips
+// them) to uid:gid, without following links.
+func chownTree(root string, uid, gid int) error {
+	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		return os.Lchown(p, uid, gid)
+	})
 }
 
 // addresses asks the guest agent, then the neighbour table, for the VM's
