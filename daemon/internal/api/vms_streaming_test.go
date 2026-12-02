@@ -19,6 +19,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/events"
 	"github.com/hardyos/hardyos/daemon/internal/jobs"
 	"github.com/hardyos/hardyos/daemon/internal/notify"
+	"github.com/hardyos/hardyos/daemon/internal/ports"
 	"github.com/hardyos/hardyos/daemon/internal/priv"
 	"github.com/hardyos/hardyos/daemon/internal/store"
 	"github.com/hardyos/hardyos/daemon/internal/streaming"
@@ -33,6 +34,8 @@ type apiSunshine struct {
 	pins    []string
 	unpair  []string
 	waiting string // GET /api/pin's pairings ("" one from the home network)
+	port    string // its port setting ("" the standard one)
+	configs int    // settings written
 }
 
 func (f *apiSunshine) serve(t *testing.T) (*httptest.Server, string, int) {
@@ -63,6 +66,23 @@ func (f *apiSunshine) serve(t *testing.T) (*httptest.Server, string, int) {
 		var in map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		f.pins = append(f.pins, in["pairing_id"]+"/"+in["pin"]+"/"+in["name"])
+		_, _ = w.Write([]byte(`{"status":true}`))
+	}))
+	mux.HandleFunc("GET /api/config", auth(func(w http.ResponseWriter, _ *http.Request) {
+		out := map[string]string{"sunshine_name": "Game"}
+		if f.port != "" {
+			out["port"] = f.port
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	mux.HandleFunc("POST /api/config", auth(func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		f.port = in["port"]
+		f.configs++
+		_, _ = w.Write([]byte(`{"status":true}`))
+	}))
+	mux.HandleFunc("POST /api/restart", auth(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"status":true}`))
 	}))
 	mux.HandleFunc("POST /api/clients/unpair", auth(func(w http.ResponseWriter, r *http.Request) {
@@ -98,8 +118,38 @@ func newStreamEnv(t *testing.T) (*testEnv, *stubVMs, *apiSunshine, *Server) {
 	stub.register(ps)
 	ps.Handle(priv.OpVMsStreamingInfo, func(_ context.Context, raw json.RawMessage) (any, error) {
 		stub.rec(priv.OpVMsStreamingInfo, raw)
-		return vms.StreamingInfo{Address: "127.0.0.1", User: vms.SunshineUser, CertSHA256: pin, NetBirdAddress: "100.92.1.2", BridgeAddress: "192.168.1.10",
-			Peers: []string{}, NetBirdPeers: []vms.NetBirdPeer{{IP: "100.92.0.5", Name: "deck", Connected: true}, {IP: "100.92.0.9", Name: "proxy"}}, NetBirdKernel: true}, nil
+		info := vms.StreamingInfo{Address: "127.0.0.1", User: vms.SunshineUser, CertSHA256: pin, NetBirdAddress: "100.92.1.2", BridgeAddress: "192.168.1.10",
+			Peers: []string{}, NetBirdPeers: []vms.NetBirdPeer{{IP: "100.92.0.5", Name: "deck", Connected: true}, {IP: "100.92.0.9", Name: "proxy"}}, NetBirdKernel: true}
+		var ref priv.VMRef
+		_ = json.Unmarshal(raw, &ref)
+		stub.mu.Lock()
+		if v := stub.vms[ref.ID]; v != nil && v.Streaming != nil && v.Streaming.Remote && v.Streaming.Slot > 0 {
+			// A VM moved to another port set (the re-slot test).
+			set := ports.StreamingSlot(v.Streaming.Slot)
+			info.Remote, info.Slot, info.Base, info.WebUI = true, set.Slot, set.Base, set.WebUI
+		}
+		stub.mu.Unlock()
+		return info, nil
+	})
+	ps.Handle(priv.OpVMsStreamingClashes, func(_ context.Context, raw json.RawMessage) (any, error) {
+		stub.rec(priv.OpVMsStreamingClashes, raw)
+		stub.mu.Lock()
+		defer stub.mu.Unlock()
+		return priv.StreamingClashesResult{Clashes: stub.clashes}, nil
+	})
+	ps.Handle(priv.OpVMsStreamingReslot, func(_ context.Context, raw json.RawMessage) (any, error) {
+		stub.rec(priv.OpVMsStreamingReslot, raw)
+		var a vms.StreamingReslotArgs
+		_ = json.Unmarshal(raw, &a)
+		stub.mu.Lock()
+		defer stub.mu.Unlock()
+		v := stub.vms[a.ID]
+		if v == nil || v.Streaming == nil || v.Streaming.Slot != a.From {
+			return nil, priv.Errorf(priv.CodeBadArgs, "no clash")
+		}
+		v.Streaming.Slot, v.Streaming.Remote = 1, true
+		stub.clashes = nil
+		return vms.StreamingReslotResult{Slot: 1, Base: ports.StreamingSlot(1).Base}, nil
 	})
 	ps.Handle(priv.OpVMsStreamingPublish, func(_ context.Context, raw json.RawMessage) (any, error) {
 		stub.rec(priv.OpVMsStreamingPublish, raw)

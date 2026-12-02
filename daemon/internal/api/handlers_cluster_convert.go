@@ -44,6 +44,7 @@ func (s *Server) ClusterConvertRoutes(c *convert.Converter, st *storagesvc.Servi
 	m := s.mux
 	m.Handle("GET /api/v1/cluster/convert/{kind}/{id}", s.admin(s.handleConvertCheck))
 	m.Handle("POST /api/v1/cluster/convert/{kind}/{id}", s.admin(s.handleConvertToHA))
+	m.Handle("GET /api/v1/cluster/workloads/{kind}/{id}/local", s.admin(s.handleConvertLocalCheck))
 	m.Handle("POST /api/v1/cluster/workloads/{kind}/{id}/local", s.admin(s.handleConvertToLocal))
 	m.Handle("GET /api/v1/cluster/conversions", s.admin(s.handleConversions))
 	m.Handle("POST /api/v1/cluster/conversions/{conv}/undo", s.admin(s.handleConversionUndo))
@@ -152,6 +153,32 @@ func (s *Server) handleConvertToHA(w http.ResponseWriter, r *http.Request, u *au
 	}
 	s.record(r, u, "cluster.ha.convert", string(ref.Kind)+":"+ref.ID, "success", "job "+j.ID)
 	writeJSON(w, http.StatusAccepted, JobAccepted{Job: j, Warnings: []string{}})
+}
+
+// handleConvertLocalCheck says whether a cluster workload can be made
+// local again onto this server (an app's shared folders, decisions
+// 530-532); it only reads.
+func (s *Server) handleConvertLocalCheck(w http.ResponseWriter, r *http.Request, _ *auth.User) {
+	ref, ok := workloadRef(r)
+	if !ok {
+		writeError(w, http.StatusNotFound, "not_found", "no such workload")
+		return
+	}
+	pool := r.URL.Query().Get("pool")
+	if pool != "" && (len(pool) > 64 || strings.ContainsAny(pool, "/ \t\n")) {
+		writeError(w, http.StatusBadRequest, "invalid", "bad pool name")
+		return
+	}
+	c, ok := s.converter(w)
+	if !ok {
+		return
+	}
+	rd, err := c.LocalCheck(r.Context(), ref, pool)
+	if err != nil {
+		writeConvertError(s, w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rd)
 }
 
 // ToLocalRequest makes a cluster workload local again on this server.

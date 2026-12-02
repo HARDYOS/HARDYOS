@@ -423,6 +423,12 @@ func (m *Manager) HALocal(ctx context.Context, a HAAdoptArgs) error {
 	if err := m.rewriteResolved(ia, a.From); err != nil {
 		return err
 	}
+	// Its shared folders came back with it (decision 530): this server's
+	// own now, mounted here; its compose file still names the storage
+	// server's (as compute servers mount them).
+	if err := m.rewriteShareBinds(ctx, ia, a.Shares, m.Shares, "this server's shared folders aren't available here"); err != nil {
+		return err
+	}
 	_, err = m.resolved(ctx, ia)
 	return err
 }
@@ -432,6 +438,16 @@ func (m *Manager) HALocal(ctx context.Context, a HAAdoptArgs) error {
 // must be named, with the folder this server had it in, and must be
 // mounted from the storage server now.
 func (m *Manager) rewriteShares(ctx context.Context, ia *installedApp, old map[string]string) error {
+	if !ia.remote {
+		return Problems{"shared folders on cluster storage aren't available here"}
+	}
+	return m.rewriteShareBinds(ctx, ia, old, m.sharesFor(ia), "shared folders on cluster storage aren't available here")
+}
+
+// rewriteShareBinds rewrites every shared folder the app was given from
+// the folder it was named by (old, by id: every one must be named) to
+// where res resolves it now.
+func (m *Manager) rewriteShareBinds(ctx context.Context, ia *installedApp, old map[string]string, res ShareResolver, unavailable string) error {
 	want := shareLevels(ia.state.Shares)
 	if len(old) != len(want) {
 		return Problems{fmt.Sprintf("%s uses %d shared folders; %d were named", ia.manifest.Name, len(want), len(old))}
@@ -439,9 +455,8 @@ func (m *Manager) rewriteShares(ctx context.Context, ia *installedApp, old map[s
 	if len(want) == 0 {
 		return nil
 	}
-	res := m.sharesFor(ia)
-	if res == nil || !ia.remote {
-		return Problems{"shared folders on cluster storage aren't available here"}
+	if res == nil {
+		return Problems{unavailable}
 	}
 	b, err := readStateFile(ia.meta(resolvedFile))
 	if err != nil {

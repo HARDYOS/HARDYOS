@@ -43,6 +43,10 @@ type Service struct {
 	// Signer is the running cluster core (its key signs this node's
 	// assertions and rejoin statements); nil uses M's when M has one.
 	Signer func() Signer
+	// ShareTasks names this server's backup and replication tasks by the
+	// shared folders in them (a folder in one isn't moved off this server,
+	// decision 532); nil: none known.
+	ShareTasks func(ctx context.Context) map[string][]string
 
 	authState
 

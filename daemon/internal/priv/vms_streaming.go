@@ -9,6 +9,12 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/vms"
 )
 
+// StreamingClashesResult lists the port sets published VMs running here
+// share (vms.streaming.clashes).
+type StreamingClashesResult struct {
+	Clashes []vms.StreamingClash `json:"clashes"`
+}
+
 // VMNetBird tells the VM engine this server's NetBird interface, address
 // and network, from root's own NetBird client (never from hardyd), for
 // forwarding game streaming to NetBird peers (decision 404). Answers are

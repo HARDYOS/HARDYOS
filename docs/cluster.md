@@ -414,8 +414,7 @@ compute server of a cluster.
   working (make them again on the storage server). **Undo** puts this
   server's shared folders back as they were (the storage server's copies
   go aside: kept until you delete them if they were shared from there).
-  An app whose shared folders moved stays highly available: **Make local
-  again** refuses it.
+  **Make local again** brings them back with the app (below).
 - **If the conversion stopped after the app was shut down** (a crash),
   **Abandon** starts the app again when it ran before (decision 504: the
   state is recorded with the app's hold), as giving up does.
@@ -446,7 +445,23 @@ compute server of a cluster.
   workload to a compute server's own pool: it stops, its storage and
   snapshots are copied there, it leaves the cluster (no failover any
   more) and runs there; the cluster copy is kept until it has run there,
-  then for 24 hours.
+  then for 24 hours. An app's **shared folders** come back with it
+  (decisions 530-534): they are copied while people still use them, then
+  taken out of the cluster and out of use on the storage server (File
+  Manager, SMB, NFS, SFTP and WebDAV let go; it waits while a file is
+  open) for the last changes, set up on the chosen server (not shared
+  yet), and only once the storage server's copies are put aside does the
+  chosen server share them, under the same names. The dialog lists them
+  and says why one can't come back: another cluster app or another app on
+  the storage server uses it, one of the storage server's backup or
+  replication tasks includes it (take it out first, back it up from the
+  new server afterwards), the chosen server has a shared folder with its
+  name or id, its permissions name domain accounts and that server isn't
+  in the same domain, or there isn't room. The storage server's copies are
+  kept like the app's. If it fails before the app left the cluster,
+  everything goes back as it was by itself (the folders used in the
+  cluster again, the app started again); **Abandon** also deletes what was
+  copied. After the app left the cluster it only goes forward: try again.
 - **HA VMs** keep their snapshot schedule (the storage server takes the
   snapshots), may publish game streaming (the server running the VM
   forwards it; it can't move live while published), and **Save as

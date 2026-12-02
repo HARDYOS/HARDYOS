@@ -176,6 +176,13 @@ type fakePriv struct {
 	// domain ("" not joined).
 	shareList []shares.Share
 	realm     string
+	// appShares are a cluster app's shared folders (apps.ha.check);
+	// shareAdoptFail fails adopting a shared folder here; freeBytes is the
+	// apps pool's free space; lastAdopt the app's adopt here.
+	appShares      []apps.HAShare
+	shareAdoptFail bool
+	freeBytes      uint64
+	lastAdopt      *priv.HAAdoptArgs
 }
 
 func (p *fakePriv) Call(_ context.Context, op string, args, out any) error {
@@ -205,8 +212,12 @@ func (p *fakePriv) Call(_ context.Context, op string, args, out any) error {
 		_ = json.Unmarshal(b, &a)
 		if a.Conv != "" {
 			t := hacopy.Tree{}
+			pre := ""
+			if a.Kind == hacopy.KindShare {
+				pre = "share:" + a.ID + "/"
+			}
 			for _, c := range []string{"", "disk0"} {
-				if l := p.incoming[c]; len(l) > 0 {
+				if l := p.incoming[pre+c]; len(l) > 0 {
 					t.Exists = true
 					t.Datasets = append(t.Datasets, hacopy.TreeDataset{Child: c, Snaps: snaps(l...)})
 				}
@@ -253,6 +264,11 @@ func (p *fakePriv) Call(_ context.Context, op string, args, out any) error {
 		var a hacopy.ParkArgs
 		_ = json.Unmarshal(b, &a)
 		p.parkCalls = append(p.parkCalls, a)
+		if a.Kind == hacopy.KindShare && a.Side == hacopy.SideLocal && p.appShares != nil {
+			// A "make local" putting this server's held copy aside.
+			p.r.log("aside share " + a.ID)
+			return set(hacopy.ParkResult{Pool: "tank", Name: "share-" + a.ID + "-1"})
+		}
 		if p.parked && a.Conv != "" && a.Conv == p.parkConv {
 			// Root's idempotent answer: the copy this conversion parked.
 			return set(hacopy.ParkResult{Pool: "tank", Name: "vm-web-1", Existing: true})
@@ -309,9 +325,33 @@ func (p *fakePriv) Call(_ context.Context, op string, args, out any) error {
 		}
 		return nil
 	case hacopy.OpAdopt:
+		var a priv.HAAdoptArgs
+		_ = json.Unmarshal(b, &a)
+		if a.Kind == hacopy.KindShare {
+			if p.shareAdoptFail {
+				return errors.New("zfs rename: dataset is busy")
+			}
+			if a.Share == nil || a.Side != hacopy.SideLocal {
+				return errors.New("a shared folder is adopted with its settings")
+			}
+			p.r.log("adopt share " + a.ID)
+			return set(hacopy.AdoptResult{Dataset: "tank/shares/" + a.ID})
+		}
+		p.lastAdopt = &a
 		p.r.log("adopt local")
 		p.parked = false
 		return set(hacopy.AdoptResult{Dataset: "tank/vms/web"})
+	case priv.OpAppsStatus:
+		return set(apps.Overview{Configured: true, Pool: "tank"})
+	case priv.OpAppsHACheck:
+		return set(apps.HACheckResult{ID: "jellyfin", Name: "Jellyfin", Shares: p.appShares, Problems: []string{}})
+	case "zfs.pools":
+		return set([]map[string]any{{"name": "tank", "freeBytes": p.freeBytes}})
+	case hacopy.OpAbort:
+		var a hacopy.AbortArgs
+		_ = json.Unmarshal(b, &a)
+		p.r.log("abort " + string(a.Kind) + " " + a.ID)
+		return nil
 	case hacopy.OpStream:
 		if strings.Contains(string(b), "recv") {
 			p.mu.Unlock()
@@ -343,7 +383,9 @@ func (p *fakePriv) Call(_ context.Context, op string, args, out any) error {
 	case priv.OpSharesHAHold:
 		var a shares.HAHoldArgs
 		_ = json.Unmarshal(b, &a)
-		if a.Release {
+		if a.Release && a.Adopted {
+			p.r.log("share here " + a.ID)
+		} else if a.Release {
 			p.r.log("release share " + a.ID)
 		} else {
 			p.r.log("hold share " + a.ID)
@@ -376,9 +418,13 @@ func (p *fakePriv) CallFile(_ context.Context, op string, args, out any) (*os.Fi
 			defer p.recvs.Done()
 			got, _ := io.ReadAll(pr)
 			pr.Close()
+			key := a.Child
+			if a.Kind == hacopy.KindShare {
+				key = "share:" + a.ID + "/" + a.Child
+			}
 			if string(got) == "zfs stream" {
 				p.mu.Lock()
-				p.incoming[a.Child] = append(p.incoming[a.Child], a.Label)
+				p.incoming[key] = append(p.incoming[key], a.Label)
 				p.mu.Unlock()
 			}
 		}()
@@ -422,6 +468,15 @@ type fakeStorage struct {
 	cancels        int
 	// sharesInfo is the storage server's shared folders and domain.
 	sharesInfo *storagesvc.HASharesInfo
+	// shareCluster: SetShareCluster proposes storage.share; shareSnaps
+	// are the storage server's shared folders' snapshots; holdFail fails
+	// holding one; shareParks are the shared folders parked there.
+	shareCluster bool
+	shareSnaps   map[string][]string
+	holdFail     string
+	shareParks   []storagesvc.HARequest
+	holders      map[string]string // shared folder -> the conversion holding it
+	snapFail     int               // HAShareSnapshot fails while > 0
 }
 
 func (s *fakeStorage) HAPool(context.Context) (string, error) { return "nas", nil }
@@ -436,6 +491,12 @@ func (s *fakeStorage) HAOpenRecv(_ context.Context, r storagesvc.HAStreamRequest
 	return &storagesvc.HAStreamOpened{Token: tok, Stream: "rs"}, nil
 }
 func (s *fakeStorage) HAOpenSend(_ context.Context, r storagesvc.HAStreamRequest) (*storagesvc.HAStreamOpened, error) {
+	if r.Workload.Kind == hacopy.KindShare {
+		if r.Pool == "" {
+			return nil, errors.New("name the shared folder's pool")
+		}
+		return &storagesvc.HAStreamOpened{Token: "send", Stream: "ss"}, nil
+	}
 	p := s.r.w.Snapshot().Placements[r.Workload]
 	if p == nil || p.State != cluster.PlacementStopped || p.Requested != cluster.RequestStopped {
 		return nil, errors.New("must be a stopped cluster workload")
@@ -449,6 +510,12 @@ func (s *fakeStorage) HATree(_ context.Context, r storagesvc.HARequest) (*hacopy
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := &hacopy.Tree{}
+	if r.Workload.Kind == hacopy.KindShare && r.Conv == "" && s.shareCluster {
+		// One of the storage server's shared folders (make local).
+		t.Exists = true
+		t.Datasets = append(t.Datasets, hacopy.TreeDataset{Child: "", Snaps: snaps(append([]string{"auto1"}, s.shareSnaps[r.Workload.ID]...)...), Used: 1 << 20})
+		return t, nil
+	}
 	src := s.incoming
 	if r.Conv == "" {
 		src = s.cluster
@@ -505,6 +572,15 @@ func (s *fakeStorage) HAPark(_ context.Context, r storagesvc.HARequest) (*hacopy
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.parks = append(s.parks, r)
+	if r.Workload.Kind == hacopy.KindShare && s.shareCluster {
+		// "Make local": only one this conversion holds (out of the cluster).
+		if s.r.w.Snapshot().ClusterShares[r.Workload.ID] != nil || !r.RefuseChanged || r.Expect != "" {
+			return nil, errors.New("refused")
+		}
+		s.shareParks = append(s.shareParks, r)
+		s.r.log("park storage share " + r.Workload.ID)
+		return &hacopy.ParkResult{Pool: "nas", Name: "share-" + r.Workload.ID + "-2"}, nil
+	}
 	if s.parkFail > 0 {
 		s.parkFail--
 		s.r.log("park storage failed")
@@ -531,8 +607,79 @@ func (s *fakeStorage) HAShares(context.Context) (*storagesvc.HASharesInfo, error
 	}
 	return &storagesvc.HASharesInfo{Shares: []storagesvc.HAShareName{}}, nil
 }
-func (s *fakeStorage) HAShareRelease(context.Context, storagesvc.HARequest) error     { return nil }
-func (s *fakeStorage) SetShareCluster(context.Context, storagesvc.ShareRequest) error { return nil }
+func (s *fakeStorage) HAShareRelease(context.Context, storagesvc.HARequest) error { return nil }
+func (s *fakeStorage) SetShareCluster(_ context.Context, r storagesvc.ShareRequest) error {
+	if !s.shareCluster {
+		return nil
+	}
+	sh := cluster.ClusterShare{ID: r.ID, Pool: r.Pool, Dataset: r.Pool + "/shares/" + r.ID, MountPath: cluster.RemoteMountRoot + "/" + r.Pool + "/shares/" + r.ID,
+		Path: "/mnt/" + r.Pool + "/shares/" + r.ID, FSID: "1234567890"}
+	if r.In {
+		s.r.log("share in cluster " + r.ID)
+	} else {
+		s.r.log("share out of cluster " + r.ID)
+	}
+	return s.r.w.Propose("nas", cluster.CmdShareCluster, state.ShareClusterBody{Share: sh, In: r.In})
+}
+func (s *fakeStorage) HAShareHold(_ context.Context, r storagesvc.HARequest) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !r.Release && s.r.w.Snapshot().ClusterShares[r.Workload.ID] != nil {
+		return errors.New("still used in the cluster")
+	}
+	if !r.Release && s.holdFail != "" {
+		return errors.New(s.holdFail)
+	}
+	if r.Release && r.Removed && s.r.w.Snapshot().Placements[cluster.WorkloadRef{Kind: cluster.KindApp, ID: r.App}] == nil {
+		return errors.New("its app isn't a cluster workload any more")
+	}
+	// One conversion's hold at a time, let go of only by it (shares.HAHold).
+	if s.holders == nil {
+		s.holders = map[string]string{}
+	}
+	cur := s.holders[r.Workload.ID]
+	switch {
+	case !r.Release && cur != "" && cur != r.Conv, r.Release && cur != "" && cur != r.Conv:
+		return errors.New("another conversion holds that shared folder")
+	case r.Release && cur == "":
+		return nil
+	case r.Release:
+		delete(s.holders, r.Workload.ID)
+	default:
+		s.holders[r.Workload.ID] = r.Conv
+	}
+	if s.sharesInfo != nil {
+		for i := range s.sharesInfo.Shares {
+			if s.sharesInfo.Shares[i].ID == r.Workload.ID {
+				s.sharesInfo.Shares[i].Mounted = r.Release
+			}
+		}
+	}
+	if r.Release {
+		s.r.log("storage release share " + r.Workload.ID)
+	} else {
+		s.r.log("storage hold share " + r.Workload.ID)
+	}
+	return nil
+}
+func (s *fakeStorage) HAShareSnapshot(_ context.Context, r storagesvc.HARequest) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r.Destroy {
+		s.r.log("storage drop snapshot " + r.Name)
+		return nil
+	}
+	if s.snapFail > 0 {
+		s.snapFail--
+		return errors.New("the storage server didn't answer")
+	}
+	if s.shareSnaps == nil {
+		s.shareSnaps = map[string][]string{}
+	}
+	s.shareSnaps[r.Workload.ID] = append(s.shareSnaps[r.Workload.ID], r.Name)
+	s.r.log("storage share snapshot " + r.Name)
+	return nil
+}
 func (s *fakeStorage) SwitchAppMode(context.Context, storagesvc.ModeRequest) (*storagesvc.ModeResult, error) {
 	return nil, errors.New("not here")
 }

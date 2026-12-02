@@ -348,6 +348,7 @@ func run(log *slog.Logger, httpsAddr, httpAddr, tlsDir, dbPath, privSocket, webR
 		}
 		go handler.RunHostnames(ctx)      // per-app hostnames: state and certificate renewals
 		go handler.RunNetBirdStandby(ctx) // NetBird standby: sync schedule and stale alerts
+		go handler.RunStreamingHeal(ctx)  // game streaming: port sets two VMs share after a failover
 	}
 
 	var servers []*http.Server

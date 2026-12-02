@@ -29,14 +29,35 @@ func HACopyShares(r *hacopy.Root, m *shares.Manager, hooks []ShareHook) {
 	r.ShareTaken = m.Taken
 }
 
-// RegisterShareHold adds shares.ha.hold.
-func RegisterShareHold(s *Server, m *shares.Manager, hooks []ShareHook) {
+// RegisterShareHold adds shares.ha.hold. exported (the storage server's
+// san.Root.ShareInUse; nil elsewhere) reports a shared folder still
+// exported to compute servers: it is never held then (decision 531), so
+// a folder in use in the cluster can't be taken from under its apps.
+func RegisterShareHold(s *Server, m *shares.Manager, hooks []ShareHook, exported func(ctx context.Context, pool, id string) (bool, error)) {
 	if m == nil {
 		return
 	}
 	s.Handle(OpSharesHAHold, typed(func(ctx context.Context, a shares.HAHoldArgs) (any, error) {
 		if err := shares.ValidID(a.ID); err != nil {
 			return nil, sharesErr(err)
+		}
+		if !a.Release && exported != nil {
+			l, err := m.List(ctx)
+			if err != nil {
+				return nil, sharesErr(err)
+			}
+			for _, sh := range l {
+				if sh.ID != a.ID {
+					continue
+				}
+				busy, err := exported(ctx, sh.Pool, sh.ID)
+				if err != nil {
+					return nil, Errorf(CodeFailed, "%v", err)
+				}
+				if busy {
+					return nil, Errorf(CodeBusy, "%s is still used in the cluster (exported to compute servers); take it out of the cluster first", sh.Name)
+				}
+			}
 		}
 		if !a.Release {
 			// SMB closes it (its open files too), NFS stops exporting it,

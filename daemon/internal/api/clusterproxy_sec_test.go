@@ -85,6 +85,7 @@ func TestClusterAdminMay(t *testing.T) {
 		{"POST", "/api/v1/cluster/convert/vm/web", true},
 		{"GET", "/api/v1/cluster/convert/app/notes", true},
 		{"POST", "/api/v1/cluster/workloads/vm/web/local", true},
+		{"GET", "/api/v1/cluster/workloads/app/notes/local", true},
 		{"POST", "/api/v1/cluster/conversions/abc/undo", true},
 		{"POST", "/api/v1/cluster/kept/delete", true},
 		{"GET", "/api/v1/cluster/ha/failovers", true},

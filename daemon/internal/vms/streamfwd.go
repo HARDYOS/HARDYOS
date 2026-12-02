@@ -591,7 +591,7 @@ func (m *Manager) StreamingInfo(ctx context.Context, id string) (*StreamingInfo,
 		if all, err := m.all(ctx); err == nil {
 			for _, o := range all {
 				if o.spec.ID != id && o.spec.StreamingSetUp() && o.spec.Streaming.Remote && o.spec.Streaming.Slot == sp.Slot && m.state(ctx, o.spec.ID) == "running" {
-					info.Problem = fmt.Sprintf("%s uses the same streaming ports on this server, so neither is forwarded; turn publishing off and on again for one of them to give it other ports", o.spec.Name)
+					info.Problem = fmt.Sprintf("%s uses the same streaming ports on this server, so neither is forwarded until HardyOS moves one of them to other ports (it does as soon as one's Sunshine answers; the notifications say why when it can't)", o.spec.Name)
 				}
 			}
 		}
@@ -762,12 +762,8 @@ func (m *Manager) desiredForwards(ctx context.Context) ([]StreamForward, error) 
 	if err != nil {
 		return nil, err
 	}
-	var pub []*stored
-	for _, st := range all {
-		if st.spec.StreamingSetUp() && st.spec.Streaming.Remote && len(st.spec.Streaming.Peers) > 0 && m.state(ctx, st.spec.ID) == "running" {
-			pub = append(pub, st)
-		}
-	}
+	pub := m.publishedRunning(ctx, all)
+	m.streamSince(pub)
 	if len(pub) == 0 {
 		return nil, nil
 	}

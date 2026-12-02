@@ -354,6 +354,62 @@ func (s *Service) ApproveSpec(ctx context.Context, w cluster.WorkloadRef, actor 
 	return nil
 }
 
+// ApprovedHere says whether a workload is placed on this server with its
+// stored settings the approved ones (nil), so a change root makes to them
+// now can be approved exactly (decision 538); otherwise why not.
+func (s *Service) ApprovedHere(ctx context.Context, w cluster.WorkloadRef) error {
+	if !s.Member() {
+		return ErrNotMember
+	}
+	p, ok := s.Parts.Membership.State().Placement(w)
+	self, _ := s.Parts.Membership.Self()
+	if !ok || p == nil || p.Owner != self.ID {
+		return fmt.Errorf("%s isn't placed on this server", w.ID)
+	}
+	h, err := s.SpecHash(ctx, w)
+	if err != nil {
+		return err
+	}
+	if h != p.SpecHash {
+		return errors.New("its stored settings aren't the approved ones (save its settings first)")
+	}
+	return nil
+}
+
+// ApproveTransition records exactly one change of a workload's settings
+// that root made itself (a game streaming port set moved after a
+// failover, decision 536): only when it is placed here, its approved
+// settings are still before and its stored ones hash to after; anything
+// else isn't approved (save the settings again).
+func (s *Service) ApproveTransition(ctx context.Context, w cluster.WorkloadRef, before, after string, actor cluster.Actor) error {
+	if !s.Member() {
+		return ErrNotMember
+	}
+	p, ok := s.Parts.Membership.State().Placement(w)
+	self, _ := s.Parts.Membership.Self()
+	if !ok || p == nil || p.Owner != self.ID {
+		return fmt.Errorf("%s isn't placed on this server", w.ID)
+	}
+	if p.SpecHash == after {
+		return nil
+	}
+	if p.SpecHash != before {
+		return errors.New("its approved settings changed meanwhile; save its settings again")
+	}
+	h, err := s.SpecHash(ctx, w)
+	if err != nil {
+		return err
+	}
+	if h != after {
+		return errors.New("its stored settings aren't root's own change; save its settings again")
+	}
+	if err := s.propose(ctx, cluster.CmdWorkloadSpec, state.WorkloadSpecSet{Workload: w, Generation: p.Generation, SpecHash: h}, actor); err != nil {
+		return err
+	}
+	s.audit("cluster.spec.approved", string(w.Kind)+":"+w.ID, h)
+	return nil
+}
+
 func bootID() string {
 	b, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil {

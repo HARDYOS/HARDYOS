@@ -104,6 +104,11 @@ type Storage interface {
 	// in or out of the cluster.
 	HAShares(ctx context.Context) (*storagesvc.HASharesInfo, error)
 	HAShareRelease(ctx context.Context, r storagesvc.HARequest) error
+	// Shared folders going back with an app made local again (decisions
+	// 530-534): holding one of the storage server's (or letting go of the
+	// hold), and its conversion snapshots there.
+	HAShareHold(ctx context.Context, r storagesvc.HARequest) error
+	HAShareSnapshot(ctx context.Context, r storagesvc.HARequest) error
 	SetShareCluster(ctx context.Context, r storagesvc.ShareRequest) error
 	SwitchAppMode(ctx context.Context, r storagesvc.ModeRequest) (*storagesvc.ModeResult, error)
 	Attach(ctx context.Context, ws cluster.WorkloadStorage, g cluster.Grant) (*cluster.Attachment, error)
