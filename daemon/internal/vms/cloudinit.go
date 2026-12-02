@@ -106,9 +106,12 @@ func (m *Manager) writeSeed(ctx context.Context, st *stored) error {
 }
 
 // qemuOwned reports whether a state file may belong to QEMU's user: the
-// generated discs only QEMU reads (decision 141).
+// generated discs only QEMU reads (decision 141), and the NVRAM, which
+// libvirt gives QEMU while the VM runs and gives back when it stops, so a
+// server that went down with the VM running (an update's restart, a power
+// cut) finds it still QEMU's (decision 522).
 func (m *Manager) qemuOwned(name string, uid uint32) bool {
-	if name != seedFile {
+	if name != seedFile && name != "nvram.fd" {
 		return false
 	}
 	q, err := m.qemuUID()

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/hardyos/hardyos/daemon/internal/rootfile"
 )
 
 // A VM's folder can come back from a backup: a link as its NVRAM or seed
@@ -46,5 +48,48 @@ func TestCheckStateFilesRefusesLinks(t *testing.T) {
 	}
 	if err := m.checkStateFiles(st); err == nil {
 		t.Error("tpm as a link to a folder was accepted")
+	}
+}
+
+// A server that went down while a UEFI VM ran (an update's restart, a power
+// cut) finds the NVRAM still QEMU's, as libvirt left it: the VM must start
+// again. Other owners and hard links are still refused (decision 522).
+func TestCheckStateFilesNVRAMLeftToQEMU(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root to change owners")
+	}
+	rootfile.Enforce = true
+	defer func() { rootfile.Enforce = false }()
+	root := t.TempDir()
+	m := &Manager{Root: root, QEMUUser: func() (uint32, error) { return 64055, nil }}
+	st := &stored{dir: "/vm"}
+	dir := filepath.Join(root, "vm")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	nv := filepath.Join(dir, "nvram.fd")
+	if err := os.WriteFile(nv, []byte("nv"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chown(nv, 64055, 64055); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.checkStateFiles(st); err != nil {
+		t.Fatalf("NVRAM left to QEMU: %v", err)
+	}
+	if err := os.Chown(nv, 1234, 1234); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.checkStateFiles(st); err == nil {
+		t.Fatal("NVRAM owned by someone else was accepted")
+	}
+	if err := os.Chown(nv, 64055, 64055); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(nv, filepath.Join(root, "other")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.checkStateFiles(st); err == nil {
+		t.Fatal("a hard-linked NVRAM was accepted")
 	}
 }
