@@ -242,13 +242,20 @@ func (c *Converter) StartToHA(ctx context.Context, p ToHAParams, confirm string,
 }
 
 // Refused lists why a conversion can't start.
-type Refused struct{ Problems []string }
+type Refused struct {
+	Problems []string
+	// Local: "Make local again" refused.
+	Local bool
+}
 
 func (e *Refused) Error() string {
 	if len(e.Problems) == 1 {
 		return e.Problems[0]
 	}
 	out := "it can't be made highly available now:"
+	if e.Local {
+		out = "it can't be made local again now:"
+	}
 	for _, p := range e.Problems {
 		out += " " + p + ";"
 	}

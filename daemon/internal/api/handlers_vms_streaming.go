@@ -566,6 +566,8 @@ func (s *Server) registerVMStreamingJobs(m *jobs.Manager, pc *priv.Client) {
 		}
 		return map[string]any{"unpaired": true}, nil
 	}})
+	// A clash of port sets after a failover heals itself (decision 535).
+	m.Register(jobs.Kind{Name: JobKindVMStreamReslot, AdminOnly: true, LockKey: vmLock, Run: s.runStreamReslot(pc)})
 	m.Register(jobs.Kind{Name: JobKindVMStreamRemote, AdminOnly: true, LockKey: vmLock, Run: func(jc *jobs.Context) (any, error) {
 		var p vmStreamRemoteJob
 		if err := jc.Params(&p); err != nil {

@@ -353,8 +353,14 @@ learns the other ports from Sunshine, so each one is forwarded to the
 same number in the VM. A VM whose streaming was set up before this can
 use the standard ports only (its firewall rule covers only that web
 page's port). Two published HA VMs with the same set that end up on one
-server after a failover aren't forwarded until one is published again
-(turn it off and on: it gets a free set).
+server after a failover aren't forwarded at first; within a minute
+HardyOS moves one of them to a free set by itself (decisions 535-537):
+the one that was on that server first keeps its ports, the other's
+Sunshine is moved as when it is published, both are forwarded again, and
+a notification gives the moved VM's new Moonlight address (add the server
+again in Moonlight with it). When neither VM can be moved (it can't be
+reached yet, or its streaming was set up before port sets) or no set is
+free, both stay unforwarded and the notification says why.
 
 ### A VM HardyOS didn't set up
 

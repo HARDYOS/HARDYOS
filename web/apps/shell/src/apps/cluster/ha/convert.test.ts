@@ -31,6 +31,10 @@ describe("conversions", () => {
     expect(canAbandon(conv({ phase: "copy", state: "running" }))).toBe(false);
     expect(canAbandon(conv({ direction: "local", phase: "copy" }))).toBe(true);
     expect(canAbandon(conv({ direction: "local", phase: "remove" }))).toBe(false);
+    // An app's shared folders going back (decision 534): before the cluster forgets it.
+    expect(canAbandon(conv({ direction: "local", phase: "share-adopt" }))).toBe(true);
+    expect(canAbandon(conv({ direction: "local", phase: "share-release" }))).toBe(false);
+    expect(canUndo(conv({ direction: "local", phase: "share-release" }))).toBe(false);
   });
   it("undoes a failed conversion to cluster storage once the local copy was put aside", () => {
     expect(canUndo(conv({ phase: "start" }))).toBe(true);

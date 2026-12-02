@@ -36,6 +36,10 @@ const (
 type HAAdoptArgs struct {
 	hacopy.AdoptArgs
 	From string `json:"from,omitempty"`
+	// Shares are, for an app coming back with its shared folders (decision
+	// 530), the folder its compose file names each one by (the storage
+	// server's, as compute servers mount it), by id.
+	Shares map[string]string `json:"shares,omitempty"`
 }
 
 // ParkedListResult lists parked copies.
@@ -133,7 +137,7 @@ func RegisterHACopy(s *Server, r *hacopy.Root, vmm *vms.Manager, am *apps.Manage
 			case a.Kind == cluster.KindVM && vmm != nil:
 				err = vmm.HALocalSpec(ctx, a.ID, a.Pool)
 			case a.Kind == cluster.KindApp && am != nil:
-				err = am.HALocal(ctx, apps.HAAdoptArgs{ID: a.ID, From: a.From})
+				err = am.HALocal(ctx, apps.HAAdoptArgs{ID: a.ID, From: a.From, Shares: a.Shares})
 			}
 		}
 		return res, haErr(err)

@@ -6935,7 +6935,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Whether a cluster workload can be made local again onto this server, and why not (an app's shared folders come back with it, each refused with its reason; decisions 530-532) */
+        get: operations["checkClusterLocal"];
         put?: never;
         /** Make a cluster workload local again on this server - stop it, copy its storage (and snapshots) to this server's pool, remove it from the cluster, run it here (confirm = its name; a job) */
         post: operations["makeClusterLocal"];
@@ -12488,6 +12489,25 @@ export interface components {
             }[];
             /** @description What changes for the people using its shared folders */
             notes?: string[];
+            open?: components["schemas"]["ClusterConversion"];
+        };
+        ClusterLocalReadiness: {
+            workload: {
+                /** @enum {string} */
+                kind: "vm" | "app";
+                id: string;
+            };
+            name: string;
+            problems: string[];
+            /** @description The shared folders an app takes back from the storage server (decision 530) */
+            shares: {
+                id: string;
+                name: string;
+                sizeBytes: number;
+                write: boolean;
+            }[];
+            /** @description What changes for the people using its shared folders */
+            notes: string[];
             open?: components["schemas"]["ClusterConversion"];
         };
         ClusterKeptCopy: {
@@ -23320,6 +23340,36 @@ export interface operations {
         responses: {
             202: components["responses"]["JobAccepted"];
             400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    checkClusterLocal: {
+        parameters: {
+            query?: {
+                /** @description This server's pool (VMs) */
+                pool?: string;
+            };
+            header?: never;
+            path: {
+                kind: "vm" | "app";
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The readiness */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterLocalReadiness"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

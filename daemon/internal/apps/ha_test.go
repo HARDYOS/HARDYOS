@@ -101,7 +101,9 @@ func TestHAHoldRecordsTheState(t *testing.T) {
 // The folders of the shared folders that moved with an app (decision 500)
 // are only shares/<id> folders.
 func TestValidSharePath(t *testing.T) {
-	for p, ok := range map[string]bool{"/mnt/tank/shares/media": true, "/tank/shares/media": true, "/mnt/tank/apps/media": false,
+	// (The storage server's folder as compute servers mount it is what an
+	// app coming back names, decision 530.)
+	for p, ok := range map[string]bool{"/mnt/tank/shares/media": true, "/tank/shares/media": true, "/mnt/hc/nas/shares/media": true, "/mnt/tank/apps/media": false,
 		"/mnt/tank/shares/media/sub": false, "mnt/tank/shares/media": false, "/mnt/tank/shares/../shares/media": false, "/mnt/tank/shares/other": false} {
 		if (validSharePath(p, "media") == nil) != ok {
 			t.Errorf("%s: %v", p, !ok)

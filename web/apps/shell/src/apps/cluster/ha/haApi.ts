@@ -157,6 +157,22 @@ export async function makeHA(kind: WorkloadKind, id: string, body: { priority?: 
   return r.job;
 }
 
+export type LocalReadiness = S["ClusterLocalReadiness"];
+
+/**
+ * Whether a cluster workload can be made local again onto node (its own
+ * API): an app's shared folders come back with it, each refused with its
+ * reason (decisions 530-532).
+ */
+export const useLocalCheck = (node: string, kind: WorkloadKind, id: string, pool: string | undefined, enabled = true) =>
+  useQuery<LocalReadiness>({
+    queryKey: ["cluster", "local", node, kind, id, pool ?? ""],
+    queryFn: () =>
+      unwrap(nodeApi(node).GET("/cluster/workloads/{kind}/{id}/local", { params: { path: { kind, id }, query: pool ? { pool } : {} } })),
+    enabled: enabled && node !== "",
+    retry: false,
+  });
+
 /** Make a cluster workload local again on node (its own API, through this server). */
 export async function makeLocal(node: string, kind: WorkloadKind, id: string, body: { pool?: string; confirm: string }): Promise<Job> {
   const r = await unwrap(nodeApi(node).POST("/cluster/workloads/{kind}/{id}/local", { params: { path: { kind, id } }, body }));
@@ -228,12 +244,20 @@ export const CONVERSION_PHASE: Record<string, string> = {
   snapshot: "Snapshot",
   remove: "Removing from the cluster",
   "park-storage": "Putting the cluster copy aside",
+  "share-copy": "Copying its shared folders",
+  "share-hold": "Taking its shared folders out of use",
+  "share-final": "Final copy of its shared folders",
+  "share-adopt": "Setting up its shared folders here",
+  "share-release": "Sharing its shared folders from here",
   done: "Done",
 };
 
 /** Whether a failed conversion only copied so far (it can be abandoned). */
 export function canAbandon(c: Conversion): boolean {
-  const early = c.direction === "ha" ? ["check", "copy", "stop", "final", "adopt"] : ["check", "stop", "mode", "snapshot", "copy"];
+  const early =
+    c.direction === "ha"
+      ? ["check", "copy", "stop", "final", "adopt"]
+      : ["check", "share-copy", "stop", "mode", "snapshot", "copy", "share-hold", "share-final", "share-adopt"];
   return c.state === "failed" && early.includes(c.phase);
 }
 

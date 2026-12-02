@@ -219,6 +219,8 @@ port).
 
 ## Not done
 
+Both done since in docs/plans/cluster-leftovers.md (decisions 530-539):
+
 - Moving a shared folder back with "Make local again" (refused instead).
 - A failover can bring two published HA VMs with one port set onto one
   server; they aren't forwarded until one is published again (no

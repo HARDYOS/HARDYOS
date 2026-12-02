@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"slices"
@@ -38,7 +39,61 @@ const (
 	// PathAppShares is the shared folders a cluster app placed on that
 	// member uses (make local refuses apps that use any).
 	PathAppShares = "ha/app-shares"
+	// PathOpen is whether that member has an unfinished conversion of a
+	// workload (a "make local" refuses one open elsewhere, decision 538).
+	PathOpen = "ha/open"
 )
+
+// OpenInfo is a member's unfinished conversion of a workload, if any.
+type OpenInfo struct {
+	Open      bool   `json:"open"`
+	Conv      string `json:"conv,omitempty"`
+	Direction string `json:"direction,omitempty"`
+	Phase     string `json:"phase,omitempty"`
+}
+
+// openElsewhere refuses when another member has an unfinished conversion
+// of w (two servers converting one workload could each take the other's
+// shared folders out from under it, decision 538). strict: a member that
+// doesn't answer is a refusal too (an app with shared folders); otherwise
+// it is left out.
+func (c *Converter) openElsewhere(ctx context.Context, w cluster.WorkloadRef, strict bool) error {
+	self, err := c.Cluster.Self()
+	if err != nil {
+		return err
+	}
+	snap := c.snapshot()
+	ids := make([]cluster.NodeID, 0, len(snap.Nodes))
+	for id, n := range snap.Nodes {
+		if id == self.ID || n.Role != cluster.RoleCompute || n.State == cluster.NodeRemoved {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		if c.Peers == nil {
+			if strict {
+				return errors.New("the other servers can't be asked whether they are converting it")
+			}
+			return nil
+		}
+		var out OpenInfo
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := c.Peers.Call(cctx, id, http.MethodGet, cluster.PeerPathPrefix+PathOpen+"?kind="+string(w.Kind)+"&id="+w.ID, nil, &out)
+		cancel()
+		if err != nil {
+			if strict {
+				return fmt.Errorf("can't tell whether %s is converting it too (%v); try again once it answers", id, err)
+			}
+			continue
+		}
+		if out.Open {
+			return fmt.Errorf("%s has an unfinished conversion of it (%s); resume or abandon it there first", id, out.Phase)
+		}
+	}
+	return nil
+}
 
 // ownKept lists this server's own parked copies.
 func (c *Converter) ownKept(ctx context.Context) ([]hacopy.Parked, error) {
@@ -131,6 +186,30 @@ func (c *Converter) RegisterPeer(mux cluster.PeerMux) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(l)
+	}))
+	mux.Handle("GET "+cluster.PeerPathPrefix+PathOpen, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !member(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		q := r.URL.Query()
+		kind := cluster.WorkloadKind(q.Get("kind"))
+		id := q.Get("id")
+		if (kind != cluster.KindVM && kind != cluster.KindApp) || !appIDRE.MatchString(id) {
+			http.Error(w, "bad workload", http.StatusBadRequest)
+			return
+		}
+		out := OpenInfo{}
+		rec, err := c.open(r.Context(), cluster.WorkloadRef{Kind: kind, ID: id})
+		if err != nil {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if rec != nil {
+			out = OpenInfo{Open: true, Conv: rec.ID, Direction: rec.Direction, Phase: rec.Phase}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(out)
 	}))
 	mux.Handle("GET "+cluster.PeerPathPrefix+PathAppShares, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !member(r) {
