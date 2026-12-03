@@ -1151,3 +1151,120 @@ func TestPendingRemovalMatchesAnchor(t *testing.T) {
 		t.Fatalf("another account's pending removal held alice's copy back: %+v", l)
 	}
 }
+
+func (w *world) logLen() int {
+	w.l.mu.Lock()
+	defer w.l.mu.Unlock()
+	return len(w.l.entries)
+}
+
+// A passkey of this server's own whose credential id was removed from the
+// cluster for another account is never proposed: the applier would skip
+// it, and each commit would wake the server to propose it again (fourth
+// review).
+func TestNoMigrateLoopOnRemovedID(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	ctx := context.Background()
+	users, _ := aliceEverywhere(w)
+	c1 := w.srv["c1"]
+	var cid, pub []byte
+	var created string
+	if err := c1.db.QueryRow(`SELECT credential_id, public_key, created_at FROM user_webauthn WHERE user_id = ?`, users["c1"].ID).Scan(&cid, &pub, &created); err != nil {
+		t.Fatal(err)
+	}
+	l := list(t, w.srv["nas"], users["nas"])
+	if err := w.srv["nas"].p.Remove(ctx, users["nas"].ID, l[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	w.tick()
+	// bob (another directory object) has a passkey of c1's own with that id.
+	bob := w.user(c1, "bob", true, otherGUID, false)
+	if _, err := c1.db.Exec(`INSERT INTO user_webauthn (user_id, credential_id, public_key, sign_count, transports, attestation_format, flags, rp_id, name, created_at, anchor)
+		VALUES (?, ?, ?, 0, '[]', 'none', 5, ?, 'Key', ?, ?)`, bob.ID, cid, pub, base, created, otherGUID); err != nil {
+		t.Fatal(err)
+	}
+	w.tick()
+	before := w.logLen()
+	for i := 0; i < 3; i++ {
+		w.tick()
+	}
+	if n := w.logLen() - before; n != 0 {
+		t.Fatalf("idle ticks committed %d entries", n)
+	}
+}
+
+// An old pending removal of a credential id for another account doesn't
+// swallow this account's removal of it (fourth review).
+func TestPendingRemovalPerAnchor(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	ctx := context.Background()
+	users, phone := aliceEverywhere(w)
+	c1 := w.srv["c1"]
+	var cid []byte
+	if err := c1.db.QueryRow(`SELECT credential_id FROM user_webauthn WHERE user_id = ?`, users["c1"].ID).Scan(&cid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c1.db.Exec(`INSERT INTO passkey_sync_removed (credential_id, anchor, done, created_at) VALUES (?, ?, 1, ?)`, cid, otherGUID, store.Now()); err != nil {
+		t.Fatal(err)
+	}
+	c1.own = "elsewhere.example.net"
+	w.tick()
+	l := list(t, c1, users["c1"])
+	if err := c1.p.RemoveKeepingFactor(ctx, users["c1"], l[0].ID, base); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := c1.p.PendingRemovals(ctx); len(r) != 1 || r[0].Anchor != aliceGUID {
+		t.Fatalf("alice's removal was swallowed: %+v", r)
+	}
+	c1.own = base
+	w.tick()
+	w.tick()
+	for _, id := range []string{"nas", "c1", "c2"} {
+		if l := list(t, w.srv[id], users[id]); len(l) != 0 {
+			t.Fatalf("%s still has the removed passkey: %+v", id, l)
+		}
+	}
+	if _, err := w.passwordless(c1, phone); err == nil {
+		t.Fatal("the removed passkey signs in on c1")
+	}
+}
+
+// A dormant copy removed here keeps its passkey's creation time, and a
+// later purge of the anchor (well after the passkey was made) finishes the
+// pending removal; a purge right after it doesn't, given clock skew
+// (fourth review).
+func TestPendingRemovalUsesCreatedTime(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	ctx := context.Background()
+	users, _ := aliceEverywhere(w)
+	c1 := w.srv["c1"]
+	c1.own = "elsewhere.example.net"
+	w.tick()
+	var copyCreated string
+	if err := c1.db.QueryRow(`SELECT created_at FROM user_webauthn WHERE user_id = ?`, users["c1"].ID).Scan(&copyCreated); err != nil {
+		t.Fatal(err)
+	}
+	l := list(t, c1, users["c1"])
+	if err := c1.p.RemoveKeepingFactor(ctx, users["c1"], l[0].ID, base); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := c1.p.PendingRemovals(ctx)
+	if len(r) != 1 || r[0].Created.IsZero() || !r[0].Created.Equal(store.ParseTime(copyCreated)) {
+		t.Fatalf("the passkey's creation time wasn't kept: %+v (copy %s)", r, copyCreated)
+	}
+	w.must(w.srv["nas"].m, cluster.CmdPasskeyPurge, state.PasskeyPurgeBody{Anchor: aliceGUID})
+	c1.svc.Tick(ctx)
+	if r, _ := c1.p.PendingRemovals(ctx); len(r) != 1 {
+		t.Fatalf("a purge within the clock-skew margin counted: %+v", r)
+	}
+	if _, err := c1.db.Exec(`UPDATE passkey_sync_removed SET passkey_created = ?`, store.FormatTime(time.Now().Add(-time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	c1.svc.Tick(ctx)
+	if r, _ := c1.p.PendingRemovals(ctx); len(r) != 0 {
+		t.Fatalf("a purge after the passkey was made didn't finish the removal: %+v", r)
+	}
+}

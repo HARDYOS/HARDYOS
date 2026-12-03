@@ -390,11 +390,23 @@ func PasskeyGone(ps *cluster.PasskeyState, id []byte, anchor string, created tim
 	if ps == nil {
 		return false
 	}
-	if r, ok := ps.Removed[CredKey(id)]; ok && r.Anchor == anchor {
+	if r, ok := ps.Removed[CredKey(id)]; ok && r.Anchor != "" && r.Anchor == anchor {
 		return true
 	}
 	t, ok := ps.Purged[anchor]
 	return ok && !created.IsZero() && !created.After(t)
+}
+
+// PasskeyBlocked reports whether passkey.migrate would skip the passkey
+// (the cautious reading the applier uses: its id removed for any account,
+// or its anchor purged after it was made or at an unknown time). A server
+// must not propose what the applier would refuse: the commit would wake
+// it to propose it again, forever (decision 560).
+func PasskeyBlocked(ps *cluster.PasskeyState, id []byte, anchor string, created time.Time) bool {
+	if ps == nil {
+		return false
+	}
+	return gonePasskey(ps, &cluster.SyncedPasskey{ID: id, Anchor: anchor, Created: created})
 }
 
 // gonePasskey reports whether p was removed (for any account) or its

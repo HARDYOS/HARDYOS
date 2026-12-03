@@ -420,6 +420,14 @@ func TestPasskeyTombstoneLegacyDecode(t *testing.T) {
 	if PasskeyGone(&ps, []byte{1, 2, 3}, anchorA, time.Time{}) || !PasskeyGone(&ps, []byte{4, 5, 6}, anchorA, time.Time{}) {
 		t.Fatal("evidence from tombstones")
 	}
+	// A legacy record (no anchor) is never evidence, even for "".
+	if PasskeyGone(&ps, []byte{1, 2, 3}, "", time.Time{}) {
+		t.Fatal("an anchorless record counted")
+	}
+	// Sharing reads it cautiously: blocked for any account.
+	if !PasskeyBlocked(&ps, []byte{1, 2, 3}, anchorB, time.Time{}) || !PasskeyBlocked(&ps, []byte{4, 5, 6}, anchorB, time.Time{}) {
+		t.Fatal("PasskeyBlocked")
+	}
 	// Purge evidence needs the passkey's creation time.
 	ps.Purged = map[string]time.Time{anchorB: time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)}
 	if PasskeyGone(&ps, credID(9), anchorB, time.Time{}) || PasskeyGone(&ps, credID(9), anchorB, time.Date(2026, 1, 6, 0, 0, 0, 0, time.UTC)) ||
