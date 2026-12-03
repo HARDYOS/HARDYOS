@@ -6,8 +6,10 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
 
@@ -78,15 +80,87 @@ func TestPasskeyBaseAndMembers(t *testing.T) {
 	h.mustRefuse(c1.sign(t, cluster.CmdPasskeyMember, PasskeyMemberBody{Base: pkBase, Desktop: "nas"}), "already serves")
 	h.mustApply(c1.sign(t, cluster.CmdPasskeyMember, PasskeyMemberBody{Base: pkBase, Desktop: "c1"}))
 	h.mustApply(nas.sign(t, cluster.CmdPasskeyAdd, PasskeyAddBody{Cred: newCred(t, 1, anchorA)}))
+	// A change made from a stale view (or a second change at once) is
+	// refused: From must be the current base (decision 562).
+	h.mustRefuse(nas.sign(t, cluster.CmdPasskeyBase, PasskeyBaseBody{Base: "new.example.net", From: "", Confirm: pkBase}), "changed meanwhile")
+	// With shared passkeys the current base must be confirmed in the entry.
+	h.mustRefuse(nas.sign(t, cluster.CmdPasskeyBase, PasskeyBaseBody{Base: "new.example.net", From: pkBase}), "confirm")
+	h.mustRefuse(nas.sign(t, cluster.CmdPasskeyBase, PasskeyBaseBody{Base: "", From: pkBase, Confirm: "other.example.net"}), "confirm")
+	// A removed one is remembered across the change (decision 560).
+	h.mustApply(nas.sign(t, cluster.CmdPasskeyAdd, PasskeyAddBody{Cred: newCred(t, 2, anchorA)}))
+	h.mustApply(nas.sign(t, cluster.CmdPasskeyRemove, PasskeyRemoveBody{Anchor: anchorA, IDs: [][]byte{credID(2)}}))
 	// A new base starts over: passkeys of the old one don't work under it.
-	h.mustApply(nas.sign(t, cluster.CmdPasskeyBase, PasskeyBaseBody{Base: "new.example.net"}))
+	h.mustApply(nas.sign(t, cluster.CmdPasskeyBase, PasskeyBaseBody{Base: "new.example.net", From: pkBase, Confirm: pkBase}))
 	ps := h.f.Snapshot().Passkeys
 	if ps.Base != "new.example.net" || len(ps.Creds) != 0 || len(ps.Members) != 0 {
 		t.Fatalf("after a new base: %+v", ps)
 	}
-	h.mustApply(nas.sign(t, cluster.CmdPasskeyBase, PasskeyBaseBody{Base: ""}))
-	if h.f.Snapshot().Passkeys != nil {
-		t.Fatal("sharing off keeps state")
+	if _, ok := ps.Removed[CredKey(credID(2))]; !ok {
+		t.Fatal("the base change forgot what was removed")
+	}
+	// No shared passkeys: no confirmation needed, From still is.
+	h.mustApply(nas.sign(t, cluster.CmdPasskeyBase, PasskeyBaseBody{Base: "", From: "new.example.net"}))
+	if ps := h.f.Snapshot().Passkeys; ps == nil || ps.Base != "" || len(ps.Removed) != 1 {
+		t.Fatalf("sharing off: %+v", ps)
+	}
+	h.mustApply(nas.sign(t, cluster.CmdPasskeyBase, PasskeyBaseBody{Base: pkBase, From: ""}))
+}
+
+// Nothing removed or purged comes back through passkey.migrate: a server
+// that left and rejoins, or kept copies under another base (decision
+// 560). A passkey made after its anchor's purge can be shared.
+func TestPasskeyTombstones(t *testing.T) {
+	h, nas, c1, _ := sharedCluster(t)
+	stolen := newCred(t, 1, anchorA)
+	h.mustApply(nas.sign(t, cluster.CmdPasskeyAdd, PasskeyAddBody{Cred: stolen}))
+	h.mustApply(nas.sign(t, cluster.CmdPasskeyRemove, PasskeyRemoveBody{Anchor: anchorA, IDs: [][]byte{credID(1)}}))
+	old := newCred(t, 2, anchorB)
+	h.mustApply(nas.sign(t, cluster.CmdPasskeyAdd, PasskeyAddBody{Cred: old}))
+	h.mustApply(nas.sign(t, cluster.CmdPasskeyPurge, PasskeyPurgeBody{Anchor: anchorB}))
+	purgedAt := h.f.Snapshot().Passkeys.Purged[anchorB]
+	if purgedAt.IsZero() {
+		t.Fatal("the purge wasn't recorded")
+	}
+	// c1 still holds both (it left before, now it is back) and shares them.
+	old.Created = purgedAt.Add(-time.Hour)
+	unknown := newCred(t, 3, anchorB) // when it was made: unknown
+	later := newCred(t, 4, anchorB)
+	later.Created = purgedAt.Add(time.Hour)
+	h.mustApply(c1.sign(t, cluster.CmdPasskeyMigrate, PasskeyMigrateBody{Creds: []cluster.SyncedPasskey{stolen, old, unknown, later}}))
+	if h.cred(1) != nil || h.cred(2) != nil || h.cred(3) != nil {
+		t.Fatal("a removed or purged passkey came back")
+	}
+	if h.cred(4) == nil {
+		t.Fatal("a passkey made after the purge wasn't shared")
+	}
+	h.mustRefuse(c1.sign(t, cluster.CmdPasskeyAdd, PasskeyAddBody{Cred: stolen}), "was removed")
+	ps := h.f.Snapshot().Passkeys
+	if !PasskeyGone(ps, credID(1), anchorA, time.Time{}) || !PasskeyGone(ps, credID(9), anchorB, purgedAt.Add(-time.Minute)) ||
+		PasskeyGone(ps, credID(4), anchorB, later.Created) {
+		t.Fatal("PasskeyGone")
+	}
+	// A purge with nothing shared is remembered too.
+	h.mustApply(nas.sign(t, cluster.CmdPasskeyBase, PasskeyBaseBody{Base: "", From: pkBase, Confirm: pkBase}))
+	h.mustApply(nas.sign(t, cluster.CmdPasskeyPurge, PasskeyPurgeBody{Anchor: anchorSI}))
+	if ps := h.f.Snapshot().Passkeys; ps == nil || ps.Purged[anchorSI].IsZero() {
+		t.Fatalf("purge without sharing: %+v", ps)
+	}
+}
+
+// The tombstones are bounded: the oldest go first, the same on every node.
+func TestPasskeyTombstoneBound(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	var m map[string]time.Time
+	for i := 0; i < MaxPasskeyTombstones+3; i++ {
+		m = tombstone(m, fmt.Sprintf("k%05d", i), t0.Add(time.Duration(i)*time.Second))
+	}
+	if len(m) != MaxPasskeyTombstones {
+		t.Fatalf("%d tombstones", len(m))
+	}
+	for i := 0; i < 3; i++ {
+		if _, ok := m[fmt.Sprintf("k%05d", i)]; ok {
+			t.Fatal("the oldest weren't forgotten first")
+		}
 	}
 }
 
@@ -230,7 +304,8 @@ func TestPasskeyMigrateMergeAndConflict(t *testing.T) {
 	// The same passkey from c1 (a retry) merges: the higher counter wins.
 	same := a
 	same.SignCount = 7
-	// The same credential id with another key is turned off, not taken.
+	// The same credential id with another key or account isn't taken, and
+	// the shared one is left alone (decision 561).
 	evil := newCred(t, 2, anchorB)
 	h.mustApply(nas.sign(t, cluster.CmdPasskeyAdd, PasskeyAddBody{Cred: evil}))
 	forged := newCred(t, 2, anchorB) // new key
@@ -242,7 +317,7 @@ func TestPasskeyMigrateMergeAndConflict(t *testing.T) {
 	if p := h.cred(1); p.SignCount != 7 || p.CloneWarning != nil {
 		t.Fatalf("merge: %+v", p)
 	}
-	if p := h.cred(2); p.CloneWarning == nil || !bytes.Equal(p.PublicKey, evil.PublicKey) {
+	if p := h.cred(2); p.CloneWarning != nil || !bytes.Equal(p.PublicKey, evil.PublicKey) || p.Anchor != anchorB {
 		t.Fatalf("conflict: %+v", p)
 	}
 	if h.cred(3) != nil {

@@ -516,6 +516,15 @@ type PasskeyState struct {
 	// Handles: directory anchor -> the user handle new passkeys of that
 	// account are made with.
 	Handles map[string][]byte `json:"handles,omitempty"`
+	// Removed: credential ids (as Creds' keys) removed from the state,
+	// with when; Purged: directory anchors whose passkeys were purged,
+	// with when. Nothing listed comes back through passkey.migrate (a
+	// server that left and rejoins, or kept a copy under another base),
+	// and a server's copy of a listed passkey goes (decision 560).
+	// Bounded: the oldest are forgotten first. They outlive a change of
+	// the base.
+	Removed map[string]time.Time `json:"removed,omitempty"`
+	Purged  map[string]time.Time `json:"purged,omitempty"`
 }
 
 // PasskeyMember is a member taking part in shared passkeys.

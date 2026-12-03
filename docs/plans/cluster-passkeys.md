@@ -134,6 +134,22 @@ a pending purge.
 - Sessions of an account that lost a passkey removed on another member end
   on this one too.
 
+## 8a. Review of #55 (decisions 560-562)
+
+- Copies go only on positive evidence (a removal or purge tombstone in
+  the state, or a removal here); anything else keeps the copy *dormant*
+  (`user_webauthn.dormant`): it never signs in, still counts as a factor.
+  Unknown state is not an empty one.
+- Tombstones `Removed` (credential ids) and `Purged` (anchors, with time)
+  in `PasskeyState`, 5000 each, kept across base changes; `passkey.migrate`
+  and `passkey.add` respect them. Leaving detaches every copy
+  (`detached_at`) instead of deleting any; detached rows are never shared
+  again automatically.
+- A credential-id clash never turns someone else's passkey off.
+- `passkey.base` carries `from` and `confirm`, checked by the applier.
+- Purges get their own proposal budget; the per-account limiter prunes.
+- No app is served at a member's desktop label under the shared base.
+
 ## 9. Tests
 
 - `cluster/state`: validation, base/member rules, counters across

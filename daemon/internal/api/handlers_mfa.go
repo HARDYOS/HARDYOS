@@ -57,6 +57,7 @@ func (s *Server) newMFA() {
 	s.appPw = &auth.AppPasswords{DB: s.cfg.DB}
 	s.challenges = &auth.Challenges{}
 	s.passkeys = &auth.Passkeys{DB: s.cfg.DB, Ceremonies: &auth.Ceremonies{}, Notify: s.passkeyNotify}
+	s.passkeys.Actor = s.pkActorFor
 	s.pkOpts = &auth.LoginLimiter{MaxFailures: 30, Window: 5 * time.Minute, Lockout: 5 * time.Minute}
 }
 

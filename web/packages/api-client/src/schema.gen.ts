@@ -7631,10 +7631,10 @@ export interface components {
              */
             scope: "cluster" | "server";
             /**
-             * @description Why a passkey works on this server only: a local account (each server's own); not in a cluster; the cluster doesn't share passkeys; this server's base domain isn't the shared one; made for another base; the account must sign in with its password once; being shared now
+             * @description Why a passkey works on this server only: a local account (each server's own); not in a cluster; the cluster doesn't share passkeys; this server's base domain isn't the shared one; made for another base; the account must sign in with its password once; being shared now. With scope cluster, dormant: a shared passkey this server can't confirm with the cluster now; it doesn't sign in here but still counts as the account's second factor (decision 560)
              * @enum {string}
              */
-            scopeReason?: "local_account" | "no_cluster" | "not_shared" | "other_base" | "old_base" | "anchor_unknown" | "pending";
+            scopeReason?: "local_account" | "no_cluster" | "not_shared" | "other_base" | "old_base" | "anchor_unknown" | "pending" | "dormant";
         };
         PasskeyList: {
             passkeys: components["schemas"]["Passkey"][];
@@ -13111,6 +13111,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description `passkey_cluster_unreachable`: the cluster couldn't confirm a shared passkey (or this server's copy is dormant, decision 560); use the authenticator app, a recovery code or another passkey */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     loginEnrollPasskey: {
@@ -13230,6 +13239,15 @@ export interface operations {
             409: components["responses"]["Conflict"];
             /** @description Too many failed sign-ins; see Retry-After */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `passkey_cluster_unreachable`: the cluster couldn't confirm a shared passkey (or this server's copy is dormant, decision 560); use the authenticator app, a recovery code or another passkey. Not counted as a failed sign-in */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13889,6 +13907,24 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             404: components["responses"]["NotFound"];
+            /** @description `rate_limited`: too many passkey changes for the account (decision 559); see Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `no_quorum` or `passkey_cluster_unreachable`: the account's shared passkeys can't be removed from every server now; nothing changed (decision 554) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     issueTwoFactorSetupCode: {
@@ -14009,6 +14045,24 @@ export interface operations {
             };
             400: components["responses"]["Invalid"];
             404: components["responses"]["NotFound"];
+            /** @description `rate_limited`: too many passkey changes for the account (decision 559); see Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `no_quorum` or `passkey_cluster_unreachable`: the account's shared passkeys can't be removed from every server now; nothing changed (decision 554) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listJobs: {
@@ -22700,7 +22754,7 @@ export interface operations {
                 "application/json": {
                     /** @description A base domain like home.example.net; empty stops sharing */
                     base: string;
-                    /** @description The current base */
+                    /** @description The current base, when shared passkeys would be removed. The cluster checks it again in the entry itself (decision 562) */
                     confirm?: string;
                 };
             };
@@ -22718,7 +22772,15 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            409: components["responses"]["Conflict"];
+            /** @description `base_changed`: the shared base changed meanwhile (this server's view was behind, or another change came first): look again and retry; `confirm_required`: shared passkeys exist and the current base wasn't confirmed; `refused` or `not_member` otherwise */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };

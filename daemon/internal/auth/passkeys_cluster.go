@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"time"
@@ -36,8 +37,11 @@ func (p *Passkeys) clusterReady() error {
 // refused here too, and a server that can't reach the cluster refuses it
 // (decision 555).
 func (p *Passkeys) usedShared(ctx context.Context, uid int64, row *pkRow, cred *webauthn.Credential, o Origin, passwordless bool, _ string) (*Passkey, error) {
-	if p.Cluster == nil {
+	if p.Cluster == nil || row.dormant {
 		return nil, ErrPasskeyStale
+	}
+	if p.Actor != nil {
+		ctx = p.Actor(ctx, uid)
 	}
 	err := p.Cluster.Used(ctx, row.credID, row.anchor, cred.Authenticator.SignCount, passwordless)
 	if errors.Is(err, ErrPasskeyCloned) {
@@ -109,10 +113,23 @@ func (p *Passkeys) PurgeUser(ctx context.Context, uid int64) error {
 		anchors[a] = true
 	}
 	rows.Close()
-	if st := p.Cluster.Status(ctx); st.InCluster && st.Base != "" {
+	st := p.Cluster.Status(ctx)
+	if st.InCluster && st.Base != "" {
 		if a, err := p.currentAnchor(ctx, uid); err == nil && a != "" {
 			anchors[a] = true
 		}
+	}
+	if !st.InCluster && len(anchors) > 0 {
+		// Copies of a cluster this server can't see (removed from it, or
+		// its state not read yet): purged once it can be, never copied
+		// here again (as hardyctl reset-2fa does).
+		now := store.FormatTime(p.now())
+		for a := range anchors {
+			if _, err := p.DB.ExecContext(ctx, `INSERT OR IGNORE INTO passkey_sync_pending (anchor, created_at) VALUES (?, ?)`, a, now); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	for a := range anchors {
 		if err := p.Cluster.Purge(ctx, a); err != nil {
@@ -222,67 +239,79 @@ func timeArg(t *time.Time) any {
 	return store.FormatTime(*t)
 }
 
-// ApplySynced makes this server's copies match view (decision 553): one
-// copy per shared passkey whose anchor is the recorded anchor of exactly
-// one domain account row here (none recorded: no copy; the account signs
-// in with its password once), none for anchors with a pending purge, and
-// none at all when this server doesn't take part. A passkey of this
-// server's own with the same credential id becomes the copy when it is
-// the same account's with the same key; otherwise it is turned off (the
-// same id can't honestly be two passkeys). Returns the accounts that lost
-// a passkey removed from the cluster (their sessions end).
+// ApplySynced makes this server's copies match view (decisions 553,
+// 560): one copy per shared passkey whose anchor is the recorded anchor
+// of exactly one domain account row here, none for anchors with a
+// pending purge or passkeys removed here while the cluster couldn't be
+// told. A copy goes only on positive evidence: the cluster says it was
+// removed (or its anchor purged after it was made), or this server
+// removed it. Any other copy it can't confirm now (not taking part, the
+// anchor not mapped, missing from the state without a record) stays,
+// dormant: it never signs in but still counts as the account's second
+// factor. A passkey of this server's own with the same credential id
+// becomes the copy when it is the same account's with the same key;
+// otherwise the shared one isn't copied and the own one is left alone
+// (decision 561). Returns the accounts that lost a copy because its
+// passkey left the cluster (their sessions end, as for a removal here),
+// and the shared passkeys refused for a clashing credential id.
 func (p *Passkeys) ApplySynced(ctx context.Context, view SyncView) ([]GoneCopy, error) {
+	p.applyMu.Lock()
+	defer p.applyMu.Unlock()
+	var gone []GoneCopy
+	var clashes []GoneCopy
+	// The recorded anchors come from the sign-in provider on connections
+	// of its own (read before the transaction: a database with one
+	// connection can't read beside it). A re-anchoring meanwhile leaves a
+	// pending purge for the predecessor's anchor, read below under the
+	// write lock, so its passkeys never land on the new owner's row; an
+	// anchor recorded meanwhile is mapped next time.
 	anchors, err := p.recordedAnchors(ctx)
 	if err != nil {
 		return nil, err
 	}
-	pending, err := p.PendingPurges(ctx)
-	if err != nil {
-		return nil, err
-	}
-	skip := map[string]bool{}
-	for _, a := range pending {
-		skip[a] = true
-	}
-	inView := map[string]bool{}
-	for _, c := range view.Creds {
-		inView[string(c.ID)] = true
-	}
-	var gone []GoneCopy
-	now := store.FormatTime(p.now())
-	p.applyMu.Lock()
-	defer p.applyMu.Unlock()
-	// The copies as they are (only ApplySynced adds or changes them, one
-	// at a time). Read before the transaction: a database with one
-	// connection can't read beside it.
-	type copyRow struct {
-		id, uid int64
-		anchor  string
-	}
-	have := map[string]copyRow{}
-	rows, err := p.DB.QueryContext(ctx, `SELECT id, user_id, credential_id, anchor FROM user_webauthn WHERE synced = 1`)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		var c copyRow
-		var cid []byte
-		if err := rows.Scan(&c.id, &c.uid, &cid, &c.anchor); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		have[string(cid)] = c
-	}
-	rows.Close()
-	if !view.Active && len(have) == 0 {
-		return nil, nil
-	}
 	err = immediateTx(ctx, p.DB, func(q txConn) error {
+		gone, clashes = nil, nil
+		// Read under the write lock: nothing changes them meanwhile.
+		skip, err := queryStrings(ctx, q, `SELECT anchor FROM passkey_sync_pending`)
+		if err != nil {
+			return err
+		}
+		removedHere, err := queryStrings(ctx, q, `SELECT credential_id FROM passkey_sync_removed`)
+		if err != nil {
+			return err
+		}
+		type copyRow struct {
+			id, uid int64
+			anchor  string
+			created string
+			dormant bool
+		}
+		have := map[string]copyRow{}
+		rows, err := q.QueryContext(ctx, `SELECT id, user_id, credential_id, anchor, created_at, dormant FROM user_webauthn WHERE synced = 1`)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var c copyRow
+			var cid []byte
+			if err := rows.Scan(&c.id, &c.uid, &cid, &c.anchor, &c.created, &c.dormant); err != nil {
+				rows.Close()
+				return err
+			}
+			have[string(cid)] = c
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
 		keep := map[string]bool{}
 		if view.Active {
 			for _, c := range view.Creds {
+				if skip[c.Anchor] || removedHere[string(c.ID)] {
+					continue
+				}
 				uid, ok := anchors[c.Anchor]
-				if !ok || skip[c.Anchor] {
+				if !ok {
 					continue
 				}
 				tr := c.Transports
@@ -295,7 +324,7 @@ func (p *Passkeys) ApplySynced(ctx context.Context, view SyncView) ([]GoneCopy, 
 				if ex, ok := have[string(c.ID)]; ok {
 					if _, err := q.ExecContext(ctx, `UPDATE user_webauthn SET user_id = ?, public_key = ?, sign_count = ?, aaguid = ?, transports = ?,
 						attestation_format = ?, flags = ?, rp_id = ?, name = ?, passwordless = ?, created_at = ?, last_used_at = ?, clone_warning_at = ?,
-						anchor = ?, handle = ? WHERE id = ?`, append(args, ex.id)...); err != nil {
+						anchor = ?, handle = ?, dormant = 0 WHERE id = ?`, append(args, ex.id)...); err != nil {
 						return err
 					}
 					keep[string(c.ID)] = true
@@ -310,14 +339,15 @@ func (p *Passkeys) ApplySynced(ctx context.Context, view SyncView) ([]GoneCopy, 
 					// This server's own passkey, now shared: it becomes the copy.
 					if _, err := q.ExecContext(ctx, `UPDATE user_webauthn SET user_id = ?, public_key = ?, sign_count = ?, aaguid = ?, transports = ?,
 						attestation_format = ?, flags = ?, rp_id = ?, name = ?, passwordless = ?, created_at = ?, last_used_at = ?, clone_warning_at = ?,
-						anchor = ?, handle = ?, synced = 1 WHERE id = ?`, append(args, ownID)...); err != nil {
+						anchor = ?, handle = ?, synced = 1, dormant = 0, detached_at = NULL WHERE id = ?`, append(args, ownID)...); err != nil {
 						return err
 					}
 					keep[string(c.ID)] = true
 				case err == nil:
-					if _, err := q.ExecContext(ctx, `UPDATE user_webauthn SET clone_warning_at = ? WHERE id = ? AND clone_warning_at IS NULL`, now, ownID); err != nil {
-						return err
-					}
+					// Someone else's passkey here has this credential id: a
+					// credential id proves nothing, so the shared one isn't
+					// copied and the own one stays as it is (decision 561).
+					clashes = append(clashes, GoneCopy{UserID: ownUID, CredID: bytes.Clone(c.ID), Anchor: c.Anchor})
 				case errors.Is(err, sql.ErrNoRows):
 					if _, err := q.ExecContext(ctx, `INSERT INTO user_webauthn (user_id, public_key, sign_count, aaguid, transports, attestation_format, flags,
 						rp_id, name, passwordless, created_at, last_used_at, clone_warning_at, anchor, handle, credential_id, synced)
@@ -334,10 +364,21 @@ func (p *Passkeys) ApplySynced(ctx context.Context, view SyncView) ([]GoneCopy, 
 			if keep[cid] {
 				continue
 			}
+			local := skip[ex.anchor] || removedHere[cid]
+			left := view.Gone != nil && view.Gone([]byte(cid), ex.anchor, store.ParseTime(ex.created))
+			if !local && !left {
+				// Can't tell: kept, dormant (decision 560).
+				if !ex.dormant {
+					if _, err := q.ExecContext(ctx, `UPDATE user_webauthn SET dormant = 1 WHERE id = ?`, ex.id); err != nil {
+						return err
+					}
+				}
+				continue
+			}
 			if _, err := q.ExecContext(ctx, `DELETE FROM user_webauthn WHERE id = ?`, ex.id); err != nil {
 				return err
 			}
-			if view.Active && !inView[cid] {
+			if !local {
 				gone = append(gone, GoneCopy{UserID: ex.uid, CredID: []byte(cid), Anchor: ex.anchor})
 			}
 		}
@@ -346,7 +387,80 @@ func (p *Passkeys) ApplySynced(ctx context.Context, view SyncView) ([]GoneCopy, 
 	if err != nil {
 		return nil, err
 	}
+	for _, c := range clashes {
+		// Once per credential id (ApplySynced runs every few seconds).
+		k := string(c.CredID)
+		if p.clashSeen == nil {
+			p.clashSeen = map[string]bool{}
+		}
+		if p.clashSeen[k] || len(p.clashSeen) > 10000 {
+			continue
+		}
+		p.clashSeen[k] = true
+		if p.Notify != nil {
+			p.Notify(context.WithoutCancel(ctx), PasskeyEvent{UserID: c.UserID, Kind: "shared_clash",
+				Passkey: base64.RawURLEncoding.EncodeToString(c.CredID)})
+		}
+	}
 	return gone, nil
+}
+
+// queryStrings is the set of a one-column query's values.
+func queryStrings(ctx context.Context, q txConn, query string, args ...any) (map[string]bool, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var v []byte
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out[string(v)] = true
+	}
+	return out, rows.Err()
+}
+
+// PendingRemoval is a dormant copy removed here while the cluster
+// couldn't be told (decision 560).
+type PendingRemoval struct {
+	CredID  []byte
+	Anchor  string
+	KeepOne bool
+}
+
+// PendingRemovals lists those still to tell the cluster.
+func (p *Passkeys) PendingRemovals(ctx context.Context) ([]PendingRemoval, error) {
+	rows, err := p.DB.QueryContext(ctx, `SELECT credential_id, anchor, keep_one FROM passkey_sync_removed WHERE done = 0 ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PendingRemoval
+	for rows.Next() {
+		var r PendingRemoval
+		if err := rows.Scan(&r.CredID, &r.Anchor, &r.KeepOne); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ClearRemoval forgets one once the cluster no longer has the passkey.
+func (p *Passkeys) ClearRemoval(ctx context.Context, credID []byte) error {
+	_, err := p.DB.ExecContext(ctx, `DELETE FROM passkey_sync_removed WHERE credential_id = ?`, credID)
+	return err
+}
+
+// KeepRemovedHere stops telling the cluster about one it refused (the
+// administrator's last shared passkey, decision 556): it stays removed
+// here only and is never copied here again.
+func (p *Passkeys) KeepRemovedHere(ctx context.Context, credID []byte) error {
+	_, err := p.DB.ExecContext(ctx, `UPDATE passkey_sync_removed SET done = 1 WHERE credential_id = ?`, credID)
+	return err
 }
 
 // GoneCopy is a copy ApplySynced removed because its passkey left the
@@ -359,9 +473,11 @@ type GoneCopy struct {
 
 // MigrationCandidates are this server's own passkeys of domain accounts
 // made for base that can be shared (decision 557): the account's
-// recorded anchor is the passkey's, no purge is pending for it, and skip
-// (what the cluster already has, or an account at its limit) says no.
-func (p *Passkeys) MigrationCandidates(ctx context.Context, base string, skip func(id []byte, anchor string) bool) ([]ClusterCred, error) {
+// recorded anchor is the passkey's, no purge is pending for it, it isn't
+// a copy kept when this server left a cluster (decision 560), and skip
+// (what the cluster already has, removed or purged, or an account at its
+// limit) says no.
+func (p *Passkeys) MigrationCandidates(ctx context.Context, base string, skip func(id []byte, anchor string, created time.Time) bool) ([]ClusterCred, error) {
 	anchors, err := p.recordedAnchors(ctx)
 	if err != nil {
 		return nil, err
@@ -370,7 +486,7 @@ func (p *Passkeys) MigrationCandidates(ctx context.Context, base string, skip fu
 	if err != nil {
 		return nil, err
 	}
-	rows, err := p.DB.QueryContext(ctx, `SELECT `+pkCols+` FROM user_webauthn WHERE synced = 0 AND rp_id = ? AND anchor != '' ORDER BY id`, base)
+	rows, err := p.DB.QueryContext(ctx, `SELECT `+pkCols+` FROM user_webauthn WHERE synced = 0 AND rp_id = ? AND anchor != '' AND detached_at IS NULL ORDER BY id`, base)
 	if err != nil {
 		return nil, err
 	}
@@ -389,7 +505,7 @@ func (p *Passkeys) MigrationCandidates(ctx context.Context, base string, skip fu
 		if uid, ok := anchors[r.anchor]; !ok || uid != r.userID {
 			continue
 		}
-		if containsString(pending, r.anchor) || (skip != nil && skip(r.credID, r.anchor)) {
+		if containsString(pending, r.anchor) || (skip != nil && skip(r.credID, r.anchor, store.ParseTime(r.created))) {
 			continue
 		}
 		h := r.handle
@@ -417,27 +533,23 @@ func containsString(l []string, s string) bool {
 }
 
 // Detach turns this server's copies into passkeys of its own when it
-// leaves the cluster (decision 557): those made for keepRP (this
-// server's own base, which they keep working under) stay, with their
-// handles; any others stop counting and go. Returns how many stayed and
-// went.
+// leaves the cluster (decisions 557, 560): those made for keepRP (this
+// server's own base) keep working here; the others, like any passkey made
+// for an old base, no longer sign in but still count as the account's
+// second factor. None is deleted, and none is shared again on its own
+// (detached_at). Returns how many keep working and how many don't.
 func (p *Passkeys) Detach(ctx context.Context, keepRP string) (kept, dropped int, err error) {
 	err = immediateTx(ctx, p.DB, func(q txConn) error {
-		if keepRP != "" {
-			res, err := q.ExecContext(ctx, `UPDATE user_webauthn SET synced = 0 WHERE synced = 1 AND rp_id = ?`, keepRP)
-			if err != nil {
-				return err
-			}
-			n, _ := res.RowsAffected()
-			kept = int(n)
-		}
-		res, err := q.ExecContext(ctx, `DELETE FROM user_webauthn WHERE synced = 1`)
-		if err != nil {
+		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_webauthn WHERE synced = 1 AND rp_id = ? AND ? != ''`, keepRP, keepRP).Scan(&kept); err != nil {
 			return err
 		}
-		n, _ := res.RowsAffected()
-		dropped = int(n)
-		return nil
+		var all int
+		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_webauthn WHERE synced = 1`).Scan(&all); err != nil {
+			return err
+		}
+		dropped = all - kept
+		_, err := q.ExecContext(ctx, `UPDATE user_webauthn SET synced = 0, dormant = 0, detached_at = ? WHERE synced = 1`, store.FormatTime(p.now()))
+		return err
 	})
 	return
 }

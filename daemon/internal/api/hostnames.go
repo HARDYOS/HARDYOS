@@ -112,6 +112,11 @@ type hostRuntime struct {
 	codes    map[string]hostCode
 	proxies  map[string]*hostProxy
 	problem  string
+	// members: the desktop labels of the cluster's servers that share
+	// passkeys under the base (read at most every few seconds): no app is
+	// served at one of those names (decision 562).
+	members   map[string]bool
+	membersAt time.Time
 	// cookies are the cookie names each app host's own responses set
 	// (decision 450 amended): a request cookie another app host set and
 	// this one never did was tossed in from a sibling and is dropped.
@@ -175,10 +180,36 @@ func labelFor(appID string) string {
 func (h *hostRuntime) hostURL(appID string) string {
 	active, base, desk := h.snapshot()
 	l := labelFor(appID)
-	if !active || l == desk || (l == appID && hostnames.Reserved(l)) || !cfdns.ValidDomain(l+"."+base) {
+	if !active || l == desk || (l == appID && hostnames.Reserved(l)) || !cfdns.ValidDomain(l+"."+base) || h.memberLabel(l, base) {
 		return ""
 	}
 	return "https://" + l + "." + base
+}
+
+// memberLabel reports whether label is the desktop of a cluster server
+// that shares passkeys under base: that origin belongs to that server's
+// sign-in, so no app is served there, on any server (decision 562).
+func (h *hostRuntime) memberLabel(label, base string) bool {
+	h.mu.Lock()
+	fresh := time.Since(h.membersAt) < 5*time.Second
+	m := h.members
+	h.mu.Unlock()
+	if !fresh {
+		m = map[string]bool{}
+		if c := h.s.cluster; c != nil {
+			if core := c.core(); core != nil && core.Info() != nil {
+				if ps := core.Machine().Snapshot().Passkeys; ps != nil && ps.Base == base {
+					for _, mem := range ps.Members {
+						m[mem.Desktop] = true
+					}
+				}
+			}
+		}
+		h.mu.Lock()
+		h.members, h.membersAt = m, time.Now()
+		h.mu.Unlock()
+	}
+	return m[label]
 }
 
 // frameSrc lets the desktop frame the app hosts.
@@ -478,6 +509,10 @@ func (h *hostRuntime) serve(w http.ResponseWriter, r *http.Request) bool {
 			s.serveDesktop(w, r2)
 			return true
 		}
+	}
+	if h.memberLabel(label, base) {
+		proxyPage(w, http.StatusNotFound, "Nothing here", "This address is another HardyOS server's desktop.")
+		return true
 	}
 	a, ok := h.appForLabel(label)
 	if !ok {

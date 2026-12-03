@@ -97,6 +97,9 @@ describe("passkey wording", () => {
     expect(local("pending").why).toMatch(/Being shared/);
     expect(local("no_cluster").why).toBe("This server isn't in a cluster.");
     expect(local(undefined)).toEqual({ label: "This server only", why: "", cluster: false });
+    // A shared passkey this server can't confirm now (decision 560).
+    const paused = passkeyScopeText({ scope: "cluster", scopeReason: "dormant", rpId: "home.example.net" });
+    expect(paused).toMatchObject({ label: "Paused on this server", cluster: true, why: expect.stringMatching(/still counts as your second factor/) });
   });
 
   it("describes the cluster's passkey sharing", () => {
