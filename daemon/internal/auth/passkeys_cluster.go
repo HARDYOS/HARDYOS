@@ -285,8 +285,24 @@ func (p *Passkeys) ApplySynced(ctx context.Context, view SyncView) ([]GoneCopy, 
 		if err != nil {
 			return err
 		}
-		removedHere, err := queryStrings(ctx, q, `SELECT credential_id FROM passkey_sync_removed`)
+		// Removed here: by credential id and anchor (a colliding id of
+		// another account isn't held back, 561).
+		removedHere := map[string]bool{}
+		rrows, err := q.QueryContext(ctx, `SELECT credential_id, anchor FROM passkey_sync_removed`)
 		if err != nil {
+			return err
+		}
+		for rrows.Next() {
+			var id []byte
+			var a string
+			if err := rrows.Scan(&id, &a); err != nil {
+				rrows.Close()
+				return err
+			}
+			removedHere[string(id)+"\x00"+a] = true
+		}
+		rrows.Close()
+		if err := rrows.Err(); err != nil {
 			return err
 		}
 		type copyRow struct {
@@ -316,7 +332,7 @@ func (p *Passkeys) ApplySynced(ctx context.Context, view SyncView) ([]GoneCopy, 
 		keep := map[string]bool{}
 		if view.Active {
 			for _, c := range view.Creds {
-				if skip[c.Anchor] || removedHere[string(c.ID)] {
+				if skip[c.Anchor] || removedHere[string(c.ID)+"\x00"+c.Anchor] {
 					continue
 				}
 				uid, ok := anchors[c.Anchor]
@@ -373,7 +389,7 @@ func (p *Passkeys) ApplySynced(ctx context.Context, view SyncView) ([]GoneCopy, 
 			if keep[cid] {
 				continue
 			}
-			local := skip[ex.anchor] || removedHere[cid]
+			local := skip[ex.anchor] || removedHere[cid+"\x00"+ex.anchor]
 			left := view.Gone != nil && view.Gone([]byte(cid), ex.anchor, store.ParseTime(ex.created))
 			if !local && !left {
 				// Can't tell: kept, dormant (decision 560).
@@ -438,11 +454,13 @@ type PendingRemoval struct {
 	CredID  []byte
 	Anchor  string
 	KeepOne bool
+	// Created is when the passkey was made (zero: unknown).
+	Created time.Time
 }
 
 // PendingRemovals lists those still to tell the cluster.
 func (p *Passkeys) PendingRemovals(ctx context.Context) ([]PendingRemoval, error) {
-	rows, err := p.DB.QueryContext(ctx, `SELECT credential_id, anchor, keep_one FROM passkey_sync_removed WHERE done = 0 ORDER BY created_at`)
+	rows, err := p.DB.QueryContext(ctx, `SELECT credential_id, anchor, keep_one, passkey_created FROM passkey_sync_removed WHERE done = 0 ORDER BY created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -450,9 +468,11 @@ func (p *Passkeys) PendingRemovals(ctx context.Context) ([]PendingRemoval, error
 	var out []PendingRemoval
 	for rows.Next() {
 		var r PendingRemoval
-		if err := rows.Scan(&r.CredID, &r.Anchor, &r.KeepOne); err != nil {
+		var created string
+		if err := rows.Scan(&r.CredID, &r.Anchor, &r.KeepOne, &created); err != nil {
 			return nil, err
 		}
+		r.Created = store.ParseTime(created)
 		out = append(out, r)
 	}
 	return out, rows.Err()

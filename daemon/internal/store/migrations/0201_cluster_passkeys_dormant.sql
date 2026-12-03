@@ -17,9 +17,12 @@ ALTER TABLE user_webauthn ADD COLUMN detached_at TEXT;
 -- keep_one: the removal must leave the account a usable shared passkey
 -- (an administrator without another factor here, decision 556); done:
 -- the cluster refused it for that reason, so it stays removed here only.
+-- passkey_created: when the passkey was made (the cluster's record of an
+-- anchor purge counts as evidence only against passkeys made before it).
 CREATE TABLE passkey_sync_removed (
-    credential_id BLOB PRIMARY KEY,
-    anchor        TEXT NOT NULL,
+    credential_id   BLOB PRIMARY KEY,
+    anchor          TEXT NOT NULL,
+    passkey_created TEXT NOT NULL DEFAULT '',
     keep_one      INTEGER NOT NULL DEFAULT 0,
     done          INTEGER NOT NULL DEFAULT 0,
     created_at    TEXT NOT NULL

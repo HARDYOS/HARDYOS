@@ -535,6 +535,26 @@ type PasskeyTombstone struct {
 	Anchor string    `json:"anchor"`
 }
 
+// UnmarshalJSON also reads the earlier form, a bare time (an unreleased
+// development state): its anchor is unknown ("").
+func (t *PasskeyTombstone) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '"' {
+		var at time.Time
+		if err := json.Unmarshal(b, &at); err != nil {
+			return err
+		}
+		*t = PasskeyTombstone{At: at}
+		return nil
+	}
+	type plain PasskeyTombstone
+	var p plain
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	*t = PasskeyTombstone(p)
+	return nil
+}
+
 // PasskeyMember is a member taking part in shared passkeys.
 type PasskeyMember struct {
 	Desktop string    `json:"desktop"`

@@ -1223,8 +1223,8 @@ func (p *Passkeys) Remove(ctx context.Context, uid, id int64) error {
 // cluster once it can be (decision 560).
 func deleteLocal(ctx context.Context, q txConn, r *pkRow, now time.Time, keepOne bool) error {
 	if r.synced {
-		if _, err := q.ExecContext(ctx, `INSERT OR IGNORE INTO passkey_sync_removed (credential_id, anchor, keep_one, created_at) VALUES (?, ?, ?, ?)`,
-			r.credID, r.anchor, keepOne, store.FormatTime(now)); err != nil {
+		if _, err := q.ExecContext(ctx, `INSERT OR IGNORE INTO passkey_sync_removed (credential_id, anchor, passkey_created, keep_one, created_at) VALUES (?, ?, ?, ?, ?)`,
+			r.credID, r.anchor, r.created, keepOne, store.FormatTime(now)); err != nil {
 			return err
 		}
 	}

@@ -385,3 +385,45 @@ func TestPasskeyDeterministic(t *testing.T) {
 		t.Fatal("the snapshot doesn't round-trip")
 	}
 }
+
+// The record just made is never the one forgotten, even when its time is
+// older than the account's others (third review).
+func TestPasskeyRemovedKeepsNewest(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	var m map[string]cluster.PasskeyTombstone
+	for i := 0; i < MaxPasskeyTombstones; i++ {
+		m = tombstoneRemoved(m, fmt.Sprintf("k%05d", i), anchorA, t0.Add(time.Hour+time.Duration(i)*time.Second))
+	}
+	m = tombstoneRemoved(m, "late-but-older", anchorA, t0)
+	if _, ok := m["late-but-older"]; !ok || len(m) != MaxPasskeyTombstones {
+		t.Fatalf("the new record was evicted (%d)", len(m))
+	}
+	if _, ok := m["k00000"]; ok {
+		t.Fatal("the oldest other record should have gone")
+	}
+}
+
+// A state from an earlier development head (removal records as bare
+// times) still decodes; a strict evidence check ignores those records.
+func TestPasskeyTombstoneLegacyDecode(t *testing.T) {
+	var ps cluster.PasskeyState
+	raw := `{"base":"home.example.net","removed":{"AQID":"2026-01-01T00:00:00Z","BAUG":{"at":"2026-01-02T00:00:00Z","anchor":"` + anchorA + `"}}}`
+	if err := json.Unmarshal([]byte(raw), &ps); err != nil {
+		t.Fatal(err)
+	}
+	if r := ps.Removed["AQID"]; !r.At.Equal(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)) || r.Anchor != "" {
+		t.Fatalf("legacy record: %+v", r)
+	}
+	if r := ps.Removed["BAUG"]; r.Anchor != anchorA {
+		t.Fatalf("record: %+v", r)
+	}
+	if PasskeyGone(&ps, []byte{1, 2, 3}, anchorA, time.Time{}) || !PasskeyGone(&ps, []byte{4, 5, 6}, anchorA, time.Time{}) {
+		t.Fatal("evidence from tombstones")
+	}
+	// Purge evidence needs the passkey's creation time.
+	ps.Purged = map[string]time.Time{anchorB: time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)}
+	if PasskeyGone(&ps, credID(9), anchorB, time.Time{}) || PasskeyGone(&ps, credID(9), anchorB, time.Date(2026, 1, 6, 0, 0, 0, 0, time.UTC)) ||
+		!PasskeyGone(&ps, credID(9), anchorB, time.Date(2026, 1, 4, 0, 0, 0, 0, time.UTC)) {
+		t.Fatal("purge evidence")
+	}
+}

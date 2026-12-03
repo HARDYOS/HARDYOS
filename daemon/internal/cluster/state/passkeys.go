@@ -348,9 +348,12 @@ func tombstoneRemoved(m map[string]cluster.PasskeyTombstone, key, anchor string,
 	}
 	m[key] = cluster.PasskeyTombstone{At: t, Anchor: anchor}
 	for len(m) > MaxPasskeyTombstones {
+		// The record just made is never the one forgotten.
 		count := map[string]int{}
-		for _, v := range m {
-			count[v.Anchor]++
+		for k, v := range m {
+			if k != key {
+				count[v.Anchor]++
+			}
 		}
 		top, n := "", -1
 		for a, c := range count {
@@ -362,7 +365,7 @@ func tombstoneRemoved(m map[string]cluster.PasskeyTombstone, key, anchor string,
 		var oldT time.Time
 		first := true
 		for k, v := range m {
-			if v.Anchor != top {
+			if v.Anchor != top || k == key {
 				continue
 			}
 			if first || v.At.Before(oldT) || (v.At.Equal(oldT) && k < oldK) {
@@ -377,15 +380,26 @@ func tombstoneRemoved(m map[string]cluster.PasskeyTombstone, key, anchor string,
 // PasskeyGone reports whether the passkey id of anchor, made at created
 // (zero: unknown), was removed from ps or its anchor purged after it was
 // made (decision 560): positive evidence that it left the cluster.
+//
+// As evidence it is strict: a removal counts only if it was this anchor's
+// passkey, and a purge only if the passkey's creation time is known and
+// not after it (zero: no evidence). A purge from before the passkey was
+// made, or a credential id removed for another account, says nothing
+// about this one.
 func PasskeyGone(ps *cluster.PasskeyState, id []byte, anchor string, created time.Time) bool {
 	if ps == nil {
 		return false
 	}
-	return gonePasskey(ps, &cluster.SyncedPasskey{ID: id, Anchor: anchor, Created: created})
+	if r, ok := ps.Removed[CredKey(id)]; ok && r.Anchor == anchor {
+		return true
+	}
+	t, ok := ps.Purged[anchor]
+	return ok && !created.IsZero() && !created.After(t)
 }
 
-// gonePasskey reports whether p was removed or its anchor purged (after
-// it was made, or it says nothing about when): it must not come back.
+// gonePasskey reports whether p was removed (for any account) or its
+// anchor purged (after it was made, or it says nothing about when): for
+// sharing, the cautious reading: it must not come back.
 func gonePasskey(ps *cluster.PasskeyState, p *cluster.SyncedPasskey) bool {
 	if _, ok := ps.Removed[CredKey(p.ID)]; ok {
 		return true

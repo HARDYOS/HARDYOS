@@ -1072,3 +1072,82 @@ func TestLeaveKeepsDormantDormant(t *testing.T) {
 	}
 	needsFactor(t, c1, users["c1"], "after leaving")
 }
+
+// As above, but alice's anchor was purged once before she enrolled the
+// passkey (a reset, a re-anchoring): that purge says nothing about a
+// passkey made after it, so the pending removal stays (third review).
+func TestPendingRemovalSurvivesOldSnapshotAfterPurge(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	ctx := context.Background()
+	users := map[string]*auth.User{}
+	for _, id := range []string{"nas", "c1", "c2"} {
+		users[id] = w.user(w.srv[id], "alice", true, aliceGUID, false)
+	}
+	w.must(w.srv["nas"].m, cluster.CmdPasskeyPurge, state.PasskeyPurgeBody{Anchor: aliceGUID})
+	w.l.mu.Lock()
+	beforeAdd := len(w.l.entries)
+	w.l.mu.Unlock()
+	time.Sleep(5 * time.Millisecond) // the passkey is made after the purge
+	phone := webauthntest.New()
+	w.register(w.srv["nas"], users["nas"], phone, true)
+	w.tick()
+	c1 := w.srv["c1"]
+	c1.own = "elsewhere.example.net"
+	w.tick()
+	dormant(t, c1, users["c1"], 1, "not taking part")
+	l := list(t, c1, users["c1"])
+	if err := c1.p.RemoveKeepingFactor(ctx, users["c1"], l[0].ID, base); err != nil {
+		t.Fatal(err)
+	}
+	w.l.mu.Lock()
+	entries := append([][]byte(nil), w.l.entries[:beforeAdd]...)
+	w.l.mu.Unlock()
+	old := state.New()
+	for i, e := range entries {
+		old.Apply(uint64(i+1), e)
+	}
+	c1.m.appMu.Lock()
+	c1.m.fsm, c1.m.upto, c1.m.lag = old, beforeAdd, true
+	c1.m.appMu.Unlock()
+	c1.own = base
+	c1.svc.Tick(ctx)
+	if r, _ := c1.p.PendingRemovals(ctx); len(r) != 1 {
+		t.Fatalf("an earlier purge counted as evidence: %v", r)
+	}
+	c1.m.lag = false
+	c1.m.catchUp()
+	w.tick()
+	w.tick()
+	for _, id := range []string{"nas", "c1", "c2"} {
+		if l := list(t, w.srv[id], users[id]); len(l) != 0 {
+			t.Fatalf("%s still has the removed passkey: %+v", id, l)
+		}
+	}
+	if _, err := w.passwordless(c1, phone); err == nil {
+		t.Fatal("the removed passkey signs in on c1")
+	}
+}
+
+// A pending removal holds back only that account's copy of a credential
+// id: another account's colliding id is still copied (third review).
+func TestPendingRemovalMatchesAnchor(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	users, _ := aliceEverywhere(w)
+	c1 := w.srv["c1"]
+	var cid []byte
+	if err := c1.db.QueryRow(`SELECT credential_id FROM user_webauthn WHERE user_id = ?`, users["c1"].ID).Scan(&cid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c1.db.Exec(`INSERT INTO passkey_sync_removed (credential_id, anchor, created_at) VALUES (?, ?, ?)`, cid, otherGUID, store.Now()); err != nil {
+		t.Fatal(err)
+	}
+	c1.svc.syncKey = ""
+	if err := c1.svc.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if l := list(t, c1, users["c1"]); len(l) != 1 || l[0].ScopeReason == auth.ScopeDormant {
+		t.Fatalf("another account's pending removal held alice's copy back: %+v", l)
+	}
+}

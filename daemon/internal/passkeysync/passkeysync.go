@@ -585,7 +585,7 @@ func (s *Service) pendingRemovals(ctx context.Context) {
 		if ps != nil {
 			p = ps.Creds[state.CredKey(r.CredID)]
 		}
-		if state.PasskeyGone(ps, r.CredID, r.Anchor, time.Time{}) && (p == nil || p.Anchor != r.Anchor) {
+		if state.PasskeyGone(ps, r.CredID, r.Anchor, r.Created) && (p == nil || p.Anchor != r.Anchor) {
 			// The cluster says it left (removed, or the anchor purged):
 			// done. Only positive evidence counts: a state restored from an
 			// older snapshot may simply not have it yet (decision 560).
