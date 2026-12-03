@@ -597,3 +597,22 @@ func TestHostnamesBindCaps(t *testing.T) {
 		t.Fatalf("over the cap: %d", r.StatusCode)
 	}
 }
+
+// A cluster server's desktop name under the shared passkey base is that
+// server's sign-in origin: no app is served or linked at it (decision
+// 562).
+func TestHostnamesMemberLabelNotAnApp(t *testing.T) {
+	e := newHostsEnv(t)
+	admin := e.activate()
+	h := e.server.hosts
+	h.mu.Lock()
+	h.members, h.membersAt = map[string]bool{"immich": true, "photos": true}, time.Now().Add(time.Hour)
+	h.mu.Unlock()
+	r, b := admin.req("GET", "https://immich.home.example.net/x", nil)
+	if r.StatusCode != http.StatusNotFound || !strings.Contains(b, "another HardyOS server") {
+		t.Fatalf("an app at a member's desktop name: %d %s", r.StatusCode, b)
+	}
+	if u := h.hostURL(photos.AppID); u != "" {
+		t.Fatalf("an app linked at a member's desktop name: %s", u)
+	}
+}

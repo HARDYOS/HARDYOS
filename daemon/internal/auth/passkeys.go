@@ -138,9 +138,14 @@ type ClusterCred struct {
 
 // SyncView is the shared passkeys this server should hold copies of.
 type SyncView struct {
-	// Active: this server takes part; otherwise it holds no copies.
+	// Active: this server takes part and Creds is what the cluster
+	// shares; otherwise its copies are kept, dormant (decision 560).
 	Active bool
 	Creds  []ClusterCred
+	// Gone reports positive evidence that a passkey left the cluster (it
+	// was removed, or its anchor purged after it was made): only then
+	// does a copy go. Nil: no evidence of anything.
+	Gone func(id []byte, anchor string, created time.Time) bool
 }
 
 // Scopes of a passkey: on every cluster server, or this server only.
@@ -158,6 +163,10 @@ const (
 	ScopeOldBase       = "old_base"       // made for another base domain
 	ScopeAnchorUnknown = "anchor_unknown" // sign in with the password once
 	ScopePending       = "pending"        // being shared now
+	// A shared passkey this server can't confirm with the cluster now
+	// (scope cluster): it doesn't sign in here, but still counts as the
+	// account's second factor (decision 560).
+	ScopeDormant = "dormant"
 )
 
 // RP is where a ceremony runs: the relying party id (the base domain) and
@@ -330,7 +339,7 @@ func CeremonyKey(kind, token string) string { return BindHash(kind, token) }
 type PasskeyEvent struct {
 	UserID  int64
 	Passkey string // its name
-	Kind    string // "clone_warning"
+	Kind    string // "clone_warning"; "shared_clash" (Passkey: the credential id)
 	IP      string
 }
 
@@ -352,11 +361,16 @@ type Passkeys struct {
 	// Cluster shares domain accounts' passkeys across the cluster (nil:
 	// every passkey is this server's own).
 	Cluster PasskeyCluster
-	Now     func() time.Time
+	// Actor names uid in ctx for the cluster log's entry of a use (nil:
+	// ctx as it is).
+	Actor func(ctx context.Context, uid int64) context.Context
+	Now   func() time.Time
 
 	once sync.Once
-	// applyMu: one ApplySynced at a time.
-	applyMu sync.Mutex
+	// applyMu: one ApplySynced at a time; clashSeen (under it): shared
+	// passkeys already reported for a clashing credential id.
+	applyMu   sync.Mutex
+	clashSeen map[string]bool
 	// lim counts failed passkey answers per account and place (at home one
 	// bucket, from outside per address), caps per account from outside
 	// across addresses (decision 545).
@@ -453,14 +467,17 @@ type pkRow struct {
 	// handle is the user handle it was made with when that isn't the
 	// account's handle here (nil: the account's).
 	handle []byte
+	// dormant: a copy this server can't confirm with the cluster now: it
+	// never signs in but still counts as a second factor (decision 560).
+	dormant bool
 }
 
-const pkCols = `id, user_id, credential_id, public_key, sign_count, aaguid, transports, attestation_format, flags, rp_id, name, passwordless, created_at, last_used_at, last_used_ip, clone_warning_at, anchor, synced, handle`
+const pkCols = `id, user_id, credential_id, public_key, sign_count, aaguid, transports, attestation_format, flags, rp_id, name, passwordless, created_at, last_used_at, last_used_ip, clone_warning_at, anchor, synced, handle, dormant`
 
 func scanPK(row interface{ Scan(...any) error }) (*pkRow, error) {
 	var r pkRow
 	err := row.Scan(&r.id, &r.userID, &r.credID, &r.pub, &r.signCount, &r.aaguid, &r.transports, &r.format, &r.flags,
-		&r.rpID, &r.name, &r.passwordless, &r.created, &r.lastUsed, &r.lastIP, &r.clone, &r.anchor, &r.synced, &r.handle)
+		&r.rpID, &r.name, &r.passwordless, &r.created, &r.lastUsed, &r.lastIP, &r.clone, &r.anchor, &r.synced, &r.handle, &r.dormant)
 	return &r, err
 }
 
@@ -489,11 +506,14 @@ func (r *pkRow) public() Passkey {
 	if id, err := uuid.FromBytes(r.aaguid); err == nil && id != uuid.Nil {
 		aa = id.String()
 	}
-	scope := ScopeServer
+	scope, reason := ScopeServer, ""
 	if r.synced {
 		scope = ScopeCluster
+		if r.dormant {
+			reason = ScopeDormant
+		}
 	}
-	return Passkey{ID: r.id, Name: r.name, Passwordless: r.passwordless, UserVerified: f.UserVerified, Synced: f.BackupEligible,
+	return Passkey{ScopeReason: reason, ID: r.id, Name: r.name, Passwordless: r.passwordless, UserVerified: f.UserVerified, Synced: f.BackupEligible,
 		AAGUID: aa, Transports: names, RPID: r.rpID, CreatedAt: store.ParseTime(r.created), LastUsedAt: timePtr(r.lastUsed),
 		LastUsedIP: r.lastIP, CloneWarningAt: timePtr(r.clone), Scope: scope}
 }
@@ -596,7 +616,7 @@ func (p *Passkeys) Count(ctx context.Context, uid int64) (int, error) {
 // not turned off by a clone warning), and how many of those may sign in
 // without the password.
 func (p *Passkeys) Usable(ctx context.Context, uid int64, rpID string) (n, passwordless int, err error) {
-	err = p.DB.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(passwordless), 0) FROM user_webauthn WHERE user_id = ? AND rp_id = ? AND clone_warning_at IS NULL`,
+	err = p.DB.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(passwordless), 0) FROM user_webauthn WHERE user_id = ? AND rp_id = ? AND clone_warning_at IS NULL AND dormant = 0`,
 		uid, rpID).Scan(&n, &passwordless)
 	return
 }
@@ -634,7 +654,7 @@ func (p *Passkeys) user(ctx context.Context, u *User, rp RP, all bool) (*waUser,
 	}
 	var used []*pkRow
 	for _, r := range rs {
-		if r.rpID != rp.ID || (!all && r.clone.Valid) {
+		if r.rpID != rp.ID || (!all && (r.clone.Valid || r.dormant)) {
 			continue
 		}
 		wu.creds = append(wu.creds, r.credential())
@@ -894,6 +914,16 @@ func (p *Passkeys) BeginLogin(ctx context.Context, u *User, rp RP, key string) (
 		}
 	}
 	if len(wu.creds) == 0 {
+		// Only dormant copies here (decision 560): the person is told to
+		// use another way, as when the cluster can't be reached.
+		var dormant int
+		if err := p.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_webauthn WHERE user_id = ? AND rp_id = ? AND dormant = 1 AND clone_warning_at IS NULL`,
+			u.ID, rp.ID).Scan(&dormant); err != nil {
+			return nil, err
+		}
+		if dormant > 0 {
+			return nil, ErrPasskeyStale
+		}
 		return nil, ErrNoPasskey
 	}
 	assertion, sess, err := wa.BeginLogin(wu)
@@ -1076,10 +1106,16 @@ func (p *Passkeys) FinishDiscoverable(ctx context.Context, rp RP, key string, an
 	p.syncNow(ctx)
 	var owner int64
 	var rows []*pkRow
+	dormant := false
 	handler := func(rawID, userHandle []byte) (webauthn.User, error) {
 		r, err := scanPK(p.DB.QueryRowContext(ctx, `SELECT `+pkCols+` FROM user_webauthn WHERE credential_id = ?`, rawID))
 		if err != nil || r.rpID != rp.ID || !r.passwordless || r.clone.Valid {
 			return nil, ErrPasskeyRejected
+		}
+		if r.dormant {
+			// Not confirmed by the cluster now (decision 560).
+			dormant = true
+			return nil, ErrPasskeyStale
 		}
 		h := r.handle // made with its own handle (another member's)
 		if len(h) == 0 {
@@ -1095,6 +1131,9 @@ func (p *Passkeys) FinishDiscoverable(ctx context.Context, rp RP, key string, an
 	}
 	_, cred, err := wa.ValidatePasskeyLogin(handler, cer.Session, parsed)
 	if err != nil {
+		if dormant {
+			return 0, nil, ErrPasskeyStale
+		}
 		return 0, nil, fmt.Errorf("%w: %s", ErrPasskeyRejected, protoDetail(err))
 	}
 	if !cred.Flags.UserVerified {
@@ -1126,7 +1165,12 @@ func (p *Passkeys) Update(ctx context.Context, uid, id int64, name *string, pass
 		return nil, ErrPasskeyNoUV
 	}
 	if r.synced {
-		// A cluster-state change, committed before it counts (decision 554).
+		// A cluster-state change, committed before it counts (decision 554);
+		// a dormant copy can't be changed until the cluster confirms it
+		// again (decision 560).
+		if r.dormant {
+			return nil, ErrPasskeyClusterDown
+		}
 		if err := p.clusterReady(); err != nil {
 			return nil, err
 		}
@@ -1162,7 +1206,7 @@ func (p *Passkeys) Remove(ctx context.Context, uid, id int64) error {
 	if err != nil {
 		return err
 	}
-	if r.synced {
+	if r.synced && !r.dormant {
 		if err := p.clusterReady(); err != nil {
 			return err
 		}
@@ -1171,7 +1215,20 @@ func (p *Passkeys) Remove(ctx context.Context, uid, id int64) error {
 		}
 		return p.Cluster.Sync(ctx)
 	}
-	res, err := p.DB.ExecContext(ctx, `DELETE FROM user_webauthn WHERE user_id = ? AND id = ? AND synced = 0`, uid, id)
+	return immediateTx(ctx, p.DB, func(q txConn) error { return deleteLocal(ctx, q, r, p.now(), false) })
+}
+
+// deleteLocal deletes a passkey of this server's own, or a dormant copy:
+// that one is remembered (never copied here again) and removed from the
+// cluster once it can be (decision 560).
+func deleteLocal(ctx context.Context, q txConn, r *pkRow, now time.Time, keepOne bool) error {
+	if r.synced {
+		if _, err := q.ExecContext(ctx, `INSERT OR IGNORE INTO passkey_sync_removed (credential_id, anchor, passkey_created, keep_one, created_at) VALUES (?, ?, ?, ?, ?)`,
+			r.credID, r.anchor, r.created, keepOne, store.FormatTime(now)); err != nil {
+			return err
+		}
+	}
+	res, err := q.ExecContext(ctx, `DELETE FROM user_webauthn WHERE user_id = ? AND id = ? AND (synced = 0 OR dormant = 1)`, r.userID, r.id)
 	if err != nil {
 		return err
 	}
@@ -1236,7 +1293,7 @@ func usablePasskeys(ctx context.Context, q rowQuerier, uid int64, rpID string, e
 		return 0, nil
 	}
 	var n int
-	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_webauthn WHERE user_id = ? AND rp_id = ? AND clone_warning_at IS NULL AND id != ?`,
+	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_webauthn WHERE user_id = ? AND rp_id = ? AND clone_warning_at IS NULL AND dormant = 0 AND id != ?`,
 		uid, rpID, except).Scan(&n)
 	return n, err
 }
@@ -1253,10 +1310,11 @@ func (p *Passkeys) RemoveKeepingFactor(ctx context.Context, u *User, id int64, r
 	if err != nil {
 		return err
 	}
-	if r.synced {
+	if r.synced && !r.dormant {
 		return p.removeShared(ctx, u, r, rpID)
 	}
 	return immediateTx(ctx, p.DB, func(q txConn) error {
+		keepOne := false
 		if u.IsAdmin() {
 			var totp int
 			if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_totp WHERE user_id = ? AND enabled_at IS NOT NULL AND secret IS NOT NULL`, u.ID).Scan(&totp); err != nil {
@@ -1269,15 +1327,20 @@ func (p *Passkeys) RemoveKeepingFactor(ctx context.Context, u *User, id int64, r
 			if totp == 0 && n == 0 {
 				return ErrLastFactor
 			}
+			// A dormant copy's removal reaches the cluster later: there it
+			// keeps the administrator one shared passkey unless an
+			// authenticator app or a passkey of this server's own is left
+			// (as removeShared, decision 556).
+			if r.synced && totp == 0 {
+				var own int
+				if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_webauthn WHERE user_id = ? AND rp_id = ? AND clone_warning_at IS NULL AND synced = 0`,
+					u.ID, rpID).Scan(&own); err != nil {
+					return err
+				}
+				keepOne = own == 0
+			}
 		}
-		res, err := q.ExecContext(ctx, `DELETE FROM user_webauthn WHERE user_id = ? AND id = ? AND synced = 0`, u.ID, id)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return ErrPasskeyNotFound
-		}
-		return nil
+		return deleteLocal(ctx, q, r, p.now(), keepOne)
 	})
 }
 
@@ -1294,6 +1357,7 @@ func ImmediateTx(ctx context.Context, db *store.DB, f func(q TxConn) error) erro
 type txConn interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
 // immediateTx runs f in a BEGIN IMMEDIATE transaction on a connection of
@@ -1345,9 +1409,9 @@ func (p *Passkeys) LosingAccounts(ctx context.Context, fromRP, toRP string) ([]L
 	}
 	rows, err := p.DB.QueryContext(ctx, `SELECT u.id, u.username, COUNT(w.id),
 		(SELECT COUNT(*) FROM user_recovery_codes rc WHERE rc.user_id = u.id AND rc.used_at IS NULL)
-		FROM users u JOIN user_webauthn w ON w.user_id = u.id AND w.rp_id = ? AND w.clone_warning_at IS NULL
+		FROM users u JOIN user_webauthn w ON w.user_id = u.id AND w.rp_id = ? AND w.clone_warning_at IS NULL AND w.dormant = 0
 		WHERE NOT EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id AND t.enabled_at IS NOT NULL AND t.secret IS NOT NULL)
-		  AND NOT EXISTS (SELECT 1 FROM user_webauthn w2 WHERE w2.user_id = u.id AND w2.rp_id = ? AND w2.clone_warning_at IS NULL)
+		  AND NOT EXISTS (SELECT 1 FROM user_webauthn w2 WHERE w2.user_id = u.id AND w2.rp_id = ? AND w2.clone_warning_at IS NULL AND w2.dormant = 0)
 		GROUP BY u.id ORDER BY u.username`, fromRP, toRP)
 	if err != nil {
 		return nil, err

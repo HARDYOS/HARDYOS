@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -38,13 +39,26 @@ const (
 	maxPasskeyName  = 64
 	maxTransports   = 8
 	maxFormat       = 32
+	// MaxPasskeyTombstones bounds Removed and Purged each (decision 560).
+	MaxPasskeyTombstones = 5000
 )
 
 // PasskeyBaseBody is passkey.base's body: the shared base ("" turns
 // sharing off). Setting or changing it removes every shared passkey.
+// From is the base the administrator saw (refused when it isn't the
+// current one: a lagging server, or two changes at once); Confirm must
+// be the current base when shared passkeys would go (decision 562).
 type PasskeyBaseBody struct {
-	Base string `json:"base"`
+	Base    string `json:"base"`
+	From    string `json:"from"`
+	Confirm string `json:"confirm,omitempty"`
 }
+
+// Refusals of passkey.base (the API answers 409 for them).
+var (
+	ErrPasskeyBaseMoved   = errors.New("the shared passkey base changed meanwhile")
+	ErrPasskeyBaseConfirm = errors.New("type the current base to confirm: every shared passkey stops working")
+)
 
 // PasskeyMemberBody is passkey.member's body: the proposer takes part
 // under Base with its desktop label, or stops (Desktop "").
@@ -275,20 +289,123 @@ func applyPasskeyBase(s *cluster.Snapshot, c cluster.Command) error {
 	if s.Passkeys != nil {
 		cur = s.Passkeys.Base
 	}
+	if b.From != cur {
+		return fmt.Errorf("%w: it is %q now, not %q", ErrPasskeyBaseMoved, cur, b.From)
+	}
 	if b.Base == cur {
 		return fmt.Errorf("the shared passkey base is %q already", cur)
 	}
-	if b.Base == "" {
-		s.Passkeys = nil
-		return nil
+	if s.Passkeys != nil && len(s.Passkeys.Creds) > 0 && b.Confirm != cur {
+		return fmt.Errorf("%w (%d shared passkeys under %s)", ErrPasskeyBaseConfirm, len(s.Passkeys.Creds), cur)
 	}
-	if err := ValidPasskeyBase(b.Base); err != nil {
-		return err
+	if b.Base != "" {
+		if err := ValidPasskeyBase(b.Base); err != nil {
+			return err
+		}
 	}
 	// Passkeys made for the old base don't work under the new one: the
 	// state starts over (members take part again, then share theirs).
-	s.Passkeys = &cluster.PasskeyState{Base: b.Base}
+	// What was removed or purged stays so (decision 560).
+	next := &cluster.PasskeyState{Base: b.Base}
+	if s.Passkeys != nil {
+		next.Removed, next.Purged = s.Passkeys.Removed, s.Passkeys.Purged
+	}
+	if next.Base == "" && len(next.Removed) == 0 && len(next.Purged) == 0 {
+		next = nil
+	}
+	s.Passkeys = next
 	return nil
+}
+
+// tombstone records key in m at t, forgetting the oldest beyond the limit
+// (by time, then key: the same on every node).
+func tombstone(m map[string]time.Time, key string, t time.Time) map[string]time.Time {
+	if m == nil {
+		m = map[string]time.Time{}
+	}
+	m[key] = t
+	for len(m) > MaxPasskeyTombstones {
+		var oldK string
+		var oldT time.Time
+		first := true
+		for k, v := range m {
+			if first || v.Before(oldT) || (v.Equal(oldT) && k < oldK) {
+				oldK, oldT, first = k, v, false
+			}
+		}
+		delete(m, oldK)
+	}
+	return m
+}
+
+// tombstoneRemoved records a removed credential id of anchor at t. Past
+// the limit it forgets from the anchor with the most entries (ties: the
+// smaller anchor), its oldest first (by time, then key): the same on every
+// node, and one account's add/remove churn only evicts its own records.
+func tombstoneRemoved(m map[string]cluster.PasskeyTombstone, key, anchor string, t time.Time) map[string]cluster.PasskeyTombstone {
+	if m == nil {
+		m = map[string]cluster.PasskeyTombstone{}
+	}
+	m[key] = cluster.PasskeyTombstone{At: t, Anchor: anchor}
+	for len(m) > MaxPasskeyTombstones {
+		// The record just made is never the one forgotten.
+		count := map[string]int{}
+		for k, v := range m {
+			if k != key {
+				count[v.Anchor]++
+			}
+		}
+		top, n := "", -1
+		for a, c := range count {
+			if c > n || (c == n && a < top) {
+				top, n = a, c
+			}
+		}
+		var oldK string
+		var oldT time.Time
+		first := true
+		for k, v := range m {
+			if v.Anchor != top || k == key {
+				continue
+			}
+			if first || v.At.Before(oldT) || (v.At.Equal(oldT) && k < oldK) {
+				oldK, oldT, first = k, v.At, false
+			}
+		}
+		delete(m, oldK)
+	}
+	return m
+}
+
+// PasskeyGone reports whether the passkey id of anchor, made at created
+// (zero: unknown), was removed from ps or its anchor purged after it was
+// made (decision 560): positive evidence that it left the cluster.
+//
+// As evidence it is strict: a removal counts only if it was this anchor's
+// passkey, and a purge only if the passkey's creation time is known and
+// not after it (zero: no evidence). A purge from before the passkey was
+// made, or a credential id removed for another account, says nothing
+// about this one.
+func PasskeyGone(ps *cluster.PasskeyState, id []byte, anchor string, created time.Time) bool {
+	if ps == nil {
+		return false
+	}
+	if r, ok := ps.Removed[CredKey(id)]; ok && r.Anchor == anchor {
+		return true
+	}
+	t, ok := ps.Purged[anchor]
+	return ok && !created.IsZero() && !created.After(t)
+}
+
+// gonePasskey reports whether p was removed (for any account) or its
+// anchor purged (after it was made, or it says nothing about when): for
+// sharing, the cautious reading: it must not come back.
+func gonePasskey(ps *cluster.PasskeyState, p *cluster.SyncedPasskey) bool {
+	if _, ok := ps.Removed[CredKey(p.ID)]; ok {
+		return true
+	}
+	t, ok := ps.Purged[p.Anchor]
+	return ok && (p.Created.IsZero() || !p.Created.After(t))
 }
 
 func applyPasskeyMember(s *cluster.Snapshot, c cluster.Command) error {
@@ -348,6 +465,9 @@ func applyPasskeyAdd(s *cluster.Snapshot, c cluster.Command) error {
 	if ps.Creds[key] != nil {
 		return errors.New("this passkey is already registered")
 	}
+	if _, ok := ps.Removed[key]; ok {
+		return errors.New("this passkey was removed from the cluster")
+	}
 	if anchorCount(ps, p.Anchor) >= MaxPasskeysPerAnchor {
 		return fmt.Errorf("an account can have at most %d passkeys; remove one first", MaxPasskeysPerAnchor)
 	}
@@ -374,11 +494,12 @@ func putCred(ps *cluster.PasskeyState, p *cluster.SyncedPasskey) {
 }
 
 // applyPasskeyMigrate shares a member's existing passkeys. Each is taken
-// on its own: an invalid one, or one over the limits, is skipped. One
-// already shared with the same anchor and key is merged (the higher
-// counter, the earlier clone warning); the same credential id with
-// another anchor or key can't be honest: the shared one is turned off and
-// the new one isn't taken (decision 557).
+// on its own: an invalid one, one over the limits, or one removed or
+// purged before (decision 560) is skipped. One already shared with the
+// same anchor and key is merged (the higher counter, the earlier clone
+// warning); one with the same credential id but another anchor or key is
+// skipped and the shared one left alone: a credential id is no proof of
+// anything, so it can't turn someone else's passkey off (decision 561).
 func applyPasskeyMigrate(s *cluster.Snapshot, c cluster.Command) error {
 	var b PasskeyMigrateBody
 	if err := decodeBody(c, &b); err != nil {
@@ -399,13 +520,12 @@ func applyPasskeyMigrate(s *cluster.Snapshot, c cluster.Command) error {
 		if p.LastUsedVia != "" && ValidNodeID(p.LastUsedVia) != nil {
 			continue
 		}
+		if gonePasskey(ps, &p) {
+			continue
+		}
 		key := CredKey(p.ID)
 		if cur := ps.Creds[key]; cur != nil {
 			if cur.Anchor != p.Anchor || !bytes.Equal(cur.PublicKey, p.PublicKey) {
-				if cur.CloneWarning == nil {
-					t := c.Time
-					cur.CloneWarning, cur.CloneWarningVia = &t, c.Proposer
-				}
 				continue
 			}
 			if p.SignCount > cur.SignCount {
@@ -521,6 +641,7 @@ func applyPasskeyRemove(s *cluster.Snapshot, c cluster.Command) error {
 	}
 	for k := range skip {
 		delete(ps.Creds, k)
+		ps.Removed = tombstoneRemoved(ps.Removed, k, b.Anchor, c.Time)
 	}
 	if anchorCount(ps, b.Anchor) == 0 {
 		delete(ps.Handles, b.Anchor)
@@ -538,10 +659,12 @@ func applyPasskeyPurge(s *cluster.Snapshot, c cluster.Command) error {
 	}
 	ps := s.Passkeys
 	if ps == nil {
-		// Nothing shared: nothing to remove (the proposer learns that its
-		// purge is in, whatever it saw).
-		return nil
+		// Nothing shared now: remembered, so the anchor's passkeys a
+		// server still holds never come back (decision 560).
+		ps = &cluster.PasskeyState{}
+		s.Passkeys = ps
 	}
+	ps.Purged = tombstone(ps.Purged, b.Anchor, c.Time)
 	for k, p := range ps.Creds {
 		if p.Anchor == b.Anchor {
 			delete(ps.Creds, k)

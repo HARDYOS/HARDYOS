@@ -516,6 +516,43 @@ type PasskeyState struct {
 	// Handles: directory anchor -> the user handle new passkeys of that
 	// account are made with.
 	Handles map[string][]byte `json:"handles,omitempty"`
+	// Removed: credential ids (as Creds' keys) removed from the state,
+	// with when and whose; Purged: directory anchors whose passkeys were
+	// purged, with when. Nothing listed comes back through passkey.migrate
+	// (a server that left and rejoins, or kept a copy under another base),
+	// and a server's copy of a listed passkey goes (decision 560).
+	// Bounded: Removed forgets the oldest of the account with the most
+	// first (one account's churn only ever costs its own), Purged the
+	// oldest. They outlive a change of the base.
+	Removed map[string]PasskeyTombstone `json:"removed,omitempty"`
+	Purged  map[string]time.Time        `json:"purged,omitempty"`
+}
+
+// PasskeyTombstone is a removed shared passkey: when, and the directory
+// anchor it belonged to.
+type PasskeyTombstone struct {
+	At     time.Time `json:"at"`
+	Anchor string    `json:"anchor"`
+}
+
+// UnmarshalJSON also reads the earlier form, a bare time (an unreleased
+// development state): its anchor is unknown ("").
+func (t *PasskeyTombstone) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '"' {
+		var at time.Time
+		if err := json.Unmarshal(b, &at); err != nil {
+			return err
+		}
+		*t = PasskeyTombstone{At: at}
+		return nil
+	}
+	type plain PasskeyTombstone
+	var p plain
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	*t = PasskeyTombstone(p)
+	return nil
 }
 
 // PasskeyMember is a member taking part in shared passkeys.

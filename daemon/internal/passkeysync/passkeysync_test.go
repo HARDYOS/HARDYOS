@@ -587,11 +587,12 @@ func TestMigrationOnSharing(t *testing.T) {
 	if _, err := w.signIn(c1, aliceC1, phone); err != nil {
 		t.Fatalf("a migrated passkey on c1: %v", err)
 	}
-	// A server whose own base isn't the shared one doesn't take part.
+	// A server whose own base isn't the shared one doesn't take part: its
+	// copies stay, dormant (decision 560).
 	c1.own = "elsewhere.example.net"
 	w.tick()
-	if l := list(t, c1, aliceC1); len(l) != 0 {
-		t.Fatalf("a member under another base kept copies: %+v", l)
+	if l := list(t, c1, aliceC1); len(l) != 1 || l[0].ScopeReason != auth.ScopeDormant {
+		t.Fatalf("a member under another base: %+v", l)
 	}
 	if st := c1.svc.Status(context.Background()); st.Taking || st.Base != base {
 		t.Fatalf("status %+v", st)
@@ -700,5 +701,453 @@ func TestOfflineResetPurgesLater(t *testing.T) {
 	}
 	if p, _ := c1.p.PendingPurges(context.Background()); len(p) != 0 {
 		t.Fatalf("pending: %v", p)
+	}
+}
+
+// needsFactor fails unless u still needs a second factor on s at home:
+// losing track of the cluster never turns two-factor sign-in off
+// (decision 560).
+func needsFactor(t *testing.T, s *server, u *auth.User, what string) {
+	t.Helper()
+	need, err := (&auth.MFA{DB: s.db}).Requirement(context.Background(), u, false)
+	if err != nil || need != auth.NeedCode {
+		t.Fatalf("%s: requirement %v %v (want a second factor)", what, need, err)
+	}
+}
+
+func dormant(t *testing.T, s *server, u *auth.User, n int, what string) {
+	t.Helper()
+	l := list(t, s, u)
+	got := 0
+	for _, p := range l {
+		if p.ScopeReason == auth.ScopeDormant {
+			got++
+		}
+	}
+	if got != n || len(l) < n {
+		t.Fatalf("%s: %d dormant copies, want %d: %+v", what, got, n, l)
+	}
+}
+
+// aliceEverywhere shares a passkey of alice (her only second factor) on
+// every server.
+func aliceEverywhere(w *world) (map[string]*auth.User, *webauthntest.Authenticator) {
+	users := map[string]*auth.User{}
+	for _, id := range []string{"nas", "c1", "c2"} {
+		users[id] = w.user(w.srv[id], "alice", true, aliceGUID, false)
+	}
+	phone := webauthntest.New()
+	w.register(w.srv["nas"], users["nas"], phone, true)
+	w.tick()
+	for _, id := range []string{"nas", "c1", "c2"} {
+		needsFactor(w.t, w.srv[id], users[id], "shared")
+	}
+	return users, phone
+}
+
+// The base changed or turned off (an administrator's confirmed change):
+// the copies stay, dormant, and still count; they don't sign in.
+func TestDormantAfterBaseChange(t *testing.T) {
+	for _, next := range []string{"", "new.example.net"} {
+		w := newWorld(t)
+		w.share()
+		users, phone := aliceEverywhere(w)
+		w.must(w.srv["c1"].m, cluster.CmdPasskeyBase, state.PasskeyBaseBody{Base: next, From: base, Confirm: base})
+		w.tick()
+		for _, id := range []string{"nas", "c1", "c2"} {
+			dormant(t, w.srv[id], users[id], 1, id+" after base "+next)
+			needsFactor(t, w.srv[id], users[id], id+" after base "+next)
+		}
+		if _, err := w.signIn(w.srv["nas"], users["nas"], phone); !errors.Is(err, auth.ErrPasskeyStale) {
+			t.Fatalf("a dormant copy at sign-in: %v", err)
+		}
+		if _, err := w.passwordless(w.srv["c2"], phone); err == nil {
+			t.Fatal("a dormant copy signed in without the password")
+		}
+	}
+}
+
+// This server's own base or desktop label changed: dormant until it
+// takes part again, then working again.
+func TestDormantWhileNotTakingPart(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	users, phone := aliceEverywhere(w)
+	c1 := w.srv["c1"]
+	c1.desk = "c1-new"
+	c1.svc.syncKey = ""
+	if err := c1.svc.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	dormant(t, c1, users["c1"], 1, "label changed")
+	needsFactor(t, c1, users["c1"], "label changed")
+	w.tick() // takes part under its new label
+	dormant(t, c1, users["c1"], 0, "registered again")
+	if _, err := w.signIn(c1, users["c1"], phone); err != nil {
+		t.Fatalf("after taking part again: %v", err)
+	}
+	c2 := w.srv["c2"]
+	c2.own = "elsewhere.example.net"
+	w.tick()
+	dormant(t, c2, users["c2"], 1, "own base changed")
+	needsFactor(t, c2, users["c2"], "own base changed")
+}
+
+// Removed from the cluster without leaving (member.remove from another
+// server), a reset, or a restart before the log is replayed: the state is
+// unknown, which isn't empty.
+func TestDormantWhenStateUnknown(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	users, _ := aliceEverywhere(w)
+	c2 := w.srv["c2"]
+	w.must(w.srv["nas"].m, cluster.CmdMemberRemove, state.MemberRemoveBody{Node: "c2"})
+	c2.svc.syncKey = ""
+	if err := c2.svc.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	dormant(t, c2, users["c2"], 1, "removed from the cluster")
+	needsFactor(t, c2, users["c2"], "removed from the cluster")
+	// An administrator can still take them away here (purged from the
+	// cluster once it can be).
+	if _, err := c2.p.RemoveAll(context.Background(), users["c2"].ID); err != nil {
+		t.Fatalf("removing all with the cluster out of sight: %v", err)
+	}
+	if p, _ := c2.p.PendingPurges(context.Background()); len(p) != 1 {
+		t.Fatalf("pending purges: %v", p)
+	}
+
+	// c1 restarts: a fresh state machine, nothing replayed yet.
+	c1 := w.srv["c1"]
+	c1.m.fsm, c1.m.upto = state.New(), 0
+	c1.m.lag = true
+	c1.svc.syncKey = ""
+	if err := c1.svc.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	dormant(t, c1, users["c1"], 1, "before replay")
+	needsFactor(t, c1, users["c1"], "before replay")
+	c1.m.lag = false
+	c1.m.catchUp()
+	w.tick()
+	dormant(t, c1, users["c1"], 0, "after replay")
+}
+
+// An anchor recorded for two rows maps to neither: dormant, not deleted.
+func TestDormantWhenAnchorAmbiguous(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	users, _ := aliceEverywhere(w)
+	nas := w.srv["nas"]
+	dup := w.user(nas, "alice2", true, aliceGUID, false)
+	_ = dup
+	w.tick()
+	dormant(t, nas, users["nas"], 1, "ambiguous anchor")
+	needsFactor(t, nas, users["nas"], "ambiguous anchor")
+}
+
+// A dormant copy removed here goes from the cluster once this server can
+// tell it, and never comes back here.
+func TestDormantRemovedHere(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	users, phone := aliceEverywhere(w)
+	c1 := w.srv["c1"]
+	c1.own = "elsewhere.example.net"
+	w.tick()
+	l := list(t, c1, users["c1"])
+	if _, err := c1.p.Update(context.Background(), users["c1"].ID, l[0].ID, ptr("x"), nil); !errors.Is(err, auth.ErrPasskeyClusterDown) {
+		t.Fatalf("renaming a dormant copy: %v", err)
+	}
+	if err := c1.p.RemoveKeepingFactor(context.Background(), users["c1"], l[0].ID, base); err != nil {
+		t.Fatal(err)
+	}
+	c1.own = base
+	w.tick()
+	w.tick()
+	for _, id := range []string{"nas", "c1", "c2"} {
+		if l := list(t, w.srv[id], users[id]); len(l) != 0 {
+			t.Fatalf("%s still has it: %+v", id, l)
+		}
+	}
+	if _, err := w.passwordless(w.srv["nas"], phone); err == nil {
+		t.Fatal("removed, yet it signs in")
+	}
+	if r, _ := c1.p.PendingRemovals(context.Background()); len(r) != 0 {
+		t.Fatalf("pending removals: %v", r)
+	}
+}
+
+// Leaving keeps every copy as a factor (those for another base stop
+// signing in), and a server that rejoins doesn't share them again on its
+// own; nothing an administrator removed comes back (decision 560).
+func TestLeaveAndRejoinDoesNotRevive(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	users, phone := aliceEverywhere(w)
+	ctx := context.Background()
+	c1 := w.srv["c1"]
+	// c1 is under another base when it leaves: its copies are kept as
+	// old-base passkeys (still a factor).
+	c1.own = "elsewhere.example.net"
+	c1.svc.PrepareLeave(ctx)
+	w.must(c1.m, cluster.CmdMemberRemove, state.MemberRemoveBody{Node: "c1"})
+	c1.svc.Left(ctx, true)
+	needsFactor(t, c1, users["c1"], "left under another base")
+	// Meanwhile the stolen phone's passkey is removed on nas.
+	l := list(t, w.srv["nas"], users["nas"])
+	if err := w.srv["nas"].p.Remove(ctx, users["nas"].ID, l[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	// c1 comes back under the shared base (its state machine as the
+	// cluster's): its detached passkey isn't shared again.
+	c1.own = base
+	w.must(w.srv["nas"].m, cluster.CmdMemberAdd, state.MemberAddBody{Node: c1.m.node(cluster.RoleCompute, "192.168.1.21")})
+	w.must(c1.m, cluster.CmdMemberReady, state.MemberReadyBody{})
+	w.tick()
+	w.tick()
+	if ps := w.srv["nas"].m.fsm.Snapshot().Passkeys; len(ps.Creds) != 0 {
+		t.Fatalf("a removed passkey came back: %+v", ps.Creds)
+	}
+	if _, err := w.passwordless(w.srv["c2"], phone); err == nil {
+		t.Fatal("the removed passkey signs in on c2")
+	}
+	// Even proposed by hand, the tombstone refuses it.
+	cands, err := c1.p.MigrationCandidates(ctx, base, nil)
+	if err != nil || len(cands) != 0 {
+		t.Fatalf("detached passkeys offered for sharing: %v %v", cands, err)
+	}
+}
+
+// A shared passkey with the credential id of someone else's passkey here
+// isn't copied; the own one isn't turned off (decision 561).
+func TestCredentialIDClash(t *testing.T) {
+	w := newWorld(t)
+	nas, c1 := w.srv["nas"], w.srv["c1"]
+	bob := w.user(c1, "bob", false, "", false)
+	key := webauthntest.New()
+	w.register(c1, bob, key, false)
+	cred := *key.Creds()[0]
+	w.share()
+	aliceN := w.user(nas, "alice", true, aliceGUID, false)
+	w.user(c1, "alice", true, aliceGUID, false)
+	// nas shares a passkey of alice that claims bob's credential id.
+	pk := list(t, c1, bob)[0]
+	_ = pk
+	var pub []byte
+	if err := c1.db.QueryRow(`SELECT public_key FROM user_webauthn WHERE user_id = ?`, bob.ID).Scan(&pub); err != nil {
+		t.Fatal(err)
+	}
+	w.must(nas.m, cluster.CmdPasskeyAdd, state.PasskeyAddBody{Cred: cluster.SyncedPasskey{ID: cred.ID, Anchor: aliceGUID,
+		Handle: make([]byte, 32), PublicKey: pub, Flags: 0x05, RPID: base, Name: "Squat"}})
+	w.tick()
+	if l := list(t, c1, bob); len(l) != 1 || l[0].CloneWarningAt != nil || l[0].Scope != auth.ScopeServer {
+		t.Fatalf("bob's own passkey: %+v", l)
+	}
+	if _, err := w.signIn(c1, bob, key); err != nil {
+		t.Fatalf("bob's own passkey after the clash: %v", err)
+	}
+	_ = aliceN
+}
+
+// Purges have a budget of their own: sign-ins using up the general one
+// don't turn a reset into rate_limited; the per-account limiter prunes
+// accounts outside its window instead of forgetting all (decision 562).
+func TestLimiterBuckets(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	s := &Service{Now: func() time.Time { return now }}
+	for s.allow("") {
+	}
+	if !s.allowPurge() {
+		t.Fatal("a purge starved by sign-ins")
+	}
+	s.limits = map[string][]time.Time{}
+	for i := 0; i < maxLimited; i++ {
+		s.limits[fmt.Sprintf("old-%d", i)] = []time.Time{now.Add(-time.Hour)}
+	}
+	s.limits["busy"] = []time.Time{now}
+	now = now.Add(time.Minute) // the general bucket refills a little
+	if !s.allow(aliceGUID) {
+		t.Fatal("a new account refused although the old entries are outside the window")
+	}
+	if len(s.limits) != 2 || len(s.limits["busy"]) != 1 {
+		t.Fatalf("pruned to %d entries", len(s.limits))
+	}
+}
+
+// A dormant copy removed here, then a restart from a snapshot older than
+// the passkey: the pending removal isn't dropped for want of the passkey in
+// that state (only the cluster saying it left counts), so after replay the
+// copy doesn't come back and the removal reaches the cluster (review M-A).
+func TestPendingRemovalSurvivesOldSnapshot(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	ctx := context.Background()
+	users := map[string]*auth.User{}
+	for _, id := range []string{"nas", "c1", "c2"} {
+		users[id] = w.user(w.srv[id], "alice", true, aliceGUID, false)
+	}
+	w.l.mu.Lock()
+	beforeAdd := len(w.l.entries)
+	w.l.mu.Unlock()
+	phone := webauthntest.New()
+	w.register(w.srv["nas"], users["nas"], phone, true)
+	w.tick()
+	c1 := w.srv["c1"]
+	c1.own = "elsewhere.example.net"
+	w.tick()
+	dormant(t, c1, users["c1"], 1, "not taking part")
+	l := list(t, c1, users["c1"])
+	if err := c1.p.RemoveKeepingFactor(ctx, users["c1"], l[0].ID, base); err != nil {
+		t.Fatal(err)
+	}
+	// Restart: the state restored from a snapshot taken before the add.
+	w.l.mu.Lock()
+	entries := append([][]byte(nil), w.l.entries[:beforeAdd]...)
+	w.l.mu.Unlock()
+	old := state.New()
+	for i, e := range entries {
+		old.Apply(uint64(i+1), e)
+	}
+	c1.m.appMu.Lock()
+	c1.m.fsm, c1.m.upto, c1.m.lag = old, beforeAdd, true
+	c1.m.appMu.Unlock()
+	c1.own = base
+	c1.svc.Tick(ctx)
+	if r, _ := c1.p.PendingRemovals(ctx); len(r) != 1 {
+		t.Fatalf("the pending removal was dropped on an old snapshot: %v", r)
+	}
+	// Replayed: the copy stays out of c1 and the removal goes out.
+	c1.m.lag = false
+	c1.m.catchUp()
+	w.tick()
+	w.tick()
+	for _, id := range []string{"nas", "c1", "c2"} {
+		if l := list(t, w.srv[id], users[id]); len(l) != 0 {
+			t.Fatalf("%s still has the removed passkey: %+v", id, l)
+		}
+	}
+	if _, err := w.passwordless(c1, phone); err == nil {
+		t.Fatal("the removed passkey signs in on c1")
+	}
+	if r, _ := c1.p.PendingRemovals(ctx); len(r) != 0 {
+		t.Fatalf("pending removals after the cluster took it: %v", r)
+	}
+}
+
+// A server removed from the cluster can still give a reused domain name to
+// its new owner: the predecessor's dormant copies are purged later, not a
+// reason to refuse (review M-B).
+func TestPurgeAnchorOutOfCluster(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	users, _ := aliceEverywhere(w)
+	c2 := w.srv["c2"]
+	w.must(w.srv["nas"].m, cluster.CmdMemberRemove, state.MemberRemoveBody{Node: "c2"})
+	c2.svc.syncKey = ""
+	_ = c2.svc.Sync(context.Background())
+	dormant(t, c2, users["c2"], 1, "removed from the cluster")
+	if err := c2.p.PurgeAnchor(context.Background(), aliceGUID); err != nil {
+		t.Fatalf("re-anchoring blocked on a server out of the cluster: %v", err)
+	}
+}
+
+// Leaving keeps a copy that was still dormant dormant: it counts, it
+// doesn't start signing in (review Low 2).
+func TestLeaveKeepsDormantDormant(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	users, _ := aliceEverywhere(w)
+	ctx := context.Background()
+	c1 := w.srv["c1"]
+	w.user(c1, "alice2", true, aliceGUID, false) // the anchor maps to no row
+	w.tick()
+	dormant(t, c1, users["c1"], 1, "ambiguous anchor")
+	c1.svc.PrepareLeave(ctx)
+	w.must(c1.m, cluster.CmdMemberRemove, state.MemberRemoveBody{Node: "c1"})
+	c1.svc.Left(ctx, true)
+	c1.p.Cluster = nil
+	if n, _, err := c1.p.Usable(ctx, users["c1"].ID, base); err != nil || n != 0 {
+		t.Fatalf("a dormant copy works after leaving: %d %v", n, err)
+	}
+	needsFactor(t, c1, users["c1"], "after leaving")
+}
+
+// As above, but alice's anchor was purged once before she enrolled the
+// passkey (a reset, a re-anchoring): that purge says nothing about a
+// passkey made after it, so the pending removal stays (third review).
+func TestPendingRemovalSurvivesOldSnapshotAfterPurge(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	ctx := context.Background()
+	users := map[string]*auth.User{}
+	for _, id := range []string{"nas", "c1", "c2"} {
+		users[id] = w.user(w.srv[id], "alice", true, aliceGUID, false)
+	}
+	w.must(w.srv["nas"].m, cluster.CmdPasskeyPurge, state.PasskeyPurgeBody{Anchor: aliceGUID})
+	w.l.mu.Lock()
+	beforeAdd := len(w.l.entries)
+	w.l.mu.Unlock()
+	time.Sleep(5 * time.Millisecond) // the passkey is made after the purge
+	phone := webauthntest.New()
+	w.register(w.srv["nas"], users["nas"], phone, true)
+	w.tick()
+	c1 := w.srv["c1"]
+	c1.own = "elsewhere.example.net"
+	w.tick()
+	dormant(t, c1, users["c1"], 1, "not taking part")
+	l := list(t, c1, users["c1"])
+	if err := c1.p.RemoveKeepingFactor(ctx, users["c1"], l[0].ID, base); err != nil {
+		t.Fatal(err)
+	}
+	w.l.mu.Lock()
+	entries := append([][]byte(nil), w.l.entries[:beforeAdd]...)
+	w.l.mu.Unlock()
+	old := state.New()
+	for i, e := range entries {
+		old.Apply(uint64(i+1), e)
+	}
+	c1.m.appMu.Lock()
+	c1.m.fsm, c1.m.upto, c1.m.lag = old, beforeAdd, true
+	c1.m.appMu.Unlock()
+	c1.own = base
+	c1.svc.Tick(ctx)
+	if r, _ := c1.p.PendingRemovals(ctx); len(r) != 1 {
+		t.Fatalf("an earlier purge counted as evidence: %v", r)
+	}
+	c1.m.lag = false
+	c1.m.catchUp()
+	w.tick()
+	w.tick()
+	for _, id := range []string{"nas", "c1", "c2"} {
+		if l := list(t, w.srv[id], users[id]); len(l) != 0 {
+			t.Fatalf("%s still has the removed passkey: %+v", id, l)
+		}
+	}
+	if _, err := w.passwordless(c1, phone); err == nil {
+		t.Fatal("the removed passkey signs in on c1")
+	}
+}
+
+// A pending removal holds back only that account's copy of a credential
+// id: another account's colliding id is still copied (third review).
+func TestPendingRemovalMatchesAnchor(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	users, _ := aliceEverywhere(w)
+	c1 := w.srv["c1"]
+	var cid []byte
+	if err := c1.db.QueryRow(`SELECT credential_id FROM user_webauthn WHERE user_id = ?`, users["c1"].ID).Scan(&cid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c1.db.Exec(`INSERT INTO passkey_sync_removed (credential_id, anchor, created_at) VALUES (?, ?, ?)`, cid, otherGUID, store.Now()); err != nil {
+		t.Fatal(err)
+	}
+	c1.svc.syncKey = ""
+	if err := c1.svc.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if l := list(t, c1, users["c1"]); len(l) != 1 || l[0].ScopeReason == auth.ScopeDormant {
+		t.Fatalf("another account's pending removal held alice's copy back: %+v", l)
 	}
 }

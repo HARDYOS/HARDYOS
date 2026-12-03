@@ -47,6 +47,14 @@ const (
 	// (decision 372), so passkey churn never crowds out HA reports.
 	proposeRate  = 5.0
 	proposeBurst = 60.0
+	// purgeRate and purgeBurst: purges (two-factor resets, re-anchoring,
+	// removing all of an account's passkeys) have a budget of their own,
+	// so sign-ins can't starve them (decision 559).
+	purgeRate  = 1.0
+	purgeBurst = 30.0
+	// maxLimited bounds the per-account limiter (entries outside the
+	// window are pruned first).
+	maxLimited = 10000
 	// commitTimeout bounds a passkey entry: a sign-in doesn't wait longer
 	// for the cluster before it falls back.
 	commitTimeout = 8 * time.Second
@@ -75,6 +83,8 @@ type Service struct {
 	limits  map[string][]time.Time
 	tokens  float64
 	last    time.Time
+	ptokens float64
+	plast   time.Time
 	refused map[string]time.Time
 	// here: removals this server proposed (their sessions are the
 	// request's business, not Gone's).
@@ -195,13 +205,24 @@ func toState(c auth.ClusterCred) cluster.SyncedPasskey {
 }
 
 func viewOf(ps *cluster.PasskeyState) auth.SyncView {
-	v := auth.SyncView{Active: true}
+	v := auth.SyncView{Active: true, Gone: goneIn(ps)}
 	if ps != nil {
 		for _, p := range ps.Creds {
 			v.Creds = append(v.Creds, fromState(p))
 		}
 	}
 	return v
+}
+
+// goneIn is the evidence ps holds that a passkey left the cluster
+// (decision 560).
+func goneIn(ps *cluster.PasskeyState) func(id []byte, anchor string, created time.Time) bool {
+	if ps == nil {
+		return nil
+	}
+	return func(id []byte, anchor string, created time.Time) bool {
+		return state.PasskeyGone(ps, id, anchor, created)
+	}
 }
 
 // Sync implements auth.PasskeyCluster: this server's copies follow the
@@ -214,11 +235,18 @@ func (s *Service) Sync(ctx context.Context) error {
 	}
 	own, desk := s.ownBase(ctx)
 	snap, self, ok := s.snapshot()
+	// Not taking part, or the state unknown (not in a cluster as far as
+	// this server can tell, its log not replayed yet): the copies stay,
+	// dormant; only what the state says left goes (decision 560).
 	view := auth.SyncView{}
 	key := "out"
-	if ok && taking(snap, self, own, desk) {
-		view = viewOf(snap.Passkeys)
-		key = fmt.Sprintf("%d/%s/%s", snap.Index, own, desk)
+	if ok {
+		view.Gone = goneIn(snap.Passkeys)
+		key = fmt.Sprintf("out/%d", snap.Index)
+		if taking(snap, self, own, desk) {
+			view = viewOf(snap.Passkeys)
+			key = fmt.Sprintf("%d/%s/%s", snap.Index, own, desk)
+		}
 	}
 	if key == s.syncKey && s.now().Sub(s.syncedAt) < resyncEvery {
 		return nil
@@ -228,19 +256,26 @@ func (s *Service) Sync(ctx context.Context) error {
 		return err
 	}
 	s.syncKey, s.syncedAt = key, s.now()
-	if s.Gone != nil {
-		seen := map[int64]bool{}
-		for _, g := range gone {
-			// A removal made here: the request that made it decides which
-			// sessions end (the browser that removed it stays signed in).
-			if s.madeHere("cred:"+state.CredKey(g.CredID)) || s.madeHere("anchor:"+g.Anchor) || seen[g.UserID] {
-				continue
-			}
-			seen[g.UserID] = true
-			s.Gone(ctx, g.UserID)
-		}
-	}
+	s.ended(ctx, gone)
 	return nil
+}
+
+// ended tells Gone about the accounts that lost a copy because its passkey
+// left the cluster.
+func (s *Service) ended(ctx context.Context, gone []auth.GoneCopy) {
+	if s.Gone == nil {
+		return
+	}
+	seen := map[int64]bool{}
+	for _, g := range gone {
+		// A removal made here: the request that made it decides which
+		// sessions end (the browser that removed it stays signed in).
+		if s.madeHere("cred:"+state.CredKey(g.CredID)) || s.madeHere("anchor:"+g.Anchor) || seen[g.UserID] {
+			continue
+		}
+		seen[g.UserID] = true
+		s.Gone(ctx, g.UserID)
+	}
 }
 
 // markHere notes a removal this server proposes (madeHere).
@@ -285,8 +320,18 @@ func (s *Service) allow(anchor string) bool {
 		return false
 	}
 	if anchor != "" {
-		if s.limits == nil || len(s.limits) > 10000 {
+		if s.limits == nil {
 			s.limits = map[string][]time.Time{}
+		}
+		if _, ok := s.limits[anchor]; !ok && len(s.limits) >= maxLimited {
+			for a, ts := range s.limits {
+				if len(ts) == 0 || now.Sub(ts[len(ts)-1]) >= ChangeWindow {
+					delete(s.limits, a)
+				}
+			}
+			if len(s.limits) >= maxLimited {
+				return false
+			}
 		}
 		var keep []time.Time
 		for _, t := range s.limits[anchor] {
@@ -301,6 +346,23 @@ func (s *Service) allow(anchor string) bool {
 		s.limits[anchor] = append(keep, now)
 	}
 	s.tokens--
+	return true
+}
+
+// allowPurge takes a token from the purges' own budget (decision 559).
+func (s *Service) allowPurge() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	if s.plast.IsZero() {
+		s.ptokens, s.plast = purgeBurst, now
+	}
+	s.ptokens = min(purgeBurst, s.ptokens+now.Sub(s.plast).Seconds()*purgeRate)
+	s.plast = now
+	if s.ptokens < 1 {
+		return false
+	}
+	s.ptokens--
 	return true
 }
 
@@ -385,7 +447,7 @@ func (s *Service) Remove(ctx context.Context, anchor string, ids [][]byte, keepO
 // ever removes, and an administrator's reset or a re-anchoring must not
 // be refused for churn.
 func (s *Service) Purge(ctx context.Context, anchor string) error {
-	if !s.allow("") {
+	if !s.allowPurge() {
 		return auth.ErrPasskeyChurn
 	}
 	s.markHere("anchor:" + anchor)
@@ -467,6 +529,7 @@ func (s *Service) Tick(ctx context.Context) {
 	snap, self, ok := s.snapshot()
 	if ok {
 		s.pendingPurges(ctx)
+		s.pendingRemovals(ctx)
 		s.register(ctx, snap, self)
 		if snap2, self2, ok := s.snapshot(); ok {
 			s.migrate(ctx, snap2, self2)
@@ -500,6 +563,56 @@ func (s *Service) pendingPurges(ctx context.Context) {
 		}
 		_ = s.Passkeys.ClearPending(ctx, a)
 		s.audit(ctx, "auth.passkey.remove", a, "the passkeys of a two-factor reset made without the cluster were removed from every server")
+	}
+}
+
+// pendingRemovals removes from the cluster the dormant copies removed
+// here while it couldn't be told (decision 560); one the cluster doesn't
+// have (any more, or for that account) is done with.
+func (s *Service) pendingRemovals(ctx context.Context) {
+	list, err := s.Passkeys.PendingRemovals(ctx)
+	if err != nil || len(list) == 0 {
+		return
+	}
+	own, desk := s.ownBase(ctx)
+	for _, r := range list {
+		snap, self, ok := s.snapshot()
+		if !ok {
+			return
+		}
+		ps := snap.Passkeys
+		var p *cluster.SyncedPasskey
+		if ps != nil {
+			p = ps.Creds[state.CredKey(r.CredID)]
+		}
+		if state.PasskeyGone(ps, r.CredID, r.Anchor, r.Created) && (p == nil || p.Anchor != r.Anchor) {
+			// The cluster says it left (removed, or the anchor purged):
+			// done. Only positive evidence counts: a state restored from an
+			// older snapshot may simply not have it yet (decision 560).
+			_ = s.Passkeys.ClearRemoval(ctx, r.CredID)
+			continue
+		}
+		if p == nil || p.Anchor != r.Anchor {
+			// Not in this state (not yet, or never), or shared for another
+			// account (a credential id proves nothing, 561: not ours to
+			// remove). Kept: the passkey stays out of this server; looked
+			// at again next time.
+			continue
+		}
+		if !taking(snap, self, own, desk) {
+			return // later, once this server takes part again
+		}
+		err := s.Remove(ctx, r.Anchor, [][]byte{r.CredID}, r.KeepOne)
+		if errors.Is(err, auth.ErrLastFactor) {
+			_ = s.Passkeys.KeepRemovedHere(ctx, r.CredID)
+			s.audit(ctx, "auth.passkey.remove", r.Anchor, "a passkey removed on this server while it couldn't reach the cluster stays on the other servers: it is the administrator's last working second factor there")
+			continue
+		}
+		if err != nil && !errors.Is(err, auth.ErrPasskeyNotFound) {
+			return // later
+		}
+		_ = s.Passkeys.ClearRemoval(ctx, r.CredID)
+		s.audit(ctx, "auth.passkey.remove", r.Anchor, "a passkey removed on this server while it couldn't reach the cluster was removed from every server")
 	}
 }
 
@@ -563,8 +676,11 @@ func (s *Service) migrate(ctx context.Context, snap *cluster.Snapshot, self clus
 	for _, p := range ps.Creds {
 		count[p.Anchor]++
 	}
-	cands, err := s.Passkeys.MigrationCandidates(ctx, ps.Base, func(id []byte, anchor string) bool {
-		return ps.Creds[state.CredKey(id)] != nil || count[anchor] >= state.MaxPasskeysPerAnchor
+	cands, err := s.Passkeys.MigrationCandidates(ctx, ps.Base, func(id []byte, anchor string, created time.Time) bool {
+		// Already shared, removed or purged before (decision 560), or the
+		// account at its limit.
+		return ps.Creds[state.CredKey(id)] != nil || count[anchor] >= state.MaxPasskeysPerAnchor ||
+			state.PasskeyGone(ps, id, anchor, created)
 	})
 	if err != nil || len(cands) == 0 {
 		return
@@ -621,9 +737,11 @@ func (s *Service) Left(ctx context.Context, left bool) {
 		}
 	}
 	if ps != nil && ps.Base == own && own != "" {
-		if _, err := s.Passkeys.ApplySynced(ctx, viewOf(ps)); err != nil {
+		gone, err := s.Passkeys.ApplySynced(ctx, viewOf(ps))
+		if err != nil {
 			s.log().Warn("passkeys: last copy before leaving", "err", err)
 		}
+		s.ended(ctx, gone)
 	}
 	kept, dropped, err := s.Passkeys.Detach(ctx, own)
 	if err != nil {
@@ -631,6 +749,6 @@ func (s *Service) Left(ctx context.Context, left bool) {
 		return
 	}
 	if kept+dropped > 0 {
-		s.audit(ctx, "auth.passkey.unshare", own, fmt.Sprintf("left the cluster: %d shared passkeys kept as this server's own, %d that don't work here removed", kept, dropped))
+		s.audit(ctx, "auth.passkey.unshare", own, fmt.Sprintf("left the cluster: %d shared passkeys kept as this server's own; %d made for another base kept as a second factor that no longer signs in", kept, dropped))
 	}
 }

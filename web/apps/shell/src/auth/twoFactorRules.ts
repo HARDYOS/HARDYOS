@@ -95,6 +95,13 @@ export function passkeyKind(p: Pick<Passkey, "synced" | "transports">): string {
  * and why. `label` is the badge, `why` the line under it.
  */
 export function passkeyScopeText(p: Pick<Passkey, "scope" | "scopeReason" | "rpId">): { label: string; why: string; cluster: boolean } {
+  if (p.scope === "cluster" && p.scopeReason === "dormant") {
+    return {
+      label: "Paused on this server",
+      why: "This server can't confirm it with the cluster right now, so it doesn't sign in here; it still counts as your second factor. Use another way to sign in here meanwhile.",
+      cluster: true,
+    };
+  }
   if (p.scope === "cluster") {
     return { label: "Works on all cluster servers", why: `Shared with every server of the cluster under ${p.rpId}.`, cluster: true };
   }

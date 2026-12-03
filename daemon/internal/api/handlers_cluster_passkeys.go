@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -157,9 +158,22 @@ func (c *clusterAPI) handlePasskeysSet(w http.ResponseWriter, r *http.Request, u
 			fmt.Sprintf("%d shared passkeys of %d accounts stop working on every server: type %s to confirm", cur.Passkeys, cur.Accounts, cur.Base))
 		return
 	}
-	if _, err := core.Propose(r.Context(), cluster.CmdPasskeyBase, state.PasskeyBaseBody{Base: base}, actorOf(u, core.ID())); err != nil {
+	// The entry carries what this server saw and the confirmation: the
+	// cluster refuses it when the base moved meanwhile or shared passkeys
+	// exist that weren't confirmed (a lagging server, two changes at
+	// once; decision 562).
+	body := state.PasskeyBaseBody{Base: base, From: cur.Base, Confirm: normBase(req.Confirm)}
+	if _, err := core.Propose(r.Context(), cluster.CmdPasskeyBase, body, actorOf(u, core.ID())); err != nil {
 		c.s.record(r, u, "cluster.passkeys.base", base, audit.Failure, err.Error())
-		c.err(w, err)
+		var re *cluster.ErrRefused
+		switch {
+		case errors.As(err, &re) && strings.Contains(re.Reason, state.ErrPasskeyBaseMoved.Error()):
+			writeError(w, http.StatusConflict, "base_changed", re.Reason+": look again and retry")
+		case errors.As(err, &re) && strings.Contains(re.Reason, state.ErrPasskeyBaseConfirm.Error()):
+			writeError(w, http.StatusConflict, "confirm_required", re.Reason)
+		default:
+			c.err(w, err)
+		}
 		return
 	}
 	detail := "passkeys of domain accounts are shared under " + base

@@ -88,6 +88,18 @@ func (s *Server) rpFor(r *http.Request) (auth.RP, string) { return s.passkeyRPFu
 // passkeyNotify tells administrators and the person about a passkey whose
 // counter went backwards (it may have been copied), and audits it.
 func (s *Server) passkeyNotify(ctx context.Context, e auth.PasskeyEvent) {
+	if e.Kind == "shared_clash" {
+		// A shared passkey with the credential id of a passkey of this
+		// server's own (someone else's): not copied here, the own one
+		// left alone (decision 561).
+		name := fmt.Sprint(e.UserID)
+		if u, err := s.users.Get(ctx, e.UserID); err == nil {
+			name = u.Username
+		}
+		s.recordSystem(ctx, "auth.passkey.shared_clash", name,
+			"a passkey shared by the cluster has the credential id of a passkey of this account here; it wasn't copied and this account's passkey was left as it is (credential "+e.Passkey+")")
+		return
+	}
 	if e.Kind != "clone_warning" {
 		return
 	}
@@ -171,7 +183,10 @@ func (s *Server) writePasskeyError(w http.ResponseWriter, err error) {
 // pkCtx names the person in the cluster log's entry when a passkey change
 // or sign-in is shared with the cluster (decision 559).
 func (s *Server) pkCtx(r *http.Request, u *auth.User) context.Context {
-	ctx := r.Context()
+	return s.pkActor(r.Context(), u)
+}
+
+func (s *Server) pkActor(ctx context.Context, u *auth.User) context.Context {
 	if u == nil {
 		return ctx
 	}
@@ -182,6 +197,16 @@ func (s *Server) pkCtx(r *http.Request, u *auth.User) context.Context {
 		}
 	}
 	return passkeysync.WithActor(ctx, actorOf(u, via))
+}
+
+// pkActorFor is auth.Passkeys.Actor: a passwordless sign-in's entry names
+// the person once the passkey says who it is.
+func (s *Server) pkActorFor(ctx context.Context, uid int64) context.Context {
+	u, err := s.users.Get(ctx, uid)
+	if err != nil {
+		return ctx
+	}
+	return s.pkActor(ctx, u)
 }
 
 // PasskeyOptions are what the browser passes to navigator.credentials
@@ -394,7 +419,9 @@ func (s *Server) handlePasswordlessLogin(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	if err != nil {
-		if !errors.Is(err, auth.ErrNoCeremony) {
+		// The cluster not confirming a shared passkey isn't a wrong
+		// answer (decision 555).
+		if !errors.Is(err, auth.ErrNoCeremony) && !errors.Is(err, auth.ErrPasskeyStale) && !errors.Is(err, auth.ErrPasskeyClusterDown) {
 			lim.Fail(key)
 		}
 		s.record(r, u, "auth.login", "", audit.Failure, "passkey without password: "+err.Error()+outsideNote(s.outside(r)))

@@ -345,6 +345,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: "`passkey_cluster_unreachable`: the cluster couldn't confirm a shared passkey (or this server's copy is dormant, decision 560); use the authenticator app, a recovery code or another passkey"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /auth/login/enroll/passkey:
     post:
       operationId: loginEnrollPasskey
@@ -431,6 +436,11 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "429":
           description: Too many failed sign-ins; see Retry-After
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: "`passkey_cluster_unreachable`: the cluster couldn't confirm a shared passkey (or this server's copy is dormant, decision 560); use the authenticator app, a recovery code or another passkey. Not counted as a failed sign-in"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -856,6 +866,16 @@ paths:
               schema: { $ref: "#/components/schemas/User" }
         "400": { $ref: "#/components/responses/Invalid" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429":
+          description: "`rate_limited`: too many passkey changes for the account (decision 559); see Retry-After"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: "`no_quorum` or `passkey_cluster_unreachable`: the account's shared passkeys can't be removed from every server now; nothing changed (decision 554)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /users/{id}/2fa/setup-code:
     parameters:
       - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
@@ -936,6 +956,16 @@ paths:
               schema: { $ref: "#/components/schemas/User" }
         "400": { $ref: "#/components/responses/Invalid" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429":
+          description: "`rate_limited`: too many passkey changes for the account (decision 559); see Retry-After"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: "`no_quorum` or `passkey_cluster_unreachable`: the account's shared passkeys can't be removed from every server now; nothing changed (decision 554)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /jobs:
     get:
       operationId: listJobs
@@ -7231,7 +7261,7 @@ paths:
               required: [base]
               properties:
                 base: { type: string, description: "A base domain like home.example.net; empty stops sharing" }
-                confirm: { type: string, description: The current base, when shared passkeys would be removed }
+                confirm: { type: string, description: "The current base, when shared passkeys would be removed. The cluster checks it again in the entry itself (decision 562)" }
       responses:
         "200":
           description: How sharing stands now
@@ -7241,7 +7271,11 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "409": { $ref: "#/components/responses/Conflict" }
+        "409":
+          description: "`base_changed`: the shared base changed meanwhile (this server's view was behind, or another change came first): look again and retry; `confirm_required`: shared passkeys exist and the current base wasn't confirmed; `refused` or `not_member` otherwise"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /cluster/events:
     get:
@@ -8599,8 +8633,8 @@ components:
           description: "cluster: shared, it works on every server of the cluster (a domain account's passkey under the cluster's shared base, decision 553); server: this server only"
         scopeReason:
           type: string
-          enum: [local_account, no_cluster, not_shared, other_base, old_base, anchor_unknown, pending]
-          description: "Why a passkey works on this server only: a local account (each server's own); not in a cluster; the cluster doesn't share passkeys; this server's base domain isn't the shared one; made for another base; the account must sign in with its password once; being shared now"
+          enum: [local_account, no_cluster, not_shared, other_base, old_base, anchor_unknown, pending, dormant]
+          description: "Why a passkey works on this server only: a local account (each server's own); not in a cluster; the cluster doesn't share passkeys; this server's base domain isn't the shared one; made for another base; the account must sign in with its password once; being shared now. With scope cluster, dormant: a shared passkey this server can't confirm with the cluster now; it doesn't sign in here but still counts as the account's second factor (decision 560)"
     PasskeyList:
       type: object
       required: [passkeys, available]
