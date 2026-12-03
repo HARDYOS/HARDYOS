@@ -55,6 +55,11 @@ const (
 	// maxLimited bounds the per-account limiter (entries outside the
 	// window are pruned first).
 	maxLimited = 10000
+	// purgeSkew is how much earlier than an anchor's purge a passkey must
+	// have been made for the purge to count as evidence against it when a
+	// pending removal is dropped (servers' clocks differ; decision 560).
+	// It only ever keeps a removal pending longer.
+	purgeSkew = 5 * time.Minute
 	// commitTimeout bounds a passkey entry: a sign-in doesn't wait longer
 	// for the cluster before it falls back.
 	commitTimeout = 8 * time.Second
@@ -585,11 +590,18 @@ func (s *Service) pendingRemovals(ctx context.Context) {
 		if ps != nil {
 			p = ps.Creds[state.CredKey(r.CredID)]
 		}
-		if state.PasskeyGone(ps, r.CredID, r.Anchor, r.Created) && (p == nil || p.Anchor != r.Anchor) {
+		// A purge counts against the passkey only if it was made well
+		// before (purgeSkew: the creating server's clock may be behind the
+		// proposer's); a removal record of this anchor counts as it is.
+		created := r.Created
+		if !created.IsZero() {
+			created = created.Add(purgeSkew)
+		}
+		if state.PasskeyGone(ps, r.CredID, r.Anchor, created) && (p == nil || p.Anchor != r.Anchor) {
 			// The cluster says it left (removed, or the anchor purged):
 			// done. Only positive evidence counts: a state restored from an
 			// older snapshot may simply not have it yet (decision 560).
-			_ = s.Passkeys.ClearRemoval(ctx, r.CredID)
+			_ = s.Passkeys.ClearRemoval(ctx, r.CredID, r.Anchor)
 			continue
 		}
 		if p == nil || p.Anchor != r.Anchor {
@@ -604,14 +616,14 @@ func (s *Service) pendingRemovals(ctx context.Context) {
 		}
 		err := s.Remove(ctx, r.Anchor, [][]byte{r.CredID}, r.KeepOne)
 		if errors.Is(err, auth.ErrLastFactor) {
-			_ = s.Passkeys.KeepRemovedHere(ctx, r.CredID)
+			_ = s.Passkeys.KeepRemovedHere(ctx, r.CredID, r.Anchor)
 			s.audit(ctx, "auth.passkey.remove", r.Anchor, "a passkey removed on this server while it couldn't reach the cluster stays on the other servers: it is the administrator's last working second factor there")
 			continue
 		}
 		if err != nil && !errors.Is(err, auth.ErrPasskeyNotFound) {
 			return // later
 		}
-		_ = s.Passkeys.ClearRemoval(ctx, r.CredID)
+		_ = s.Passkeys.ClearRemoval(ctx, r.CredID, r.Anchor)
 		s.audit(ctx, "auth.passkey.remove", r.Anchor, "a passkey removed on this server while it couldn't reach the cluster was removed from every server")
 	}
 }
@@ -680,7 +692,7 @@ func (s *Service) migrate(ctx context.Context, snap *cluster.Snapshot, self clus
 		// Already shared, removed or purged before (decision 560), or the
 		// account at its limit.
 		return ps.Creds[state.CredKey(id)] != nil || count[anchor] >= state.MaxPasskeysPerAnchor ||
-			state.PasskeyGone(ps, id, anchor, created)
+			state.PasskeyBlocked(ps, id, anchor, created)
 	})
 	if err != nil || len(cands) == 0 {
 		return

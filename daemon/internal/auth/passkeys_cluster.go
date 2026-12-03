@@ -478,17 +478,18 @@ func (p *Passkeys) PendingRemovals(ctx context.Context) ([]PendingRemoval, error
 	return out, rows.Err()
 }
 
-// ClearRemoval forgets one once the cluster no longer has the passkey.
-func (p *Passkeys) ClearRemoval(ctx context.Context, credID []byte) error {
-	_, err := p.DB.ExecContext(ctx, `DELETE FROM passkey_sync_removed WHERE credential_id = ?`, credID)
+// ClearRemoval forgets one (the credential id for that anchor) once the
+// cluster no longer has the passkey.
+func (p *Passkeys) ClearRemoval(ctx context.Context, credID []byte, anchor string) error {
+	_, err := p.DB.ExecContext(ctx, `DELETE FROM passkey_sync_removed WHERE credential_id = ? AND anchor = ?`, credID, anchor)
 	return err
 }
 
 // KeepRemovedHere stops telling the cluster about one it refused (the
 // administrator's last shared passkey, decision 556): it stays removed
 // here only and is never copied here again.
-func (p *Passkeys) KeepRemovedHere(ctx context.Context, credID []byte) error {
-	_, err := p.DB.ExecContext(ctx, `UPDATE passkey_sync_removed SET done = 1 WHERE credential_id = ?`, credID)
+func (p *Passkeys) KeepRemovedHere(ctx context.Context, credID []byte, anchor string) error {
+	_, err := p.DB.ExecContext(ctx, `UPDATE passkey_sync_removed SET done = 1 WHERE credential_id = ? AND anchor = ?`, credID, anchor)
 	return err
 }
 
