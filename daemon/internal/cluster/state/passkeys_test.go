@@ -435,3 +435,35 @@ func TestPasskeyTombstoneLegacyDecode(t *testing.T) {
 		t.Fatal("purge evidence")
 	}
 }
+
+// MigrateCheck takes exactly what applyPasskeyMigrate takes, counting the
+// batch (filter review).
+func TestMigrateCheckMatchesApplier(t *testing.T) {
+	h, nas, c1, _ := sharedCluster(t)
+	for i := 0; i < MaxPasskeysPerAnchor-1; i++ {
+		h.mustApply(nas.sign(t, cluster.CmdPasskeyAdd, PasskeyAddBody{Cred: newCred(t, byte(100+i), anchorA)}))
+	}
+	ps := h.f.Snapshot().Passkeys
+	m := NewMigrateCheck(ps)
+	bad := newCred(t, 1, anchorB)
+	bad.PublicKey = []byte{1, 2, 3}
+	noUV := newCred(t, 2, anchorB)
+	noUV.Passwordless, noUV.Flags = true, 0x01
+	first, second := newCred(t, 3, anchorA), newCred(t, 4, anchorA) // one slot left for anchorA
+	dup := newCred(t, 100, anchorA)                                 // shared already
+	ok := newCred(t, 5, anchorB)
+	got := []bool{m.Accepts(bad), m.Accepts(noUV), m.Accepts(first), m.Accepts(second), m.Accepts(dup), m.Accepts(ok), m.Accepts(ok)}
+	want := []bool{false, false, true, false, false, true, false}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("accepts %v, want %v", got, want)
+		}
+	}
+	h.mustApply(c1.sign(t, cluster.CmdPasskeyMigrate, PasskeyMigrateBody{Creds: []cluster.SyncedPasskey{bad, noUV, first, second, dup, ok}}))
+	after := h.f.Snapshot().Passkeys
+	for i, p := range []cluster.SyncedPasskey{bad, noUV, first, second, ok} {
+		if (after.Creds[CredKey(p.ID)] != nil) != []bool{false, false, true, false, true}[i] {
+			t.Fatalf("the applier disagrees on #%d", i)
+		}
+	}
+}

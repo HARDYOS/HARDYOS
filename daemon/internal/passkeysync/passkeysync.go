@@ -91,6 +91,9 @@ type Service struct {
 	ptokens float64
 	plast   time.Time
 	refused map[string]time.Time
+	// migRefused: passkeys of this server's own the cluster didn't take
+	// when proposed (by credential key), not proposed again for a while.
+	migRefused map[string]time.Time
 	// here: removals this server proposed (their sessions are the
 	// request's business, not Gone's).
 	here map[string]time.Time
@@ -684,34 +687,84 @@ func (s *Service) migrate(ctx context.Context, snap *cluster.Snapshot, self clus
 		return
 	}
 	ps := snap.Passkeys
-	count := map[string]int{}
-	for _, p := range ps.Creds {
-		count[p.Anchor]++
-	}
 	cands, err := s.Passkeys.MigrationCandidates(ctx, ps.Base, func(id []byte, anchor string, created time.Time) bool {
-		// Already shared, removed or purged before (decision 560), or the
-		// account at its limit.
-		return ps.Creds[state.CredKey(id)] != nil || count[anchor] >= state.MaxPasskeysPerAnchor ||
-			state.PasskeyBlocked(ps, id, anchor, created)
+		// Already shared, or removed or purged before (decision 560).
+		return ps.Creds[state.CredKey(id)] != nil || state.PasskeyBlocked(ps, id, anchor, created)
 	})
 	if err != nil || len(cands) == 0 {
 		return
 	}
-	if len(cands) > state.MaxPasskeyBatch {
-		cands = cands[:state.MaxPasskeyBatch]
-	}
+	// Only what the applier takes, at most a batch: rejected ones never
+	// hold back the valid ones behind them.
+	check := state.NewMigrateCheck(ps)
 	body := state.PasskeyMigrateBody{}
 	for _, c := range cands {
-		body.Creds = append(body.Creds, toState(c))
+		p := toState(c)
+		if s.migrationRefused(state.CredKey(p.ID)) || !check.Accepts(p) {
+			continue
+		}
+		body.Creds = append(body.Creds, p)
+		if len(body.Creds) == state.MaxPasskeyBatch {
+			break
+		}
 	}
-	if !s.allow("") {
+	if len(body.Creds) == 0 || !s.allow("") {
 		return
 	}
-	if err := s.propose(ctx, cluster.CmdPasskeyMigrate, body); err != nil {
+	err = s.propose(ctx, cluster.CmdPasskeyMigrate, body)
+	if _, refused := refusal(err); err != nil && !refused {
 		s.log().Warn("passkeys: sharing this server's passkeys", "err", err)
 		return
 	}
-	s.audit(ctx, "auth.passkey.share", ps.Base, fmt.Sprintf("%d passkeys of domain accounts made on this server now work on every server of the cluster", len(cands)))
+	// Backstop: whatever the cluster didn't take isn't proposed again for
+	// a while, so a mismatch between this check and the applier can't
+	// loop (each commit wakes Tick).
+	taken := 0
+	after, _, ok := s.snapshot()
+	for _, p := range body.Creds {
+		key := state.CredKey(p.ID)
+		if err == nil && ok && after.Passkeys != nil && after.Passkeys.Creds[key] != nil {
+			taken++
+			continue
+		}
+		s.refuseMigration(key)
+	}
+	if taken < len(body.Creds) {
+		s.log().Warn("passkeys: the cluster didn't take some of this server's passkeys", "proposed", len(body.Creds), "taken", taken)
+	}
+	if taken > 0 {
+		s.audit(ctx, "auth.passkey.share", ps.Base, fmt.Sprintf("%d passkeys of domain accounts made on this server now work on every server of the cluster", taken))
+	}
+}
+
+// migrationRetry is how long a passkey the cluster didn't take isn't
+// proposed again.
+const migrationRetry = time.Hour
+
+func (s *Service) migrationRefused(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.migRefused[key]
+	return ok && s.now().Sub(t) < migrationRetry
+}
+
+func (s *Service) refuseMigration(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.migRefused == nil {
+		s.migRefused = map[string]time.Time{}
+	}
+	if len(s.migRefused) >= maxLimited {
+		for k, t := range s.migRefused {
+			if s.now().Sub(t) >= migrationRetry {
+				delete(s.migRefused, k)
+			}
+		}
+		if len(s.migRefused) >= maxLimited {
+			return
+		}
+	}
+	s.migRefused[key] = s.now()
 }
 
 // ---- leaving -----------------------------------------------------------------------

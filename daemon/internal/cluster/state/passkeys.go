@@ -564,6 +564,55 @@ func applyPasskeyMigrate(s *cluster.Snapshot, c cluster.Command) error {
 	return nil
 }
 
+// MigrateCheck says, for a batch a server is about to propose, which
+// passkeys applyPasskeyMigrate would take as new: the same checks in the
+// same order (a valid passkey for the shared base, not removed or purged
+// before, not shared already, the account's and the cluster's limits),
+// counting what the batch has taken so far. A server proposes only those:
+// an entry the applier would skip still commits and wakes the server to
+// propose it again (decision 560).
+type MigrateCheck struct {
+	ps        *cluster.PasskeyState
+	perAnchor map[string]int
+	total     int
+	seen      map[string]bool
+}
+
+// NewMigrateCheck starts a batch against ps (nil: nothing is taken).
+func NewMigrateCheck(ps *cluster.PasskeyState) *MigrateCheck {
+	m := &MigrateCheck{ps: ps, perAnchor: map[string]int{}, seen: map[string]bool{}}
+	if ps != nil {
+		m.total = len(ps.Creds)
+		for _, p := range ps.Creds {
+			m.perAnchor[p.Anchor]++
+		}
+	}
+	return m
+}
+
+// Accepts reports whether p would be taken as a new shared passkey after
+// the ones accepted before it in this batch, and counts it if so.
+func (m *MigrateCheck) Accepts(p cluster.SyncedPasskey) bool {
+	ps := m.ps
+	if ps == nil || ps.Base == "" {
+		return false
+	}
+	if validCred(&p, ps.Base) != nil || (p.LastUsedVia != "" && ValidNodeID(p.LastUsedVia) != nil) || gonePasskey(ps, &p) {
+		return false
+	}
+	key := CredKey(p.ID)
+	if ps.Creds[key] != nil || m.seen[key] {
+		return false
+	}
+	if m.perAnchor[p.Anchor] >= MaxPasskeysPerAnchor || m.total >= MaxSharedPasskeys {
+		return false
+	}
+	m.seen[key] = true
+	m.perAnchor[p.Anchor]++
+	m.total++
+	return true
+}
+
 // ownCred is an existing shared passkey of anchor.
 func ownCred(ps *cluster.PasskeyState, id []byte, anchor string) (*cluster.SyncedPasskey, error) {
 	if err := validCredID(id); err != nil {
