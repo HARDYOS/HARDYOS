@@ -256,19 +256,26 @@ func (s *Service) Sync(ctx context.Context) error {
 		return err
 	}
 	s.syncKey, s.syncedAt = key, s.now()
-	if s.Gone != nil {
-		seen := map[int64]bool{}
-		for _, g := range gone {
-			// A removal made here: the request that made it decides which
-			// sessions end (the browser that removed it stays signed in).
-			if s.madeHere("cred:"+state.CredKey(g.CredID)) || s.madeHere("anchor:"+g.Anchor) || seen[g.UserID] {
-				continue
-			}
-			seen[g.UserID] = true
-			s.Gone(ctx, g.UserID)
-		}
-	}
+	s.ended(ctx, gone)
 	return nil
+}
+
+// ended tells Gone about the accounts that lost a copy because its passkey
+// left the cluster.
+func (s *Service) ended(ctx context.Context, gone []auth.GoneCopy) {
+	if s.Gone == nil {
+		return
+	}
+	seen := map[int64]bool{}
+	for _, g := range gone {
+		// A removal made here: the request that made it decides which
+		// sessions end (the browser that removed it stays signed in).
+		if s.madeHere("cred:"+state.CredKey(g.CredID)) || s.madeHere("anchor:"+g.Anchor) || seen[g.UserID] {
+			continue
+		}
+		seen[g.UserID] = true
+		s.Gone(ctx, g.UserID)
+	}
 }
 
 // markHere notes a removal this server proposes (madeHere).
@@ -578,8 +585,18 @@ func (s *Service) pendingRemovals(ctx context.Context) {
 		if ps != nil {
 			p = ps.Creds[state.CredKey(r.CredID)]
 		}
-		if p == nil || p.Anchor != r.Anchor {
+		if state.PasskeyGone(ps, r.CredID, r.Anchor, time.Time{}) && (p == nil || p.Anchor != r.Anchor) {
+			// The cluster says it left (removed, or the anchor purged):
+			// done. Only positive evidence counts: a state restored from an
+			// older snapshot may simply not have it yet (decision 560).
 			_ = s.Passkeys.ClearRemoval(ctx, r.CredID)
+			continue
+		}
+		if p == nil || p.Anchor != r.Anchor {
+			// Not in this state (not yet, or never), or shared for another
+			// account (a credential id proves nothing, 561: not ours to
+			// remove). Kept: the passkey stays out of this server; looked
+			// at again next time.
 			continue
 		}
 		if !taking(snap, self, own, desk) {
@@ -720,9 +737,11 @@ func (s *Service) Left(ctx context.Context, left bool) {
 		}
 	}
 	if ps != nil && ps.Base == own && own != "" {
-		if _, err := s.Passkeys.ApplySynced(ctx, viewOf(ps)); err != nil {
+		gone, err := s.Passkeys.ApplySynced(ctx, viewOf(ps))
+		if err != nil {
 			s.log().Warn("passkeys: last copy before leaving", "err", err)
 		}
+		s.ended(ctx, gone)
 	}
 	kept, dropped, err := s.Passkeys.Detach(ctx, own)
 	if err != nil {

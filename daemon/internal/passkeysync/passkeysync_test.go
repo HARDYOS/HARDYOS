@@ -974,3 +974,101 @@ func TestLimiterBuckets(t *testing.T) {
 		t.Fatalf("pruned to %d entries", len(s.limits))
 	}
 }
+
+// A dormant copy removed here, then a restart from a snapshot older than
+// the passkey: the pending removal isn't dropped for want of the passkey in
+// that state (only the cluster saying it left counts), so after replay the
+// copy doesn't come back and the removal reaches the cluster (review M-A).
+func TestPendingRemovalSurvivesOldSnapshot(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	ctx := context.Background()
+	users := map[string]*auth.User{}
+	for _, id := range []string{"nas", "c1", "c2"} {
+		users[id] = w.user(w.srv[id], "alice", true, aliceGUID, false)
+	}
+	w.l.mu.Lock()
+	beforeAdd := len(w.l.entries)
+	w.l.mu.Unlock()
+	phone := webauthntest.New()
+	w.register(w.srv["nas"], users["nas"], phone, true)
+	w.tick()
+	c1 := w.srv["c1"]
+	c1.own = "elsewhere.example.net"
+	w.tick()
+	dormant(t, c1, users["c1"], 1, "not taking part")
+	l := list(t, c1, users["c1"])
+	if err := c1.p.RemoveKeepingFactor(ctx, users["c1"], l[0].ID, base); err != nil {
+		t.Fatal(err)
+	}
+	// Restart: the state restored from a snapshot taken before the add.
+	w.l.mu.Lock()
+	entries := append([][]byte(nil), w.l.entries[:beforeAdd]...)
+	w.l.mu.Unlock()
+	old := state.New()
+	for i, e := range entries {
+		old.Apply(uint64(i+1), e)
+	}
+	c1.m.appMu.Lock()
+	c1.m.fsm, c1.m.upto, c1.m.lag = old, beforeAdd, true
+	c1.m.appMu.Unlock()
+	c1.own = base
+	c1.svc.Tick(ctx)
+	if r, _ := c1.p.PendingRemovals(ctx); len(r) != 1 {
+		t.Fatalf("the pending removal was dropped on an old snapshot: %v", r)
+	}
+	// Replayed: the copy stays out of c1 and the removal goes out.
+	c1.m.lag = false
+	c1.m.catchUp()
+	w.tick()
+	w.tick()
+	for _, id := range []string{"nas", "c1", "c2"} {
+		if l := list(t, w.srv[id], users[id]); len(l) != 0 {
+			t.Fatalf("%s still has the removed passkey: %+v", id, l)
+		}
+	}
+	if _, err := w.passwordless(c1, phone); err == nil {
+		t.Fatal("the removed passkey signs in on c1")
+	}
+	if r, _ := c1.p.PendingRemovals(ctx); len(r) != 0 {
+		t.Fatalf("pending removals after the cluster took it: %v", r)
+	}
+}
+
+// A server removed from the cluster can still give a reused domain name to
+// its new owner: the predecessor's dormant copies are purged later, not a
+// reason to refuse (review M-B).
+func TestPurgeAnchorOutOfCluster(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	users, _ := aliceEverywhere(w)
+	c2 := w.srv["c2"]
+	w.must(w.srv["nas"].m, cluster.CmdMemberRemove, state.MemberRemoveBody{Node: "c2"})
+	c2.svc.syncKey = ""
+	_ = c2.svc.Sync(context.Background())
+	dormant(t, c2, users["c2"], 1, "removed from the cluster")
+	if err := c2.p.PurgeAnchor(context.Background(), aliceGUID); err != nil {
+		t.Fatalf("re-anchoring blocked on a server out of the cluster: %v", err)
+	}
+}
+
+// Leaving keeps a copy that was still dormant dormant: it counts, it
+// doesn't start signing in (review Low 2).
+func TestLeaveKeepsDormantDormant(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	users, _ := aliceEverywhere(w)
+	ctx := context.Background()
+	c1 := w.srv["c1"]
+	w.user(c1, "alice2", true, aliceGUID, false) // the anchor maps to no row
+	w.tick()
+	dormant(t, c1, users["c1"], 1, "ambiguous anchor")
+	c1.svc.PrepareLeave(ctx)
+	w.must(c1.m, cluster.CmdMemberRemove, state.MemberRemoveBody{Node: "c1"})
+	c1.svc.Left(ctx, true)
+	c1.p.Cluster = nil
+	if n, _, err := c1.p.Usable(ctx, users["c1"].ID, base); err != nil || n != 0 {
+		t.Fatalf("a dormant copy works after leaving: %d %v", n, err)
+	}
+	needsFactor(t, c1, users["c1"], "after leaving")
+}

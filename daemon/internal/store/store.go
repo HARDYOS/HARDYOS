@@ -121,11 +121,16 @@ func (db *DB) migrate(ctx context.Context) error { return db.migrateTo(ctx, math
 // migrateTo applies the migrations up to version last (tests use it to make
 // a database as an older release left it).
 func (db *DB) migrateTo(ctx context.Context, last int) error {
-	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+	// Another process opening a new database at the same time may hold
+	// the write lock (or be switching it to WAL) longer than busy_timeout.
+	if err := retryBusy(ctx, func() error {
+		_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version INTEGER PRIMARY KEY,
 		name TEXT NOT NULL,
 		applied_at TEXT NOT NULL
-	)`); err != nil {
+	)`)
+		return err
+	}); err != nil {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
 	migs, err := loadMigrations()
@@ -137,7 +142,9 @@ func (db *DB) migrateTo(ctx context.Context, last int) error {
 			break
 		}
 		var exists int
-		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, m.version).Scan(&exists); err != nil {
+		if err := retryBusy(ctx, func() error {
+			return db.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, m.version).Scan(&exists)
+		}); err != nil {
 			return err
 		}
 		if exists > 0 {
@@ -163,19 +170,11 @@ func (db *DB) applyMigration(ctx context.Context, version int, name, sql string)
 	defer conn.Close()
 	// The other process may hold the write lock through a migration longer
 	// than busy_timeout (a large table rewritten): wait for it.
-	for deadline := time.Now().Add(migrationLockWait); ; {
-		_, err = conn.ExecContext(ctx, `BEGIN IMMEDIATE`)
-		if err == nil {
-			break
-		}
-		if !isBusy(err) || !time.Now().Before(deadline) {
-			return fmt.Errorf("migration %s: lock the database: %w", name, err)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(250 * time.Millisecond):
-		}
+	if err = retryBusy(ctx, func() error {
+		_, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`)
+		return err
+	}); err != nil {
+		return fmt.Errorf("migration %s: lock the database: %w", name, err)
 	}
 	defer func() {
 		if err == nil {
@@ -208,6 +207,23 @@ func (db *DB) applyMigration(ctx context.Context, version int, name, sql string)
 		return fmt.Errorf("migration %s: commit: %w", name, err)
 	}
 	return nil
+}
+
+// retryBusy runs f again while SQLite says the database is busy, up to
+// migrationLockWait.
+func retryBusy(ctx context.Context, f func() error) error {
+	deadline := time.Now().Add(migrationLockWait)
+	for {
+		err := f()
+		if err == nil || !isBusy(err) || !time.Now().Before(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
 }
 
 // migrationLockWait is how long a migration waits for another process's.

@@ -159,6 +159,15 @@ func (p *Passkeys) PurgeAnchor(ctx context.Context, anchor string) error {
 	if (!st.InCluster || st.Base == "") && copies == 0 {
 		return nil
 	}
+	if !st.InCluster {
+		// Copies of a cluster this server can't see (removed from it, or
+		// its state not read yet): the caller records a pending purge in
+		// the same transaction that re-anchors the row and drops them, so
+		// they never come back here and leave the cluster once it can be
+		// reached (decision 560). Refusing would block the name's new
+		// owner here for good.
+		return nil
+	}
 	if err := p.Cluster.Purge(ctx, anchor); err != nil {
 		return err
 	}
@@ -534,13 +543,14 @@ func containsString(l []string, s string) bool {
 
 // Detach turns this server's copies into passkeys of its own when it
 // leaves the cluster (decisions 557, 560): those made for keepRP (this
-// server's own base) keep working here; the others, like any passkey made
+// server's own base) that the last view confirmed keep working here; one
+// still dormant stays dormant; the others, like any passkey made
 // for an old base, no longer sign in but still count as the account's
 // second factor. None is deleted, and none is shared again on its own
 // (detached_at). Returns how many keep working and how many don't.
 func (p *Passkeys) Detach(ctx context.Context, keepRP string) (kept, dropped int, err error) {
 	err = immediateTx(ctx, p.DB, func(q txConn) error {
-		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_webauthn WHERE synced = 1 AND rp_id = ? AND ? != ''`, keepRP, keepRP).Scan(&kept); err != nil {
+		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_webauthn WHERE synced = 1 AND dormant = 0 AND rp_id = ? AND ? != ''`, keepRP, keepRP).Scan(&kept); err != nil {
 			return err
 		}
 		var all int
@@ -548,7 +558,10 @@ func (p *Passkeys) Detach(ctx context.Context, keepRP string) (kept, dropped int
 			return err
 		}
 		dropped = all - kept
-		_, err := q.ExecContext(ctx, `UPDATE user_webauthn SET synced = 0, dormant = 0, detached_at = ? WHERE synced = 1`, store.FormatTime(p.now()))
+		// A copy still dormant after the last view (not in the cluster's
+		// final state, or for an anchor not mapped here) stays so: it
+		// counts, it doesn't sign in.
+		_, err := q.ExecContext(ctx, `UPDATE user_webauthn SET synced = 0, detached_at = ? WHERE synced = 1`, store.FormatTime(p.now()))
 		return err
 	})
 	return

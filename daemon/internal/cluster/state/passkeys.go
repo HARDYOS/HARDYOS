@@ -338,6 +338,42 @@ func tombstone(m map[string]time.Time, key string, t time.Time) map[string]time.
 	return m
 }
 
+// tombstoneRemoved records a removed credential id of anchor at t. Past
+// the limit it forgets from the anchor with the most entries (ties: the
+// smaller anchor), its oldest first (by time, then key): the same on every
+// node, and one account's add/remove churn only evicts its own records.
+func tombstoneRemoved(m map[string]cluster.PasskeyTombstone, key, anchor string, t time.Time) map[string]cluster.PasskeyTombstone {
+	if m == nil {
+		m = map[string]cluster.PasskeyTombstone{}
+	}
+	m[key] = cluster.PasskeyTombstone{At: t, Anchor: anchor}
+	for len(m) > MaxPasskeyTombstones {
+		count := map[string]int{}
+		for _, v := range m {
+			count[v.Anchor]++
+		}
+		top, n := "", -1
+		for a, c := range count {
+			if c > n || (c == n && a < top) {
+				top, n = a, c
+			}
+		}
+		var oldK string
+		var oldT time.Time
+		first := true
+		for k, v := range m {
+			if v.Anchor != top {
+				continue
+			}
+			if first || v.At.Before(oldT) || (v.At.Equal(oldT) && k < oldK) {
+				oldK, oldT, first = k, v.At, false
+			}
+		}
+		delete(m, oldK)
+	}
+	return m
+}
+
 // PasskeyGone reports whether the passkey id of anchor, made at created
 // (zero: unknown), was removed from ps or its anchor purged after it was
 // made (decision 560): positive evidence that it left the cluster.
@@ -591,7 +627,7 @@ func applyPasskeyRemove(s *cluster.Snapshot, c cluster.Command) error {
 	}
 	for k := range skip {
 		delete(ps.Creds, k)
-		ps.Removed = tombstone(ps.Removed, k, c.Time)
+		ps.Removed = tombstoneRemoved(ps.Removed, k, b.Anchor, c.Time)
 	}
 	if anchorCount(ps, b.Anchor) == 0 {
 		delete(ps.Handles, b.Anchor)

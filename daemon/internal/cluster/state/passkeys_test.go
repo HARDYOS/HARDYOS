@@ -164,6 +164,25 @@ func TestPasskeyTombstoneBound(t *testing.T) {
 	}
 }
 
+// One account's churn only evicts its own removal records (review L3).
+func TestPasskeyRemovedBoundPerAccount(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	var m map[string]cluster.PasskeyTombstone
+	m = tombstoneRemoved(m, "victim-old", anchorA, t0)
+	for i := 0; i < MaxPasskeyTombstones+50; i++ {
+		m = tombstoneRemoved(m, fmt.Sprintf("churn%05d", i), anchorB, t0.Add(time.Duration(i+1)*time.Second))
+	}
+	if len(m) != MaxPasskeyTombstones {
+		t.Fatalf("%d tombstones", len(m))
+	}
+	if _, ok := m["victim-old"]; !ok {
+		t.Fatal("another account's churn evicted its removal record")
+	}
+	if _, ok := m["churn00000"]; ok {
+		t.Fatal("the churning account's oldest record wasn't the one forgotten")
+	}
+}
+
 func TestPasskeyAddValidation(t *testing.T) {
 	h, nas, c1, _ := sharedCluster(t)
 	bad := func(mod func(p *cluster.SyncedPasskey), want string) {
