@@ -134,7 +134,7 @@ a pending purge.
 - Sessions of an account that lost a passkey removed on another member end
   on this one too.
 
-## 8a. Review of #55 (decisions 560-562)
+## 8a. Review of #55 (decisions 560-562, migration 0201)
 
 - Copies go only on positive evidence (a removal or purge tombstone in
   the state, or a removal here); anything else keeps the copy *dormant*
