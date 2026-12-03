@@ -14,8 +14,10 @@ import (
 
 	"github.com/hardyos/hardyos/daemon/internal/audit"
 	"github.com/hardyos/hardyos/daemon/internal/auth"
+	"github.com/hardyos/hardyos/daemon/internal/cluster"
 	"github.com/hardyos/hardyos/daemon/internal/hostnames"
 	"github.com/hardyos/hardyos/daemon/internal/notify"
+	"github.com/hardyos/hardyos/daemon/internal/passkeysync"
 	"github.com/hardyos/hardyos/daemon/internal/publish"
 )
 
@@ -39,6 +41,11 @@ import (
 func (s *Server) passkeyRP(r *http.Request) (auth.RP, string) {
 	if s.passkeys == nil || s.cfg.DB == nil {
 		return auth.RP{}, "passkeys aren't available on this server"
+	}
+	if relayedFrom(r) != nil {
+		// A ceremony is answered by the server whose origin the browser is
+		// on, never through another member (decision 551).
+		return auth.RP{}, "passkeys work only on the server you signed in to"
 	}
 	base, desk := s.passkeyBase(r.Context())
 	if base == "" {
@@ -146,9 +153,35 @@ func (s *Server) writePasskeyError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, auth.ErrLastFactor):
 		writeError(w, http.StatusForbidden, "required", err.Error())
+	case errors.Is(err, auth.ErrPasskeyStale):
+		// The cluster couldn't confirm the use: the person falls back to
+		// the authenticator app, a recovery code or the password
+		// (decision 555).
+		writeError(w, http.StatusServiceUnavailable, "passkey_cluster_unreachable", err.Error())
+	case errors.Is(err, auth.ErrPasskeyClusterDown):
+		writeError(w, http.StatusServiceUnavailable, "no_quorum", err.Error())
+	case errors.Is(err, auth.ErrPasskeyChurn):
+		w.Header().Set("Retry-After", "600")
+		writeError(w, http.StatusTooManyRequests, "rate_limited", err.Error())
 	default:
 		internalError(s, w, err)
 	}
+}
+
+// pkCtx names the person in the cluster log's entry when a passkey change
+// or sign-in is shared with the cluster (decision 559).
+func (s *Server) pkCtx(r *http.Request, u *auth.User) context.Context {
+	ctx := r.Context()
+	if u == nil {
+		return ctx
+	}
+	via := cluster.NodeID("")
+	if s.cluster != nil {
+		if c := s.cluster.core(); c != nil {
+			via = c.ID()
+		}
+	}
+	return passkeysync.WithActor(ctx, actorOf(u, via))
 }
 
 // PasskeyOptions are what the browser passes to navigator.credentials
@@ -250,7 +283,7 @@ func (s *Server) handleLoginPasskey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "passkey_unavailable", why)
 		return
 	}
-	pk, err := s.passkeys.FinishLogin(r.Context(), u, rp, loginPasskeyKey(req.Challenge), req.Credential, s.origin(r))
+	pk, err := s.passkeys.FinishLogin(s.pkCtx(r, u), u, rp, loginPasskeyKey(req.Challenge), req.Credential, s.origin(r))
 	if err != nil {
 		s.record(r, u, "auth.login", u.Username, audit.Failure, "two-factor passkey: "+err.Error())
 		s.writePasskeyError(w, err)
@@ -453,7 +486,7 @@ func (s *Server) handleLoginEnrollPasskeyConfirm(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusConflict, "passkey_unavailable", why)
 		return
 	}
-	ctx := r.Context()
+	ctx := s.pkCtx(r, u)
 	pk, err := s.passkeys.FinishRegistration(ctx, u, rp, auth.CeremonyKey("reg-challenge", req.Challenge), req.Credential, req.Name, req.Passwordless)
 	if err != nil {
 		s.record(r, u, "auth.passkey.add", u.Username, audit.Failure, "at sign-in: "+err.Error())
@@ -578,7 +611,7 @@ func (s *Server) handlePasskeyRegisterConfirm(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusConflict, "passkey_unavailable", why)
 		return
 	}
-	ctx := r.Context()
+	ctx := s.pkCtx(r, u)
 	was, err := s.mfa.Active(ctx, u.ID)
 	if err != nil {
 		internalError(s, w, err)
@@ -630,7 +663,7 @@ func (s *Server) handlePasskeyUpdate(w http.ResponseWriter, r *http.Request, u *
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	ctx := r.Context()
+	ctx := s.pkCtx(r, u)
 	before, err := s.passkeys.Get(ctx, u.ID, id)
 	if err != nil {
 		s.writePasskeyError(w, err)
@@ -673,7 +706,7 @@ func (s *Server) handlePasskeyRemove(w http.ResponseWriter, r *http.Request, u *
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	ctx := r.Context()
+	ctx := s.pkCtx(r, u)
 	pk, err := s.passkeys.Get(ctx, u.ID, id)
 	if err != nil {
 		s.writePasskeyError(w, err)
@@ -762,7 +795,7 @@ func (s *Server) handleUserPasskeysRemove(w http.ResponseWriter, r *http.Request
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	ctx := r.Context()
+	ctx := s.pkCtx(r, admin)
 	t, err := s.users.Get(ctx, id)
 	if err != nil {
 		writeUserError(s, w, err)

@@ -142,6 +142,16 @@ func TestFirstBootCodeNotOnUpdatedServer(t *testing.T) {
 	if up, err := predatesTwoFactor(ctx, fresh); err != nil || up {
 		t.Fatalf("new database counted as updated: %v %v", up, err)
 	}
+	// Updated a few minutes after it was installed (the v0.4.0 upgrade
+	// test does that): still updated.
+	_, soon := newDB(t)
+	if _, err := soon.ExecContext(ctx, `UPDATE schema_migrations SET applied_at = ? WHERE version < 90`,
+		store.FormatTime(time.Now().Add(-6*time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	if up, err := predatesTwoFactor(ctx, soon); err != nil || !up {
+		t.Fatalf("server updated 6 minutes after install counted as new: %v %v", up, err)
+	}
 }
 
 func TestSetupCodeCommand(t *testing.T) {

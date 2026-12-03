@@ -7205,6 +7205,44 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /cluster/passkeys:
+    get:
+      operationId: getClusterPasskeys
+      summary: Passkeys shared across the cluster (decisions 550-559) - the shared base, which servers take part, how many passkeys are shared
+      tags: [cluster]
+      responses:
+        "200":
+          description: How sharing stands
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClusterPasskeys" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      operationId: setClusterPasskeys
+      summary: Set the base domain domain accounts' passkeys are shared under ("" stops sharing). Synchronous and audited (decision 551). With passkeys shared, another base or none removes them all from every server and needs the current base typed in confirm
+      tags: [cluster]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base]
+              properties:
+                base: { type: string, description: "A base domain like home.example.net; empty stops sharing" }
+                confirm: { type: string, description: The current base, when shared passkeys would be removed }
+      responses:
+        "200":
+          description: How sharing stands now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClusterPasskeys" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /cluster/events:
     get:
       operationId: clusterEvents
@@ -8541,7 +8579,7 @@ components:
         password: { type: string, description: Needed to turn passwordless on }
     Passkey:
       type: object
-      required: [id, name, passwordless, userVerified, synced, aaguid, transports, rpId, createdAt, lastUsedAt, lastUsedIp, cloneWarningAt]
+      required: [id, name, passwordless, userVerified, synced, aaguid, transports, rpId, createdAt, lastUsedAt, lastUsedIp, cloneWarningAt, scope]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
@@ -8555,6 +8593,14 @@ components:
         lastUsedAt: { type: [string, "null"], format: date-time }
         lastUsedIp: { type: string }
         cloneWarningAt: { type: [string, "null"], format: date-time, description: Its counter went backwards (it may have been copied); it no longer works }
+        scope:
+          type: string
+          enum: [cluster, server]
+          description: "cluster: shared, it works on every server of the cluster (a domain account's passkey under the cluster's shared base, decision 553); server: this server only"
+        scopeReason:
+          type: string
+          enum: [local_account, no_cluster, not_shared, other_base, old_base, anchor_unknown, pending]
+          description: "Why a passkey works on this server only: a local account (each server's own); not in a cluster; the cluster doesn't share passkeys; this server's base domain isn't the shared one; made for another base; the account must sign in with its password once; being shared now"
     PasskeyList:
       type: object
       required: [passkeys, available]
@@ -12922,6 +12968,26 @@ components:
         id: { type: string }
         name: { type: string }
         accept: { type: boolean, description: "Administrators of this member act as administrators here (within the cluster desktop's areas)" }
+    ClusterPasskeys:
+      type: object
+      required: [inCluster, base, ownBase, taking, quorate, members, passkeys, accounts]
+      properties:
+        inCluster: { type: boolean }
+        base: { type: string, description: "The shared base (empty: passkeys aren't shared)" }
+        ownBase: { type: string, description: "This server's own passkey base (Remote Access, else the hostnames); it takes part when it is the shared base" }
+        taking: { type: boolean, description: This server takes part (its desktop is registered under the shared base) }
+        quorate: { type: boolean, description: "This server reaches the cluster now (shared passkeys work only then)" }
+        members:
+          type: array
+          items:
+            type: object
+            required: [node, name, host]
+            properties:
+              node: { type: string }
+              name: { type: string }
+              host: { type: string, description: "<desktop>.<base>: where passkeys work on that server (and sso.<base> where it serves the sign-in provider)" }
+        passkeys: { type: integer, description: Shared passkeys }
+        accounts: { type: integer, description: Directory accounts they belong to }
 
     # ---- end of cluster core schemas ----
     # ---- Phase 8 part B (cluster storage) schemas ----

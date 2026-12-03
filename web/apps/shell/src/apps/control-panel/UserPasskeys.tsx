@@ -2,6 +2,7 @@ import type { Passkey, User } from "@hardy/api-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, unwrap } from "../../api";
+import { PasskeyScope } from "../../auth/Passkeys";
 import { passkeyKind, passkeyUsedText } from "../../auth/twoFactorRules";
 import { dateTime, relativeTime } from "../../format";
 import { KeyIcon, TrashIcon } from "../../icons";
@@ -10,8 +11,9 @@ import { ConfirmDialog, Dialog } from "../../ui/Dialog";
 import { toast } from "../../ui/toasts";
 
 /** What removing passkeys does, for the confirmation. */
-export function removePasskeysText(user: Pick<User, "username" | "role" | "twoFactor">, one: Passkey | "all", count: number): string {
-  const what = one === "all" ? `all ${count} passkeys of ${user.username}` : `the passkey “${one.name}” of ${user.username}`;
+export function removePasskeysText(user: Pick<User, "username" | "role" | "twoFactor">, one: Passkey | "all", count: number, shared = false): string {
+  let what = one === "all" ? `all ${count} passkeys of ${user.username}` : `the passkey “${one.name}” of ${user.username}`;
+  if (shared) what += " from every server of the cluster";
   const left = one === "all" ? 0 : count - 1;
   let after = "";
   if (left === 0 && !user.twoFactor?.enabled) {
@@ -56,7 +58,14 @@ export function UserPasskeysDialog({ user, onClose }: { user: User; onClose: () 
           setRemoving(null);
         }}
       >
-        <p>{removePasskeysText(user, removing, count)}</p>
+        <p>
+          {removePasskeysText(
+            user,
+            removing,
+            count,
+            removing === "all" ? (list.data ?? []).some((p) => p.scope === "cluster") : removing.scope === "cluster",
+          )}
+        </p>
       </ConfirmDialog>
     );
   }
@@ -94,6 +103,7 @@ export function UserPasskeysDialog({ user, onClose }: { user: User; onClose: () 
               <div>
                 <strong>{p.name}</strong> {p.passwordless && <Badge tone="good">Without password</Badge>}{" "}
                 {p.cloneWarningAt && <Badge tone="bad">May have been copied</Badge>}
+                <PasskeyScope p={p} />
                 <span className="cell-sub">
                   {passkeyKind(p)} · <span title={dateTime(p.createdAt)}>added {relativeTime(p.createdAt)}</span> · {passkeyUsedText(p)}
                 </span>

@@ -15,6 +15,7 @@ import (
 
 	"github.com/hardyos/hardyos/daemon/internal/audit"
 	"github.com/hardyos/hardyos/daemon/internal/auth"
+	"github.com/hardyos/hardyos/daemon/internal/store"
 )
 
 // Why a person can't sign in to an app.
@@ -158,6 +159,15 @@ func (p *Provider) CheckAnchor(ctx context.Context, u *auth.User, anchor string,
 		return nil
 	}
 	replaced := err == nil
+	if replaced && curGUID != "" && p.cfg.Passkeys != nil {
+		// The predecessor's passkeys shared across the cluster go from
+		// every server first, in the same logical operation; when the
+		// cluster can't be reached nothing changes (fail closed, decision
+		// 558).
+		if err := p.cfg.Passkeys.PurgeAnchor(ctx, curGUID); err != nil {
+			return fmt.Errorf("removing the previous owner's passkeys from the cluster: %w", err)
+		}
+	}
 	err = auth.ImmediateTx(ctx, db, func(q auth.TxConn) error {
 		if replaced {
 			// Another person with the same name: nothing of the old one
@@ -199,6 +209,13 @@ func (p *Provider) CheckAnchor(ctx context.Context, u *auth.User, anchor string,
 // others may (decision 541).
 func (p *Provider) purgePredecessor(ctx context.Context, q auth.TxConn, u *auth.User) error {
 	if _, err := revokeWhere(ctx, q, p.now(), `user_id = ?`, u.ID); err != nil {
+		return err
+	}
+	// Copies of shared passkeys of the predecessor that are still here
+	// never come back to this row and leave the cluster as soon as it can
+	// be reached (they were purged first when it could; decision 558).
+	if _, err := q.ExecContext(ctx, `INSERT OR IGNORE INTO passkey_sync_pending (anchor, created_at)
+		SELECT DISTINCT anchor, ? FROM user_webauthn WHERE user_id = ? AND synced = 1 AND anchor != ''`, store.FormatTime(p.now()), u.ID); err != nil {
 		return err
 	}
 	for _, stmt := range []string{

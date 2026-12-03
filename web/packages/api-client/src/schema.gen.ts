@@ -6505,6 +6505,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cluster/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Passkeys shared across the cluster (decisions 550-559) - the shared base, which servers take part, how many passkeys are shared */
+        get: operations["getClusterPasskeys"];
+        /** Set the base domain domain accounts' passkeys are shared under ("" stops sharing). Synchronous and audited (decision 551). With passkeys shared, another base or none removes them all from every server and needs the current base typed in confirm */
+        put: operations["setClusterPasskeys"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cluster/events": {
         parameters: {
             query?: never;
@@ -7607,6 +7625,16 @@ export interface components {
              * @description Its counter went backwards (it may have been copied); it no longer works
              */
             cloneWarningAt: string | null;
+            /**
+             * @description cluster: shared, it works on every server of the cluster (a domain account's passkey under the cluster's shared base, decision 553); server: this server only
+             * @enum {string}
+             */
+            scope: "cluster" | "server";
+            /**
+             * @description Why a passkey works on this server only: a local account (each server's own); not in a cluster; the cluster doesn't share passkeys; this server's base domain isn't the shared one; made for another base; the account must sign in with its password once; being shared now
+             * @enum {string}
+             */
+            scopeReason?: "local_account" | "no_cluster" | "not_shared" | "other_base" | "old_base" | "anchor_unknown" | "pending";
         };
         PasskeyList: {
             passkeys: components["schemas"]["Passkey"][];
@@ -11997,6 +12025,27 @@ export interface components {
             name: string;
             /** @description Administrators of this member act as administrators here (within the cluster desktop's areas) */
             accept: boolean;
+        };
+        ClusterPasskeys: {
+            inCluster: boolean;
+            /** @description The shared base (empty: passkeys aren't shared) */
+            base: string;
+            /** @description This server's own passkey base (Remote Access, else the hostnames); it takes part when it is the shared base */
+            ownBase: string;
+            /** @description This server takes part (its desktop is registered under the shared base) */
+            taking: boolean;
+            /** @description This server reaches the cluster now (shared passkeys work only then) */
+            quorate: boolean;
+            members: {
+                node: string;
+                name: string;
+                /** @description <desktop>.<base>: where passkeys work on that server (and sso.<base> where it serves the sign-in provider) */
+                host: string;
+            }[];
+            /** @description Shared passkeys */
+            passkeys: number;
+            /** @description Directory accounts they belong to */
+            accounts: number;
         };
         ClusterStorageNode: {
             id: string;
@@ -22615,6 +22664,62 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getClusterPasskeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How sharing stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterPasskeys"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setClusterPasskeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description A base domain like home.example.net; empty stops sharing */
+                    base: string;
+                    /** @description The current base */
+                    confirm?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description How sharing stands now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterPasskeys"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["Unavailable"];
         };
     };
     clusterEvents: {

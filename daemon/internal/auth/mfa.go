@@ -888,6 +888,14 @@ func (m *MFA) Reset(ctx context.Context, uid int64, enrollNow bool) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Copies of shared passkeys still here (hardyctl reset-2fa, which
+	// can't reach the cluster; hardyd purged them first): they never come
+	// back here, and hardyd removes them from the cluster as soon as it
+	// can (decision 557).
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO passkey_sync_pending (anchor, created_at)
+		SELECT DISTINCT anchor, ? FROM user_webauthn WHERE user_id = ? AND synced = 1 AND anchor != ''`, store.FormatTime(m.now()), uid); err != nil {
+		return err
+	}
 	for _, q := range []string{`DELETE FROM user_recovery_codes WHERE user_id = ?`, `DELETE FROM user_totp_failures WHERE user_id = ?`, `DELETE FROM user_totp WHERE user_id = ?`,
 		`DELETE FROM user_webauthn WHERE user_id = ?`, `DELETE FROM user_webauthn_handles WHERE user_id = ?`} {
 		if _, err := tx.ExecContext(ctx, q, uid); err != nil {

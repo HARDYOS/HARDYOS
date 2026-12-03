@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"embed"
 	"errors"
 	"fmt"
@@ -17,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite" // pure-Go SQLite driver: no cgo, builds for any arch
+	"modernc.org/sqlite" // pure-Go SQLite driver: no cgo, builds for any arch
 )
 
 //go:embed migrations/*.sql
@@ -48,7 +49,8 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	} else {
 		dsn = "file::memory:?cache=shared"
 	}
-	pragmas := "_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+	// busy_timeout first: switching a new file to WAL takes a lock too.
+	pragmas := "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
 	if strings.Contains(dsn, "?") {
 		dsn += "&" + pragmas
 	} else {
@@ -141,24 +143,83 @@ func (db *DB) migrateTo(ctx context.Context, last int) error {
 		if exists > 0 {
 			continue
 		}
-		tx, err := db.BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("migration %s: %w", m.name, err)
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
-			m.version, m.name, Now()); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
+		if err := db.applyMigration(ctx, m.version, m.name, m.sql); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// applyMigration applies one migration in a BEGIN IMMEDIATE transaction
+// that checks again that it isn't applied: hardyd and hardyctl (the
+// first-boot setup code) may open the database at the same time after an
+// update, and the second must skip what the first applied rather than run
+// it again.
+func (db *DB) applyMigration(ctx context.Context, version int, name, sql string) (err error) {
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	// The other process may hold the write lock through a migration longer
+	// than busy_timeout (a large table rewritten): wait for it.
+	for deadline := time.Now().Add(migrationLockWait); ; {
+		_, err = conn.ExecContext(ctx, `BEGIN IMMEDIATE`)
+		if err == nil {
+			break
+		}
+		if !isBusy(err) || !time.Now().Before(deadline) {
+			return fmt.Errorf("migration %s: lock the database: %w", name, err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		if _, rerr := conn.ExecContext(context.WithoutCancel(ctx), `ROLLBACK`); rerr != nil {
+			// Never hand a connection with an open transaction back to
+			// the pool.
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		}
+	}()
+	var exists int
+	if err = conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, version).Scan(&exists); err != nil {
+		return err
+	}
+	if exists > 0 {
+		_, err = conn.ExecContext(ctx, `ROLLBACK`)
+		if err != nil {
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		}
+		return nil
+	}
+	if _, err = conn.ExecContext(ctx, sql); err != nil {
+		return fmt.Errorf("migration %s: %w", name, err)
+	}
+	if _, err = conn.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`, version, name, Now()); err != nil {
+		return err
+	}
+	if _, err = conn.ExecContext(ctx, `COMMIT`); err != nil {
+		return fmt.Errorf("migration %s: commit: %w", name, err)
+	}
+	return nil
+}
+
+// migrationLockWait is how long a migration waits for another process's.
+const migrationLockWait = 2 * time.Minute
+
+// sqliteBusy is SQLITE_BUSY (extended codes keep it in the low byte).
+const sqliteBusy = 5
+
+// isBusy reports whether err is SQLite's "database is locked".
+func isBusy(err error) bool {
+	var se *sqlite.Error
+	return errors.As(err, &se) && se.Code()&0xff == sqliteBusy
 }
 
 // Now returns the current UTC time formatted the way every table stores it.

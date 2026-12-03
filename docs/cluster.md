@@ -176,8 +176,9 @@ to vote or delay changes, but can't forge or replay changes.
   apps of the other servers you may open under **On other servers**. The
   server running the app checks its access list on every request and every
   15 seconds on an open WebSocket; the entry server's two-factor rules hold
-  as for every relayed request. Passkeys are each server's own: one on the
-  entry server is enough for the whole cluster desktop (decision 543). Idle windows close after 30 minutes. With
+  as for every relayed request. A passkey on the entry server is enough
+  for the whole cluster desktop (decision 543); domain accounts' passkeys
+  can also work on every server (see [Passkeys](#passkeys)). Idle windows close after 30 minutes. With
   per-app hostnames, `<app>.<base>` works on every server: it serves the
   app wherever it runs (its own app first, then the cluster app's server,
   then the one other server that has it; an app on several other servers
@@ -188,6 +189,43 @@ to vote or delay changes, but can't forge or replay changes.
 - Each person has at most 16 requests and 8 live views to other servers
   open at once (128 and 64 for everyone); uploads to another server wait in
   hardyd's own folder on the entry server, up to 8 GiB at a time.
+
+## Passkeys
+
+Domain accounts' passkeys can work on every server (decisions 550-559,
+[plans/cluster-passkeys.md](plans/cluster-passkeys.md)):
+
+- **Cluster › Servers › Passkeys**: set the base domain the servers share
+  (`home.example.net`). Every server whose own passkey base (Remote
+  Access's base, else the hostnames') is that domain takes part with its
+  desktop name: passkeys work at `https://<its desktop>.<base>` and at
+  `https://sso.<base>` where it serves the sign-in page. Two servers can't
+  take part with the same desktop name. A server under another base keeps
+  its own passkeys (the card and Security say so).
+- A passkey added on a taking-part server by a **domain account** is kept
+  in the cluster's replicated state (public key and its details only;
+  never an address or a username), so every member has it even when the
+  server it was added on is down. Each server maps it to its own row for
+  that account only when the row's recorded directory object (objectGUID
+  or SID) is the passkey's; a row with none recorded uses it after one
+  password sign-in there. **Local accounts' passkeys never leave their
+  server**, whatever the name.
+- Adding, renaming, *sign in without password*, removing (by the person or
+  an administrator, from any server), a two-factor reset and a re-used
+  account name are changes to the cluster's state, committed before the
+  server answers. **Every use of a shared passkey is committed too**: a
+  passkey removed or turned off anywhere is refused everywhere at once,
+  and the counter the cluster accepts is the highest any server saw, so a
+  copied authenticator used on two servers is caught and turned off
+  everywhere. A server that can't reach the cluster refuses shared
+  passkeys and says to use the authenticator app, a recovery code or the
+  password.
+- **Existing passkeys** of domain accounts made for the shared base are
+  shared once their server takes part. **Leaving** the cluster keeps the
+  shared passkeys made for that server's base as its own; a server removed
+  by another member, or whose base changes, drops its copies. Changing the
+  shared base or turning sharing off removes every shared passkey (type
+  the current base to confirm).
 
 ## Leaving and removing
 

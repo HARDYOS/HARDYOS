@@ -83,4 +83,6 @@ func (a *clusterA) start(ctx context.Context, log *slog.Logger) {
 		return
 	}
 	go a.Service.Run(ctx)
+	// Passkeys shared across the cluster (decisions 550-559).
+	a.API.RunPasskeys(ctx)
 }

@@ -1,0 +1,704 @@
+package passkeysync
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/netip"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/hardyos/hardyos/daemon/internal/auth"
+	"github.com/hardyos/hardyos/daemon/internal/auth/webauthntest"
+	"github.com/hardyos/hardyos/daemon/internal/cluster"
+	"github.com/hardyos/hardyos/daemon/internal/cluster/state"
+	"github.com/hardyos/hardyos/daemon/internal/store"
+)
+
+// A cluster without Raft: one log, applied by the leader's state machine
+// when proposed (what Raft's commit does) and by every member's own
+// machine when it catches up. A member can lag behind (its copies
+// stale) or be cut off (no quorum).
+
+const base = "home.example.net"
+
+type fakeLog struct {
+	mu      sync.Mutex
+	entries [][]byte
+	leader  *state.FSM
+	down    map[cluster.NodeID]bool
+	members []*fakeMember
+	cid     cluster.ClusterID
+}
+
+type fakeMember struct {
+	l      *fakeLog
+	id     cluster.NodeID
+	ident  *cluster.Identity
+	fsm    *state.FSM
+	seq    uint64
+	lag    bool
+	appMu  sync.Mutex
+	upto   int
+	events chan cluster.Event
+}
+
+func (m *fakeMember) node(role cluster.Role, lan string) cluster.Node {
+	return cluster.Node{ID: m.id, Name: string(m.id), Role: role, PublicKey: m.ident.PublicKey, Pin: m.ident.Pin,
+		Addresses: cluster.Addresses{LAN: netip.MustParseAddr(lan)}}
+}
+
+func (m *fakeMember) catchUp() {
+	m.appMu.Lock()
+	defer m.appMu.Unlock()
+	m.l.mu.Lock()
+	entries := m.l.entries
+	m.l.mu.Unlock()
+	for m.upto < len(entries) {
+		m.upto++
+		m.fsm.Apply(uint64(m.upto), entries[m.upto-1])
+	}
+}
+
+func (m *fakeMember) Self() (cluster.Node, error) {
+	n, ok := m.fsm.Node(m.id)
+	if !ok {
+		return cluster.Node{}, cluster.ErrNotMember
+	}
+	return *n, nil
+}
+func (m *fakeMember) State() cluster.State { return m.fsm }
+func (m *fakeMember) Leader() (cluster.NodeID, bool) {
+	if m.cut() {
+		return "", false
+	}
+	return "nas", true
+}
+func (m *fakeMember) Quorate() (bool, time.Time) { return !m.cut(), time.Now().Add(time.Second) }
+func (m *fakeMember) cut() bool {
+	m.l.mu.Lock()
+	defer m.l.mu.Unlock()
+	return m.l.down[m.id]
+}
+func (m *fakeMember) Subscribe(ctx context.Context) <-chan cluster.Event { return m.events }
+func (m *fakeMember) WaitApplied(ctx context.Context, idx uint64) error {
+	m.catchUp() // Raft hands the member every committed entry
+	return nil
+}
+
+func (m *fakeMember) Propose(ctx context.Context, t cluster.CommandType, body any, actor cluster.Actor) (uint64, error) {
+	if m.cut() {
+		return 0, cluster.ErrNoQuorum
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return 0, err
+	}
+	m.l.mu.Lock()
+	m.seq++
+	sc, err := cluster.SignCommand(m.ident, cluster.Command{Type: t, Cluster: m.l.cid, Proposer: m.id, Seq: m.seq, Actor: actor,
+		Time: time.Now().UTC().Truncate(time.Millisecond), Body: raw})
+	if err != nil {
+		m.l.mu.Unlock()
+		return 0, err
+	}
+	if err := m.l.leader.Admit(sc); err != nil {
+		m.l.mu.Unlock()
+		return 0, &cluster.ErrRefused{Reason: err.Error()}
+	}
+	entry, _ := json.Marshal(sc)
+	m.l.entries = append(m.l.entries, entry)
+	idx := uint64(len(m.l.entries))
+	res := m.l.leader.Apply(idx, entry)
+	members := m.l.members
+	m.l.mu.Unlock()
+	for _, o := range members {
+		if !o.lag {
+			o.catchUp()
+		}
+	}
+	if res.Err != nil {
+		return idx, &cluster.ErrRefused{Reason: res.Err.Error()}
+	}
+	return idx, nil
+}
+
+// server is one HardyOS server: its own database, accounts and passkeys.
+type server struct {
+	m      *fakeMember
+	db     *store.DB
+	p      *auth.Passkeys
+	svc    *Service
+	desk   string
+	own    string // its own passkey base
+	anchor *anchors
+	gone   []int64
+}
+
+type anchors struct {
+	mu sync.Mutex
+	m  map[int64]string
+}
+
+func (a *anchors) RecordedAnchor(_ context.Context, uid int64) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.m[uid], nil
+}
+func (a *anchors) CheckAnchor(context.Context, *auth.User, string, bool) error { return nil }
+func (a *anchors) set(uid int64, v string) {
+	a.mu.Lock()
+	a.m[uid] = v
+	a.mu.Unlock()
+}
+
+func (s *server) rp() auth.RP {
+	return auth.RP{ID: s.own, Origin: "https://" + s.desk + "." + s.own, Name: "HardyOS (" + s.desk + ")"}
+}
+
+type world struct {
+	t   *testing.T
+	l   *fakeLog
+	srv map[string]*server
+}
+
+const (
+	aliceGUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
+	otherGUID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+)
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	w := &world{t: t, l: &fakeLog{leader: state.New(), down: map[cluster.NodeID]bool{}, cid: cluster.NewClusterID()}, srv: map[string]*server{}}
+	ctx := context.Background()
+	lans := map[string]string{"nas": "192.168.1.10", "c1": "192.168.1.21", "c2": "192.168.1.22"}
+	for i, id := range []string{"nas", "c1", "c2"} {
+		ident, err := cluster.NewIdentity(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := &fakeMember{l: w.l, id: cluster.NodeID(id), ident: ident, fsm: state.New(), events: make(chan cluster.Event)}
+		w.l.members = append(w.l.members, m)
+		db, err := store.Open(ctx, filepath.Join(t.TempDir(), "hardyd.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { db.Close() })
+		s := &server{m: m, db: db, desk: id, own: base, anchor: &anchors{m: map[int64]string{}}}
+		s.p = &auth.Passkeys{DB: db, Anchor: s.anchor}
+		s.svc = &Service{M: m, Passkeys: s.p, Base: func(context.Context) (string, string) { return s.own, s.desk },
+			Gone: func(_ context.Context, uid int64) { s.gone = append(s.gone, uid) }}
+		s.p.Cluster = s.svc
+		users := &auth.Users{DB: db}
+		// Local ids differ between servers: a few accounts first.
+		for j := 0; j < i; j++ {
+			if _, err := users.Create(ctx, auth.NewUser{Username: fmt.Sprintf("filler%d", j), Password: "fillerpassword1", Role: auth.RoleUser}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w.srv[id] = s
+	}
+	nas, c1, c2 := w.srv["nas"].m, w.srv["c1"].m, w.srv["c2"].m
+	w.must(nas, cluster.CmdClusterCreate, state.CreateBody{Cluster: w.l.cid, Name: "home", Node: nas.node(cluster.RoleStorage, lans["nas"])})
+	for _, m := range []*fakeMember{c1, c2} {
+		w.must(nas, cluster.CmdMemberAdd, state.MemberAddBody{Node: m.node(cluster.RoleCompute, lans[string(m.id)])})
+		w.must(m, cluster.CmdMemberReady, state.MemberReadyBody{})
+	}
+	return w
+}
+
+func (w *world) must(m *fakeMember, t cluster.CommandType, body any) {
+	w.t.Helper()
+	if _, err := m.Propose(context.Background(), t, body, cluster.Actor{Kind: "system", Name: "test"}); err != nil {
+		w.t.Fatalf("%s: %v", t, err)
+	}
+}
+
+// share turns sharing on and lets every server take part.
+func (w *world) share() {
+	w.t.Helper()
+	w.must(w.srv["nas"].m, cluster.CmdPasskeyBase, state.PasskeyBaseBody{Base: base})
+	w.tick()
+}
+
+func (w *world) tick() {
+	for _, id := range []string{"nas", "c1", "c2"} {
+		w.srv[id].svc.Tick(context.Background())
+	}
+	for _, id := range []string{"nas", "c1", "c2"} {
+		w.srv[id].svc.syncKey = "" // apply now, not in 10 s
+		_ = w.srv[id].svc.Sync(context.Background())
+	}
+}
+
+// user makes the account on server s: a domain account with anchor (""
+// none recorded), or a local one.
+func (w *world) user(s *server, name string, domain bool, anchor string, admin bool) *auth.User {
+	w.t.Helper()
+	ctx := context.Background()
+	role := auth.RoleUser
+	if admin {
+		role = auth.RoleAdmin
+	}
+	u, err := (&auth.Users{DB: s.db}).Create(ctx, auth.NewUser{Username: name, Password: "longpassword1", Role: role})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if domain {
+		if _, err := s.db.ExecContext(ctx, `UPDATE users SET source = 'domain' WHERE id = ?`, u.ID); err != nil {
+			w.t.Fatal(err)
+		}
+		u.Source = auth.SourceDomain
+		if anchor != "" {
+			s.anchor.set(u.ID, anchor)
+		}
+	}
+	return u
+}
+
+func (w *world) register(s *server, u *auth.User, a *webauthntest.Authenticator, passwordless bool) *auth.Passkey {
+	w.t.Helper()
+	ctx := context.Background()
+	opts, err := s.p.BeginRegistration(ctx, u, s.rp(), "reg")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	ans, err := a.Create(opts, s.rp().Origin)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	pk, err := s.p.FinishRegistration(ctx, u, s.rp(), "reg", ans, "Phone", passwordless)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return pk
+}
+
+var outside = auth.Origin{IP: "203.0.113.9", Outside: true}
+
+// signIn uses a passkey of u as the second factor on s.
+func (w *world) signIn(s *server, u *auth.User, a *webauthntest.Authenticator) (*auth.Passkey, error) {
+	ctx := context.Background()
+	opts, err := s.p.BeginLogin(ctx, u, s.rp(), "login")
+	if err != nil {
+		return nil, err
+	}
+	ans, err := a.Get(opts, s.rp().Origin)
+	if err != nil {
+		return nil, err
+	}
+	return s.p.FinishLogin(ctx, u, s.rp(), "login", ans, outside)
+}
+
+// passwordless signs in on s with a passkey alone.
+func (w *world) passwordless(s *server, a *webauthntest.Authenticator) (int64, error) {
+	ctx := context.Background()
+	opts, err := s.p.BeginDiscoverable(s.rp(), "disc", "203.0.113.9")
+	if err != nil {
+		return 0, err
+	}
+	ans, err := a.Get(opts, s.rp().Origin)
+	if err != nil {
+		return 0, err
+	}
+	uid, _, err := s.p.FinishDiscoverable(ctx, s.rp(), "disc", ans, outside)
+	return uid, err
+}
+
+func list(t *testing.T, s *server, u *auth.User) []auth.Passkey {
+	t.Helper()
+	l, err := s.p.List(context.Background(), u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+// Added on nas, signed in on c1 (second factor) and c2 (passwordless,
+// turned on from c1): one passkey, one RP, every member; mapped by the
+// directory anchor to each server's own row whatever its local id.
+func TestAddOnOneSignInOnAnother(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	nas, c1, c2 := w.srv["nas"], w.srv["c1"], w.srv["c2"]
+	aliceN := w.user(nas, "alice", true, aliceGUID, false)
+	aliceC1 := w.user(c1, "alice", true, aliceGUID, false)
+	aliceC2 := w.user(c2, "alice", true, aliceGUID, false)
+	if aliceN.ID == aliceC1.ID || aliceC1.ID == aliceC2.ID {
+		t.Fatal("the test wants different local ids")
+	}
+	phone := webauthntest.New()
+	pk := w.register(nas, aliceN, phone, false)
+	if pk.Scope != auth.ScopeCluster {
+		t.Fatalf("a domain account's passkey under the shared base isn't shared: %+v", pk)
+	}
+	w.tick()
+	l := list(t, c1, aliceC1)
+	if len(l) != 1 || l[0].Scope != auth.ScopeCluster || l[0].Name != "Phone" {
+		t.Fatalf("c1's copy: %+v", l)
+	}
+	if _, err := w.signIn(c1, aliceC1, phone); err != nil {
+		t.Fatalf("second factor on c1: %v", err)
+	}
+	// Turned passwordless on c1 (an update is a cluster change too) and
+	// used without the password on c2.
+	if _, err := c1.p.Update(context.Background(), aliceC1.ID, l[0].ID, nil, ptr(true)); err != nil {
+		t.Fatal(err)
+	}
+	w.tick()
+	uid, err := w.passwordless(c2, phone)
+	if err != nil || uid != aliceC2.ID {
+		t.Fatalf("passwordless on c2: %d %v", uid, err)
+	}
+	// The counter the cluster saw is the highest of all members.
+	snap := nas.m.fsm.Snapshot()
+	for _, p := range snap.Passkeys.Creds {
+		if p.SignCount != 2 || p.LastUsedVia != "c2" {
+			t.Fatalf("state after two uses: %+v", p)
+		}
+	}
+	// Renamed on c2: every copy says so.
+	if _, err := c2.p.Update(context.Background(), aliceC2.ID, list(t, c2, aliceC2)[0].ID, ptr("Pixel"), nil); err != nil {
+		t.Fatal(err)
+	}
+	w.tick()
+	if l := list(t, nas, aliceN); l[0].Name != "Pixel" || !l[0].Passwordless {
+		t.Fatalf("nas's copy: %+v", l[0])
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// Local accounts keep passkeys of their own, even with the same name on
+// every server; a domain account row with no recorded anchor, or with
+// another one (the name given to someone else), gets no copy.
+func TestMappingByAnchorOnly(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	nas, c1, c2 := w.srv["nas"], w.srv["c1"], w.srv["c2"]
+	bobN := w.user(nas, "bob", false, "", false)
+	bobC1 := w.user(c1, "bob", false, "", false)
+	key := webauthntest.New()
+	pk := w.register(nas, bobN, key, false)
+	if pk.Scope != auth.ScopeServer {
+		t.Fatalf("a local account's passkey was shared: %+v", pk)
+	}
+	if l := list(t, nas, bobN); l[0].ScopeReason != auth.ScopeLocalAccount {
+		t.Fatalf("reason %q", l[0].ScopeReason)
+	}
+	w.tick()
+	if l := list(t, c1, bobC1); len(l) != 0 {
+		t.Fatalf("local bob on c1 got nas's passkey: %+v", l)
+	}
+	if _, err := w.signIn(c1, bobC1, key); !errors.Is(err, auth.ErrNoPasskey) {
+		t.Fatalf("local passkey on another server: %v", err)
+	}
+
+	aliceN := w.user(nas, "alice", true, aliceGUID, false)
+	aliceC1 := w.user(c1, "alice", true, otherGUID, false) // someone else now has the name there
+	aliceC2 := w.user(c2, "alice", true, "", false)        // never signed in with a password there
+	phone := webauthntest.New()
+	w.register(nas, aliceN, phone, true)
+	w.tick()
+	if l := list(t, c1, aliceC1); len(l) != 0 {
+		t.Fatalf("another directory object got alice's passkey on c1: %+v", l)
+	}
+	if l := list(t, c2, aliceC2); len(l) != 0 {
+		t.Fatalf("no recorded anchor, yet a copy on c2: %+v", l)
+	}
+	if _, err := w.passwordless(c1, phone); err == nil {
+		t.Fatal("passwordless on a row of another directory object")
+	}
+	// Once alice signs in with her password on c2 (her anchor recorded),
+	// her passkey works there.
+	c2.anchor.set(aliceC2.ID, aliceGUID)
+	w.tick()
+	if _, err := w.signIn(c2, aliceC2, phone); err != nil {
+		t.Fatalf("after the anchor is recorded: %v", err)
+	}
+}
+
+// Removed on c1: refused on nas and on c2 at once, even on a c2 whose
+// copies are behind; a member cut off from the cluster refuses shared
+// passkeys (the fallback is the authenticator app, recovery codes, the
+// password) but keeps its own.
+func TestRemovalAndStaleMembers(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	nas, c1, c2 := w.srv["nas"], w.srv["c1"], w.srv["c2"]
+	aliceN := w.user(nas, "alice", true, aliceGUID, false)
+	aliceC1 := w.user(c1, "alice", true, aliceGUID, false)
+	aliceC2 := w.user(c2, "alice", true, aliceGUID, false)
+	phone, key := webauthntest.New(), webauthntest.New()
+	w.register(nas, aliceN, phone, true)
+	w.register(nas, aliceN, key, false)
+	w.tick()
+	// c2 stops hearing the log (its copies stay as they are).
+	c2.m.lag = true
+	opts, err := c2.p.BeginLogin(context.Background(), aliceC2, c2.rp(), "early")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var phoneRow auth.Passkey
+	for _, p := range list(t, c1, aliceC1) {
+		if p.Passwordless {
+			phoneRow = p
+		}
+	}
+	if err := c1.p.RemoveKeepingFactor(context.Background(), aliceC1, phoneRow.ID, base); err != nil {
+		t.Fatal(err)
+	}
+	if l := list(t, c1, aliceC1); len(l) != 1 {
+		t.Fatalf("c1 after the removal: %+v", l)
+	}
+	// The removing server leaves its sessions to the request (the browser
+	// that removed it stays signed in); the others end alice's.
+	_ = nas.svc.Sync(context.Background())
+	if len(c1.gone) != 0 || len(nas.gone) != 1 || nas.gone[0] != aliceN.ID {
+		t.Fatalf("sessions ended: c1 %v, nas %v", c1.gone, nas.gone)
+	}
+	// nas: gone at once (its copies follow the log).
+	if _, err := w.passwordless(nas, phone); err == nil {
+		t.Fatal("a removed passkey signed in on nas")
+	}
+	// c2, behind: its copy still offers it, but the use is refused by the
+	// cluster.
+	ans, _ := phone.Get(opts, c2.rp().Origin)
+	if _, err := c2.p.FinishLogin(context.Background(), aliceC2, c2.rp(), "early", ans, outside); !errors.Is(err, auth.ErrPasskeyRejected) {
+		t.Fatalf("a removed passkey on a lagging member: %v", err)
+	}
+	c2.m.lag = false
+
+	// nas cut off: no shared passkey works there, and the person is told
+	// to use another way.
+	w.l.mu.Lock()
+	w.l.down["nas"] = true
+	w.l.mu.Unlock()
+	if _, err := w.signIn(nas, aliceN, key); !errors.Is(err, auth.ErrPasskeyStale) {
+		t.Fatalf("second factor on a cut-off member: %v", err)
+	}
+	// A ceremony begun before the cut: refused at the use.
+	w.l.mu.Lock()
+	w.l.down["nas"] = false
+	w.l.mu.Unlock()
+	opts, err = nas.p.BeginLogin(context.Background(), aliceN, nas.rp(), "late")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.l.mu.Lock()
+	w.l.down["nas"] = true
+	w.l.mu.Unlock()
+	ans, _ = key.Get(opts, nas.rp().Origin)
+	if _, err := nas.p.FinishLogin(context.Background(), aliceN, nas.rp(), "late", ans, outside); !errors.Is(err, auth.ErrPasskeyStale) {
+		t.Fatalf("finished on a cut-off member: %v", err)
+	}
+	// Changes need the cluster too.
+	if err := nas.p.Remove(context.Background(), aliceN.ID, list(t, nas, aliceN)[0].ID); !errors.Is(err, auth.ErrPasskeyClusterDown) {
+		t.Fatalf("removal without the cluster: %v", err)
+	}
+	// The member's own (local account) passkeys keep working.
+	bob := w.user(nas, "bob", false, "", false)
+	bobKey := webauthntest.New()
+	w.l.mu.Lock()
+	w.l.down["nas"] = false
+	w.l.mu.Unlock()
+	w.register(nas, bob, bobKey, false)
+	w.l.mu.Lock()
+	w.l.down["nas"] = true
+	w.l.mu.Unlock()
+	if _, err := w.signIn(nas, bob, bobKey); err != nil {
+		t.Fatalf("a local account's passkey on a cut-off member: %v", err)
+	}
+}
+
+// The same credential used on two members with a counter that doesn't
+// go above what the cluster saw (a copied authenticator) is caught
+// whichever member each use went to, and turned off everywhere.
+func TestCloneAcrossMembers(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	nas, c1 := w.srv["nas"], w.srv["c1"]
+	aliceN := w.user(nas, "alice", true, aliceGUID, false)
+	aliceC1 := w.user(c1, "alice", true, aliceGUID, false)
+	phone := webauthntest.New()
+	w.register(nas, aliceN, phone, false)
+	w.tick()
+	cred := *phone.Creds()[0] // a copy, counter as it is now
+	if _, err := w.signIn(nas, aliceN, phone); err != nil {
+		t.Fatal(err)
+	}
+	// The copy answers on c1 with the same next counter.
+	opts, err := c1.p.BeginLogin(context.Background(), aliceC1, c1.rp(), "clone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ans, err := webauthntest.New().Assert(&cred, webauthntest.ChallengeOf(opts), base, c1.rp().Origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c1.p.FinishLogin(context.Background(), aliceC1, c1.rp(), "clone", ans, outside); !errors.Is(err, auth.ErrPasskeyCloned) {
+		t.Fatalf("a copy on another member: %v", err)
+	}
+	// Off on every member, the genuine one too.
+	w.tick()
+	if _, err := w.signIn(nas, aliceN, phone); err == nil {
+		t.Fatal("a clone-warned passkey still works on nas")
+	}
+	if l := list(t, nas, aliceN); l[0].CloneWarningAt == nil {
+		t.Fatalf("nas's copy isn't marked: %+v", l[0])
+	}
+}
+
+// A server's existing passkeys of domain accounts become shared once it
+// takes part; local accounts', and those made for another base, stay
+// its own.
+func TestMigrationOnSharing(t *testing.T) {
+	w := newWorld(t)
+	nas, c1 := w.srv["nas"], w.srv["c1"]
+	aliceN := w.user(nas, "alice", true, aliceGUID, false)
+	aliceC1 := w.user(c1, "alice", true, aliceGUID, false)
+	bob := w.user(nas, "bob", false, "", false)
+	phone, bobKey, old := webauthntest.New(), webauthntest.New(), webauthntest.New()
+	// Before sharing: per server, as today.
+	w.register(nas, aliceN, phone, false)
+	w.register(nas, bob, bobKey, false)
+	nas.own = "old.example.net"
+	w.register(nas, aliceN, old, false)
+	nas.own = base
+	if l := list(t, nas, aliceN); l[0].Scope != auth.ScopeServer || l[0].ScopeReason != auth.ScopeNotShared {
+		t.Fatalf("before sharing: %+v", l)
+	}
+	w.share()
+	w.tick()
+	got := map[string]string{}
+	for _, p := range list(t, nas, aliceN) {
+		got[p.RPID] = p.Scope + "/" + p.ScopeReason
+	}
+	if got[base] != "cluster/" || got["old.example.net"] != "server/old_base" {
+		t.Fatalf("after sharing: %v", got)
+	}
+	if l := list(t, nas, bob); l[0].Scope != auth.ScopeServer {
+		t.Fatalf("bob's: %+v", l)
+	}
+	// The migrated passkey works on c1, with nas's handle for alice.
+	if _, err := w.signIn(c1, aliceC1, phone); err != nil {
+		t.Fatalf("a migrated passkey on c1: %v", err)
+	}
+	// A server whose own base isn't the shared one doesn't take part.
+	c1.own = "elsewhere.example.net"
+	w.tick()
+	if l := list(t, c1, aliceC1); len(l) != 0 {
+		t.Fatalf("a member under another base kept copies: %+v", l)
+	}
+	if st := c1.svc.Status(context.Background()); st.Taking || st.Base != base {
+		t.Fatalf("status %+v", st)
+	}
+}
+
+// Leaving: the copies made for the server's own base become its own and
+// keep working there without the cluster.
+func TestLeaveKeepsCopies(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	nas, c1 := w.srv["nas"], w.srv["c1"]
+	aliceN := w.user(nas, "alice", true, aliceGUID, false)
+	aliceC1 := w.user(c1, "alice", true, aliceGUID, false)
+	phone := webauthntest.New()
+	w.register(nas, aliceN, phone, true)
+	w.tick()
+	ctx := context.Background()
+	c1.svc.PrepareLeave(ctx)
+	w.must(c1.m, cluster.CmdMemberRemove, state.MemberRemoveBody{Node: "c1"})
+	c1.svc.Left(ctx, true)
+	c1.p.Cluster = nil // its new core isn't in a cluster
+	l := list(t, c1, aliceC1)
+	if len(l) != 1 || l[0].Scope != auth.ScopeServer {
+		t.Fatalf("after leaving: %+v", l)
+	}
+	if uid, err := w.passwordless(c1, phone); err != nil || uid != aliceC1.ID {
+		t.Fatalf("passwordless after leaving: %v", err)
+	}
+}
+
+// Re-anchoring (the name given to another directory object) purges the
+// predecessor's shared passkeys from every member, or fails closed.
+func TestPurgeAnchor(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	nas, c1 := w.srv["nas"], w.srv["c1"]
+	aliceN := w.user(nas, "alice", true, aliceGUID, false)
+	w.user(c1, "alice", true, aliceGUID, false)
+	phone := webauthntest.New()
+	w.register(nas, aliceN, phone, false)
+	w.tick()
+	w.l.mu.Lock()
+	w.l.down["c1"] = true
+	w.l.mu.Unlock()
+	if err := c1.p.PurgeAnchor(context.Background(), aliceGUID); err == nil {
+		t.Fatal("a purge without the cluster said yes")
+	}
+	w.l.mu.Lock()
+	w.l.down["c1"] = false
+	w.l.mu.Unlock()
+	if err := c1.p.PurgeAnchor(context.Background(), aliceGUID); err != nil {
+		t.Fatal(err)
+	}
+	w.tick()
+	if l := list(t, nas, aliceN); len(l) != 0 {
+		t.Fatalf("the predecessor's passkeys are still on nas: %+v", l)
+	}
+	if len(nas.gone) == 0 {
+		t.Fatal("nas didn't end the sessions of the account that lost its passkey")
+	}
+}
+
+// An administrator with nothing but shared passkeys keeps one, checked in
+// the entry itself; churn is limited per account.
+func TestAdminKeepsOneAndChurn(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	nas := w.srv["nas"]
+	admin := w.user(nas, "cade", true, aliceGUID, true)
+	phone := webauthntest.New()
+	w.register(nas, admin, phone, false)
+	l := list(t, nas, admin)
+	if err := nas.p.RemoveKeepingFactor(context.Background(), admin, l[0].ID, base); !errors.Is(err, auth.ErrLastFactor) {
+		t.Fatalf("the admin's last passkey: %v", err)
+	}
+	var err error
+	for i := 0; i < ChangesPerAnchor+1 && err == nil; i++ {
+		_, err = nas.p.Update(context.Background(), admin.ID, l[0].ID, ptr(fmt.Sprintf("Phone %d", i)), nil)
+	}
+	if !errors.Is(err, auth.ErrPasskeyChurn) {
+		t.Fatalf("churn: %v", err)
+	}
+}
+
+// hardyctl reset-2fa without the cluster: the copies go here at once,
+// never come back, and leave the cluster when hardyd reaches it.
+func TestOfflineResetPurgesLater(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	nas, c1 := w.srv["nas"], w.srv["c1"]
+	aliceN := w.user(nas, "alice", true, aliceGUID, false)
+	aliceC1 := w.user(c1, "alice", true, aliceGUID, false)
+	w.register(nas, aliceN, webauthntest.New(), false)
+	w.tick()
+	if err := (&auth.MFA{DB: c1.db}).Reset(context.Background(), aliceC1.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	c1.svc.syncKey = ""
+	if l := list(t, c1, aliceC1); len(l) != 0 {
+		t.Fatalf("a reset account got its copies back: %+v", l)
+	}
+	w.tick() // c1 purges from the cluster
+	if l := list(t, nas, aliceN); len(l) != 0 {
+		t.Fatalf("the reset didn't reach nas: %+v", l)
+	}
+	if p, _ := c1.p.PendingPurges(context.Background()); len(p) != 0 {
+		t.Fatalf("pending: %v", p)
+	}
+}

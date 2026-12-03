@@ -65,6 +65,10 @@ type Service struct {
 	// sets the relay handler; parts B and C register appliers and peer
 	// endpoints).
 	Configure []func(c *cluster.Core)
+	// Leaving hears about this server leaving or dissolving the cluster:
+	// Prepare before, Done after (left: it did), while the state as of
+	// the leave is still readable (shared passkeys, decision 557).
+	Leaving []LeaveHook
 	// Health is this server's own report in heartbeats (parts B and C:
 	// storage paths, LAN, running workloads); nil reports all well.
 	Health func(ctx context.Context) cluster.LocalHealth
@@ -429,10 +433,31 @@ func (s *Service) runLeave(jc *jobs.Context) (any, error) {
 		return nil, errors.New("type the cluster's name to confirm")
 	}
 	jc.Progress(20, "Leaving the cluster")
-	if err := c.Leave(jc, p.Actor); err != nil {
+	s.prepareLeave(jc)
+	err := c.Leave(jc, p.Actor)
+	s.left(jc, err == nil)
+	if err != nil {
 		return nil, err
 	}
 	return nil, s.reset(jc)
+}
+
+// LeaveHook is told about a leave or dissolve (Service.Leaving).
+type LeaveHook interface {
+	PrepareLeave(ctx context.Context)
+	Left(ctx context.Context, left bool)
+}
+
+func (s *Service) prepareLeave(ctx context.Context) {
+	for _, h := range s.Leaving {
+		h.PrepareLeave(ctx)
+	}
+}
+
+func (s *Service) left(ctx context.Context, ok bool) {
+	for _, h := range s.Leaving {
+		h.Left(ctx, ok)
+	}
 }
 
 func (s *Service) runDissolve(jc *jobs.Context) (any, error) {
@@ -440,7 +465,10 @@ func (s *Service) runDissolve(jc *jobs.Context) (any, error) {
 	if err := jc.Params(&p); err != nil {
 		return nil, err
 	}
-	if err := s.Core().Dissolve(jc, p.Confirm); err != nil {
+	s.prepareLeave(jc)
+	err := s.Core().Dissolve(jc, p.Confirm)
+	s.left(jc, err == nil)
+	if err != nil {
 		return nil, err
 	}
 	return nil, s.reset(jc)

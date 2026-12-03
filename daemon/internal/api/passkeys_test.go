@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"html"
@@ -360,6 +361,18 @@ func TestPasskeyRelyingPartyRules(t *testing.T) {
 	// Plain http: no.
 	if _, why := s.passkeyRP(req("nas.home.example.net", false)); why == "" {
 		t.Error("plain http accepted")
+	}
+	// Other members' desktops under the shared base: never here (each
+	// member verifies its own origin, decision 551).
+	if rp, why := s.passkeyRP(req("c1.home.example.net", true)); why == "" {
+		t.Errorf("another member's desktop accepted: %+v", rp)
+	}
+	// A request relayed from another member, even naming this desktop:
+	// no ceremony here.
+	rr := req("nas.home.example.net", true)
+	rr = rr.WithContext(context.WithValue(rr.Context(), relayedKey{}, &relayedRequest{}))
+	if rp, why := s.passkeyRP(rr); why == "" {
+		t.Errorf("a relayed request got a passkey ceremony: %+v", rp)
 	}
 }
 

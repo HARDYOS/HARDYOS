@@ -77,7 +77,10 @@ cluster's entry-node gate (475).
   overwrite each other; the authenticator's list shows "Name · server").
   Syncing passkeys between members is not done (a member's database is its
   own; full trust would allow it, but a credential used on two members
-  would trip the clone check). Documented.
+  would trip the clone check). Documented. **Superseded** for domain
+  accounts by [cluster-passkeys.md](cluster-passkeys.md) (decisions
+  550-559): shared through the cluster's state under one base, every use
+  committed through the log.
 
 ## 5. Desktop and provider
 

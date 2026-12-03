@@ -417,6 +417,10 @@ func applyRemove(s *cluster.Snapshot, c cluster.Command) error {
 	// can't sign the old entries).
 	delete(s.Nodes, n.ID)
 	delete(s.Fences, n.ID)
+	if s.Passkeys != nil {
+		// It no longer takes part in shared passkeys (decision 557).
+		delete(s.Passkeys.Members, n.ID)
+	}
 	return nil
 }
 

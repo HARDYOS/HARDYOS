@@ -7,7 +7,7 @@ import { EditIcon, KeyIcon, PlusIcon, TrashIcon } from "../icons";
 import { Alert, Badge, Button, Field, IconButton, Loading, TextInput } from "../ui";
 import { Dialog } from "../ui/Dialog";
 import { toast } from "../ui/toasts";
-import { passkeyKind, passkeyUsedText } from "./twoFactorRules";
+import { passkeyKind, passkeyScopeText, passkeyUsedText } from "./twoFactorRules";
 import { createPasskey, getPasskey, passkeyErrorText, passkeysSupported } from "./webauthn";
 
 type Json = Record<string, unknown>;
@@ -98,6 +98,18 @@ function defaultPasskeyName(): string {
   return "Passkey";
 }
 
+/** Whether a passkey works on every cluster server or this one only, and why (decision 553). */
+export function PasskeyScope({ p }: { p: Pick<Passkey, "scope" | "scopeReason" | "rpId"> }) {
+  const s = passkeyScopeText(p);
+  return (
+    <>
+      {" "}
+      <Badge tone={s.cluster ? "accent" : "neutral"}>{s.label}</Badge>
+      {s.why && <span className="cell-sub">{s.why}</span>}
+    </>
+  );
+}
+
 /** Account menu › Security › Passkeys. */
 export function PasskeysSection({ user, onCodes }: { user: User; onCodes: (codes: string[]) => void }) {
   const qc = useQueryClient();
@@ -148,6 +160,7 @@ export function PasskeysSection({ user, onCodes }: { user: User; onCodes: (codes
                 <strong>{p.name}</strong>{" "}
                 {p.passwordless && <Badge tone="good">Signs in without password</Badge>}
                 {p.cloneWarningAt && <Badge tone="bad">Turned off: may have been copied</Badge>}
+                <PasskeyScope p={p} />
                 <span className="cell-sub">
                   {passkeyKind(p)} · <span title={dateTime(p.createdAt)}>added {relativeTime(p.createdAt)}</span> · {passkeyUsedText(p)}
                 </span>
@@ -300,7 +313,9 @@ function RemovePasskeyDialog({ passkey, onClose, onDone }: { passkey: Passkey; o
     >
       <div className="stack">
         <p className="small muted" style={{ margin: 0 }}>
-          It stops working at once, and everything else signed in to your account is signed out.
+          {passkey.scope === "cluster"
+            ? "It stops working at once on every server of the cluster, and everything else signed in to your account is signed out."
+            : "It stops working at once, and everything else signed in to your account is signed out."}
         </p>
         <Field label="Your password">
           {(id) => <TextInput id={id} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />}

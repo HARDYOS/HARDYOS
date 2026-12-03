@@ -22,6 +22,7 @@ export type AppPasswordScope = S["AppPasswordScope"];
 export type AppPasswordCreated = S["AppPasswordCreated"];
 export type Passkey = S["Passkey"];
 export type PasskeyList = S["PasskeyList"];
+export type ClusterPasskeys = S["ClusterPasskeys"];
 export type PasskeyOptions = S["PasskeyOptions"];
 export type PasskeyAdded = S["PasskeyAdded"];
 export type Job = S["Job"];
