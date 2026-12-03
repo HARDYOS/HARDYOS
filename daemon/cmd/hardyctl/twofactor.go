@@ -178,6 +178,10 @@ func firstBootCode(dbPath, issue, seed string, wait time.Duration, out io.Writer
 	return os.WriteFile(issue, []byte(text), 0o600)
 }
 
+// updatedGap is the gap between a database's first migration and
+// 0090_totp.sql beyond which it was updated rather than made new.
+const updatedGap = 2 * time.Minute
+
 // totpMigration is the migration that brought two-factor sign-in
 // (0090_totp.sql).
 const totpMigration = 90
@@ -185,7 +189,9 @@ const totpMigration = 90
 // predatesTwoFactor reports whether the database was made by a version
 // without two-factor sign-in: its first migration ran well before the one
 // that added it. A new server's database gets every migration in one go
-// when hardyd first opens it (decision 520).
+// when hardyd first opens it, within seconds; an update needs at least a
+// download, an install and a restart, so a server updated minutes after it
+// was installed still counts as updated (decision 520, amended in #55).
 func predatesTwoFactor(ctx context.Context, db *store.DB) (bool, error) {
 	var first, totp string
 	err := db.QueryRowContext(ctx, `SELECT
@@ -197,7 +203,7 @@ func predatesTwoFactor(ctx context.Context, db *store.DB) (bool, error) {
 	if first == "" || totp == "" {
 		return false, nil
 	}
-	return store.ParseTime(totp).Sub(store.ParseTime(first)) > 10*time.Minute, nil
+	return store.ParseTime(totp).Sub(store.ParseTime(first)) > updatedGap, nil
 }
 
 // trustRouter turns "this server is behind NAT: trust the router's

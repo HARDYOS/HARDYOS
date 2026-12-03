@@ -429,6 +429,14 @@ if [ -z "$grace" ] || [ "$(date -d "$grace" +%s 2>/dev/null || echo 0)" -le "$(d
 else
   echo "grace period until $grace"
 fi
+# The setup-code unit can still be running (it waits for hardyd): look at
+# the console only once it has finished and redrawn the login screen.
+deadline=$((SECONDS + 300))
+while gsh setup-code-state 'systemctl show -P ActiveState hardyos-setup-code.service' 2>/dev/null | grep -qx 'activating'; do
+  [ $SECONDS -lt $deadline ] || { problem "hardyos-setup-code.service still running after 5 minutes"; break; }
+  sleep 5
+done
+sleep 5
 if serial new | grep -q 'Two-factor setup code for'; then
   problem "the console showed a first-boot two-factor setup code on an updated server"
 fi
