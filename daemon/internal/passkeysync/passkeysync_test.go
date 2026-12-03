@@ -1268,3 +1268,100 @@ func TestPendingRemovalUsesCreatedTime(t *testing.T) {
 		t.Fatalf("a purge after the passkey was made didn't finish the removal: %+v", r)
 	}
 }
+
+// ownRow puts a passkey of c1's own for u (anchor recorded) straight into
+// its database: what MigrationCandidates offers.
+func ownRow(t *testing.T, s *server, u *auth.User, anchor string, id, pub []byte) {
+	t.Helper()
+	if _, err := s.db.Exec(`INSERT INTO user_webauthn (user_id, credential_id, public_key, sign_count, transports, attestation_format, flags, rp_id, name, created_at, anchor)
+		VALUES (?, ?, ?, 0, '[]', 'none', 5, ?, 'Key', ?, ?)`, u.ID, id, pub, base, store.Now(), anchor); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func credBytes(prefix byte, i int) []byte {
+	b := make([]byte, 32)
+	b[0], b[1], b[2] = prefix, byte(i>>8), byte(i)
+	return b
+}
+
+// A pub key the applier accepts, from a real registration.
+func validPub(t *testing.T, w *world) []byte {
+	t.Helper()
+	nas := w.srv["nas"]
+	carol := w.user(nas, "carol", false, "", false)
+	w.register(nas, carol, webauthntest.New(), false)
+	var pub []byte
+	if err := nas.db.QueryRow(`SELECT public_key FROM user_webauthn WHERE user_id = ?`, carol.ID).Scan(&pub); err != nil {
+		t.Fatal(err)
+	}
+	return pub
+}
+
+// At the cluster's cap, a server's own passkeys aren't proposed at all:
+// idle ticks commit nothing (filter review).
+func TestNoMigrateLoopAtCap(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	pub := validPub(t, w)
+	nas := w.srv["nas"].m
+	for i := 0; i < state.MaxSharedPasskeys; i++ {
+		anchor := fmt.Sprintf("%08x-0000-4000-8000-000000000000", i/state.MaxPasskeysPerAnchor+1)
+		w.must(nas, cluster.CmdPasskeyAdd, state.PasskeyAddBody{Cred: cluster.SyncedPasskey{ID: credBytes(0xC0, i), Anchor: anchor,
+			Handle: make([]byte, 32), PublicKey: pub, Flags: 0x05, RPID: base, Name: "Filler"}})
+	}
+	c1 := w.srv["c1"]
+	alice := w.user(c1, "alice", true, aliceGUID, false)
+	ownRow(t, c1, alice, aliceGUID, credBytes(0xA0, 1), pub)
+	w.tick()
+	before := w.logLen()
+	for i := 0; i < 3; i++ {
+		w.tick()
+	}
+	if n := w.logLen() - before; n != 0 {
+		t.Fatalf("idle ticks at the cap committed %d entries", n)
+	}
+}
+
+// Passkeys the applier would refuse (an unreadable key) are never
+// proposed, and valid ones behind them are still shared (filter review).
+func TestMigrateSkipsInvalidAndSharesTheRest(t *testing.T) {
+	w := newWorld(t)
+	w.share()
+	pub := validPub(t, w)
+	c1 := w.srv["c1"]
+	alice := w.user(c1, "alice", true, aliceGUID, false)
+	bob := w.user(c1, "bob", true, otherGUID, false)
+	for i := 0; i < state.MaxPasskeyBatch+5; i++ {
+		ownRow(t, c1, alice, aliceGUID, credBytes(0xB0, i), []byte{1, 2, 3})
+	}
+	ownRow(t, c1, bob, otherGUID, credBytes(0xD0, 1), pub)
+	w.tick()
+	w.tick()
+	ps := w.srv["nas"].m.fsm.Snapshot().Passkeys
+	if ps.Creds[state.CredKey(credBytes(0xD0, 1))] == nil {
+		t.Fatal("a valid passkey behind rejected ones wasn't shared")
+	}
+	before := w.logLen()
+	for i := 0; i < 3; i++ {
+		w.tick()
+	}
+	if n := w.logLen() - before; n != 0 {
+		t.Fatalf("idle ticks with unreadable keys committed %d entries", n)
+	}
+}
+
+// A mismatch between the filter and the applier can't loop: what the
+// cluster didn't take isn't proposed again for a while.
+func TestMigrationRefusedBackstop(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	s := &Service{Now: func() time.Time { return now }}
+	s.refuseMigration("k")
+	if !s.migrationRefused("k") || s.migrationRefused("other") {
+		t.Fatal("backstop")
+	}
+	now = now.Add(migrationRetry)
+	if s.migrationRefused("k") {
+		t.Fatal("never retried")
+	}
+}
