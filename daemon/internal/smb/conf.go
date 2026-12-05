@@ -107,7 +107,7 @@ func renderConf(in confInput) string {
 	w("workgroup = %s", nb)
 	w("realm = %s", strings.ToUpper(d.Realm))
 	w("netbios name = %s", in.ServerName)
-	w("server string = HardyOS")
+	w("server string = HardlineOS")
 	if len(d.DCs) > 0 {
 		// This server's own DC first (reached inside the host), then the
 		// rest of the domain as DNS lists it.

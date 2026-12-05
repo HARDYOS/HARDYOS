@@ -39,7 +39,7 @@ type Settings struct {
 	// points the name here on a take-over.
 	PublicIPv4 string `json:"publicIPv4"`
 	PublicIPv6 string `json:"publicIPv6"`
-	// ConnectFrom are the addresses HardyOS reaches the VPS from (the
+	// ConnectFrom are the addresses HardlineOS reaches the VPS from (the
 	// script's from= restriction); empty means none.
 	ConnectFrom []string `json:"connectFrom"`
 }
@@ -88,12 +88,12 @@ func (s ScriptSetup) validateFrom() error {
 // script run as root, so nothing else may ever reach it.
 var fromRE = regexp.MustCompile(`^[0-9A-Fa-f.:/]{2,49}$`)
 
-// CanonicalFrom checks the addresses HardyOS connects from and returns them
+// CanonicalFrom checks the addresses HardlineOS connects from and returns them
 // in canonical form: plain IPv4/IPv6 addresses or prefixes, never a zone
 // (netip accepts "fe80::1%<anything>"), at most 8.
 func CanonicalFrom(in []string) ([]string, error) {
 	if len(in) > 8 {
-		return nil, errors.New("at most 8 addresses HardyOS connects from")
+		return nil, errors.New("at most 8 addresses HardlineOS connects from")
 	}
 	out := make([]string, 0, len(in))
 	for _, f := range in {
@@ -335,7 +335,7 @@ func (s *Service) CheckAlerts(ctx context.Context, st *Status, set Settings) {
 		a = alertState{}
 	default:
 		if failing && !a.Failed {
-			s.Notify(ctx, "warning", "The NetBird standby couldn't copy the VPS", st.LastError+" HardyOS tries again on schedule.")
+			s.Notify(ctx, "warning", "The NetBird standby couldn't copy the VPS", st.LastError+" HardlineOS tries again on schedule.")
 			a.Failed = true
 		}
 		if h.Stale && !a.Stale {
@@ -361,7 +361,7 @@ func orNone(s string) string {
 	return s
 }
 
-// RenewFence keeps the VPS fenced while HardyOS has taken over (decision
+// RenewFence keeps the VPS fenced while HardlineOS has taken over (decision
 // 426): every FenceRenew, through root, which counts it as a renewal only
 // while its own state says taken over.
 func (s *Service) RenewFence(ctx context.Context, b interface {
@@ -382,7 +382,7 @@ func (s *Service) RenewFence(ctx context.Context, b interface {
 	cancel()
 	if err != nil {
 		if s.Notify != nil && s.now().Sub(rec.FenceRenewed) > FenceTTL-30*time.Minute {
-			s.Notify(ctx, "error", "HardyOS couldn't renew the VPS's fence",
+			s.Notify(ctx, "error", "HardlineOS couldn't renew the VPS's fence",
 				"The VPS starts its NetBird server again "+FenceTTL.String()+" after the last renewal ("+rec.FenceRenewed.Format(time.RFC3339)+"): "+clip(err.Error(), 200))
 		}
 		return
@@ -463,7 +463,7 @@ func VersionNote(vps string) (note string, newer bool) {
 	case !ok:
 		return "The VPS's NetBird version isn't known (" + orNone(clip(vps, 40)) + "); the standby runs " + StandbyVersion + ".", false
 	case c > 0:
-		return "The VPS runs NetBird " + vps + ", newer than the standby's " + StandbyVersion + ": update HardyOS before relying on the standby.", true
+		return "The VPS runs NetBird " + vps + ", newer than the standby's " + StandbyVersion + ": update HardlineOS before relying on the standby.", true
 	case c < 0:
 		return "The VPS runs NetBird " + vps + ", older than the standby's " + StandbyVersion + " (the standby migrates the copy forward on a take-over; hand-back then needs the VPS updated too).", false
 	}
@@ -505,7 +505,7 @@ type TakeOverArgs struct {
 	Confirm       string `json:"confirm"`
 	AcceptVersion bool   `json:"acceptVersion"`
 	SkipFinalSync bool   `json:"skipFinalSync"`
-	// AcceptVPSAlive: take over although the VPS still answers (HardyOS
+	// AcceptVPSAlive: take over although the VPS still answers (HardlineOS
 	// then stops its server first, "fence").
 	AcceptVPSAlive bool   `json:"acceptVpsAlive"`
 	By             string `json:"-"`
@@ -525,7 +525,7 @@ func (s *Service) CheckTakeOver(st *Status, set Settings, dnsName string, hasAAA
 	case st == nil || !st.Configured:
 		return &Problem{Msg: "set up the standby first"}
 	case st.Mode == ModeTakenOver:
-		return &Problem{Msg: "HardyOS has already taken over"}
+		return &Problem{Msg: "HardlineOS has already taken over"}
 	case strings.ToLower(strings.TrimSpace(a.Confirm)) != st.Hostname:
 		return &Problem{Msg: "type the NetBird server's name (" + st.Hostname + ") to take over"}
 	case len(st.Snapshots) == 0 && a.SkipFinalSync:
@@ -533,7 +533,7 @@ func (s *Service) CheckTakeOver(st *Status, set Settings, dnsName string, hasAAA
 	case !PublicAddr(st.PublicIPv4, true):
 		return &Problem{Msg: "enter this server's public IPv4 address first (where the router forwards the NetBird ports)"}
 	case dnsName != st.Hostname:
-		return &Problem{Msg: "let HardyOS manage " + st.Hostname + "'s DNS records first (DNS step)"}
+		return &Problem{Msg: "let HardlineOS manage " + st.Hostname + "'s DNS records first (DNS step)"}
 	case hasAAAA && st.PublicIPv6 == "":
 		return &Problem{Msg: st.Hostname + " has an AAAA record: enter this server's public IPv6 address, or remove the AAAA record in Cloudflare and adopt the name again"}
 	}
@@ -547,7 +547,7 @@ func (s *Service) CheckTakeOver(st *Status, set Settings, dnsName string, hasAAA
 
 // TakeOver runs the take-over (decision 425): a last copy if the VPS still
 // answers (then only with AcceptVPSAlive, and its server is fenced first),
-// stage it, start the standby, open its ports and point HardyOS at it, point
+// stage it, start the standby, open its ports and point HardlineOS at it, point
 // DNS here, then watch peers come back. A failure before DNS changed undoes
 // the local steps; after, the standby keeps running and the error says
 // what's left.
@@ -594,7 +594,7 @@ func (s *Service) TakeOver(ctx context.Context, b Backend, a TakeOverArgs, p Pro
 		}
 	}
 	if alive && !a.AcceptVPSAlive {
-		return nil, fmt.Errorf("%w: the VPS still answers and its NetBird server runs. Take over only if you mean to: tick that the VPS is up, and HardyOS stops its server first", ErrVPSAlive)
+		return nil, fmt.Errorf("%w: the VPS still answers and its NetBird server runs. Take over only if you mean to: tick that the VPS is up, and HardlineOS stops its server first", ErrVPSAlive)
 	}
 	// Fence the VPS: one server at a time. It must work when the VPS is
 	// up; when it's down this is a best effort.
@@ -609,7 +609,7 @@ func (s *Service) TakeOver(ctx context.Context, b Backend, a TakeOverArgs, p Pro
 		rec.FenceRenewed = s.now()
 		if s.Notify != nil {
 			s.Notify(ctx, "warning", "The VPS's NetBird server was stopped (fenced)",
-				fmt.Sprintf("HardyOS stopped netbird-server on %s for a take-over. The fence lasts %s unless HardyOS renews it while it has taken over; then the VPS starts its server again.", st.VPSHost, FenceTTL))
+				fmt.Sprintf("HardlineOS stopped netbird-server on %s for a take-over. The fence lasts %s unless HardlineOS renews it while it has taken over; then the VPS starts its server again.", st.VPSHost, FenceTTL))
 		}
 	case alive:
 		return nil, fmt.Errorf("the VPS still runs NetBird and couldn't be fenced (install its script with --allow-handback): %w", ferr)
@@ -671,7 +671,7 @@ func (s *Service) TakeOver(ctx context.Context, b Backend, a TakeOverArgs, p Pro
 	if rec.PeersTotal > rec.PeersConnected {
 		rec.Notes = append(rec.Notes, "Peers keep their gRPC connection to the old address until it drops; with the VPS fenced that is at once, otherwise it can take until they restart.")
 	}
-	p(100, "HardyOS has taken over")
+	p(100, "HardlineOS has taken over")
 	return rec, s.saveTakeover(context.WithoutCancel(ctx), rec)
 }
 
@@ -745,7 +745,7 @@ func (s *Service) HandBack(ctx context.Context, b Backend, a HandBackArgs, p Pro
 	}
 	switch {
 	case st.Mode != ModeTakenOver:
-		return nil, &Problem{Msg: "HardyOS hasn't taken over"}
+		return nil, &Problem{Msg: "HardlineOS hasn't taken over"}
 	case strings.ToLower(strings.TrimSpace(a.Confirm)) != st.Hostname:
 		return nil, &Problem{Msg: "type the NetBird server's name (" + st.Hostname + ") to hand back"}
 	case !a.AcceptSplitBrain:
@@ -764,7 +764,7 @@ func (s *Service) HandBack(ctx context.Context, b Backend, a HandBackArgs, p Pro
 			return nil, fmt.Errorf("the VPS doesn't answer, so it can't take NetBird back yet: %w", err)
 		}
 		if !vs.HandbackInstalled {
-			return nil, &Problem{Msg: "the VPS doesn't allow hand-back: run HardyOS's VPS script there again with --allow-handback"}
+			return nil, &Problem{Msg: "the VPS doesn't allow hand-back: run HardlineOS's VPS script there again with --allow-handback"}
 		}
 		if !vs.RestoreAllowed {
 			return nil, &Problem{Msg: "arm the hand-back on the VPS first: run 'hardyos-netbird-standby-root arm-restore 2h' there as root"}

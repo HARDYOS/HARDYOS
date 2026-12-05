@@ -73,7 +73,7 @@ func (s *Server) vmStreamingRoutes() {
 
 // VMStreamingStatus is the Streaming panel.
 type VMStreamingStatus struct {
-	// SetUp: HardyOS installed and set up Sunshine in this VM. Without it
+	// SetUp: HardlineOS installed and set up Sunshine in this VM. Without it
 	// the panel only gives the steps to do it by hand.
 	SetUp bool `json:"setUp"`
 	// InstallPending: Windows (and so Sunshine) isn't installed yet.
@@ -86,7 +86,7 @@ type VMStreamingStatus struct {
 	// Reachable: Sunshine answered with its pinned certificate.
 	Reachable bool   `json:"reachable"`
 	Problem   string `json:"problem,omitempty"`
-	// User is the Sunshine web UI account; AccountKept: HardyOS has its
+	// User is the Sunshine web UI account; AccountKept: HardlineOS has its
 	// password (Reveal shows it); RevealedAt the last time it was shown.
 	User        string               `json:"user"`
 	AccountKept bool                 `json:"accountKept"`
@@ -117,7 +117,7 @@ type VMStreamingStatus struct {
 type VMStreamingWaiting struct {
 	streaming.Pending
 	// ViaNetBird: it reached Sunshine through the NetBird forwarding
-	// (Sunshine sees this server's address), so HardyOS can't tell which
+	// (Sunshine sees this server's address), so HardlineOS can't tell which
 	// device it is; pair at home instead, or confirm.
 	ViaNetBird bool `json:"viaNetBird"`
 }
@@ -325,7 +325,7 @@ func (s *Server) handleVMStreamingReveal(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if !v.StreamingSetUp() {
-		writeError(w, http.StatusNotFound, "not_found", "HardyOS didn't set up game streaming in this VM")
+		writeError(w, http.StatusNotFound, "not_found", "HardlineOS didn't set up game streaming in this VM")
 		return
 	}
 	key := "streamreveal:" + strconv.FormatInt(u.ID, 10)
@@ -403,7 +403,7 @@ func (s *Server) streamingVM(w http.ResponseWriter, r *http.Request) (*vms.VM, b
 		return nil, false
 	}
 	if !v.StreamingSetUp() {
-		writeError(w, http.StatusConflict, "not_set_up", "HardyOS didn't set up game streaming in this VM")
+		writeError(w, http.StatusConflict, "not_set_up", "HardlineOS didn't set up game streaming in this VM")
 		return nil, false
 	}
 	return v, true
@@ -526,7 +526,7 @@ func (s *Server) registerVMStreamingJobs(m *jobs.Manager, pc *priv.Client) {
 		}
 		pin, ok := jobSecrets.take(p.PINRef)
 		if !ok {
-			return nil, errors.New("the PIN was lost (HardyOS restarted); enter it again")
+			return nil, errors.New("the PIN was lost (HardlineOS restarted); enter it again")
 		}
 		jc.Progress(20, "Reaching Sunshine in the VM")
 		t, info, err := s.streamTarget(jc, p.ID)
@@ -544,7 +544,7 @@ func (s *Server) registerVMStreamingJobs(m *jobs.Manager, pc *priv.Client) {
 			return nil, fmt.Errorf("%d devices are waiting to pair; pair one at a time (cancel the others in Moonlight and try again)", len(waiting))
 		}
 		if info != nil && viaNetBird(waiting[0], info.BridgeAddress) && !p.ConfirmRemote {
-			return nil, errors.New("this device came through NetBird, so HardyOS can't tell which device it is; pair it at home, or confirm that it's yours")
+			return nil, errors.New("this device came through NetBird, so HardlineOS can't tell which device it is; pair it at home, or confirm that it's yours")
 		}
 		jc.Progress(60, "Giving Sunshine the PIN")
 		if err := s.stream.client.Pair(jc, *t, p.PairingID, pin, p.Name); err != nil {

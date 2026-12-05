@@ -207,7 +207,7 @@ func (q *Request) Validate() []string {
 }
 
 // Hidden reports whether a file or folder name is never shown through
-// files or links: the recycle bin, snapshots and HardyOS's own files.
+// files or links: the recycle bin, snapshots and HardlineOS's own files.
 func Hidden(name string) bool {
 	n := strings.ToLower(name)
 	return n == ".recycle" || n == ".zfs" || strings.HasPrefix(n, ".hardyos")

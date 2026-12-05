@@ -156,7 +156,7 @@ func TestParseNetInfo6(t *testing.T) {
 	}
 }
 
-// A VM with a filtered card starts only with HardyOS's filter defined and
+// A VM with a filtered card starts only with HardlineOS's filter defined and
 // its card's IPv6 rules loaded; a card that may spoof is accepted as it
 // is; a VLAN the server has no interface on gets no IPv6; a VM whose rules
 // can't be loaded doesn't start, and the emergency table closes IPv6.

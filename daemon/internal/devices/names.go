@@ -108,7 +108,7 @@ func className(class string) string {
 	return "Other device"
 }
 
-// Vendor IDs HardyOS knows about.
+// Vendor IDs HardlineOS knows about.
 const (
 	vendorNVIDIA = "10de"
 	vendorAMD    = "1002"

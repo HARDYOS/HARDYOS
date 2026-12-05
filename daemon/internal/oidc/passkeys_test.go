@@ -16,7 +16,7 @@ import (
 var (
 	pkStartRE   = regexp.MustCompile(`(?s)<form method="post" action="/oidc/login/passkey-start"[^>]*>(.*?)</form>`)
 	pkFormRE    = regexp.MustCompile(`(?s)<form[^>]*id="passkey-form"[^>]*data-options="([^"]*)"[^>]*>(.*?)</form>`)
-	pkTestRP    = auth.RP{ID: "home.example.net", Origin: "https://sso.home.example.net", Name: "HardyOS (nas)"}
+	pkTestRP    = auth.RP{ID: "home.example.net", Origin: "https://sso.home.example.net", Name: "HardlineOS (nas)"}
 	otherGUIDpk = "99999999-9999-9999-9999-999999999999"
 )
 

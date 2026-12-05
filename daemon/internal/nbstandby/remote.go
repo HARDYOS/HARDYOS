@@ -154,7 +154,7 @@ func (t SSHTarget) Run(ctx context.Context, verb string, stdin io.Reader, stdout
 	if err != nil {
 		conn.Close()
 		if strings.Contains(err.Error(), "host key mismatch") {
-			return errors.New("the VPS's host key isn't the one saved in HardyOS: someone may be in between, or the VPS was reinstalled (paste its new host key)")
+			return errors.New("the VPS's host key isn't the one saved in HardlineOS: someone may be in between, or the VPS was reinstalled (paste its new host key)")
 		}
 		return fmt.Errorf("SSH to the VPS failed: %v", clipErr(err))
 	}

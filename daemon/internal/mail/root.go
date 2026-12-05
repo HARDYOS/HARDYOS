@@ -35,7 +35,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/sysexec"
 )
 
-// PropMail marks the mail dataset as HardyOS's own.
+// PropMail marks the mail dataset as HardlineOS's own.
 const PropMail = "org.hardyos:mail"
 
 // RunTLSDir is root's copy of the certificate and key the mail programs
@@ -179,7 +179,7 @@ func (r *Root) dataset(ctx context.Context, pool string) (string, error) {
 		return "", fmt.Errorf("unexpected zfs output for %s", ds)
 	}
 	if strings.TrimSpace(f[2]) != "1" {
-		return "", invalid("%s exists but wasn't made by HardyOS's mail server; rename or remove it first", ds)
+		return "", invalid("%s exists but wasn't made by HardlineOS's mail server; rename or remove it first", ds)
 	}
 	if strings.TrimSpace(f[1]) != "yes" {
 		if _, err := r.run(ctx, "zfs", "mount", ds); err != nil {
@@ -289,7 +289,7 @@ func readLayout(e Env) int {
 }
 
 // migrateLayout moves mailboxes and calendars kept under their address
-// (vmail/<domain>/<local>, Radicale's collection-root/<address>; HardyOS
+// (vmail/<domain>/<local>, Radicale's collection-root/<address>; HardlineOS
 // before decision 310) to their key, once (decision 318). Only mailboxes
 // hardyd flagged as made under the old layout (Legacy) take their address's
 // folder: a mailbox that has the address now might not be the person who
@@ -865,7 +865,7 @@ func (r *Root) ensureTLS(e Env, hostname string) error {
 	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
 	tpl := &x509.Certificate{
 		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: hostname, Organization: []string{"HardyOS (self-signed)"}},
+		Subject:      pkix.Name{CommonName: hostname, Organization: []string{"HardlineOS (self-signed)"}},
 		DNSNames:     []string{hostname},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().AddDate(2, 0, 0),

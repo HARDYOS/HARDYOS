@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// FilesUID is the hardyos-files system user: HardyOS administrators (local
+// FilesUID is the hardyos-files system user: HardlineOS administrators (local
 // accounts) read and write files in the File Manager as it, never as root
 // (docs/plans/file-sharing.md section 3). Like an app, it gets read and
 // write on every shared folder through ACL entries.

@@ -6,9 +6,9 @@ import { Button, EmptyState, ErrorBox, Loading } from "../../ui";
 import { AppFrameView, openInNewTab } from "../store/AppFrame";
 
 /**
- * The desktop's Photos: the Immich app HardyOS sets up (docs/photos.md),
- * in a window. HardyOS's sign-in page can't be shown inside another page,
- * so the first sign-in with HardyOS happens in a tab of its own; the
+ * The desktop's Photos: the Immich app HardlineOS sets up (docs/photos.md),
+ * in a window. HardlineOS's sign-in page can't be shown inside another page,
+ * so the first sign-in with HardlineOS happens in a tab of its own; the
  * window then has the Immich session too.
  */
 export default function PhotosApp(_: AppProps) {
@@ -52,7 +52,7 @@ export default function PhotosApp(_: AppProps) {
     <div className="photos-app">
       {info.sso && (
         <div className="photos-app__hint small muted">
-          First time? Sign in with HardyOS in a tab of its own, then come back here.
+          First time? Sign in with HardlineOS in a tab of its own, then come back here.
           <Button size="sm" variant="ghost" onClick={() => openInNewTab(info.appId, "Photos")}>
             <ExternalIcon size={14} /> Sign in
           </Button>

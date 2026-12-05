@@ -258,7 +258,7 @@ export function TwoFactorDialog({ user, onClose }: { user: User; onClose: () => 
           </p>
         ) : (
           <p className="small muted" style={{ margin: 0 }}>
-            After your password, HardyOS asks for a code from an app on your phone, or for a passkey. A second factor is needed whenever you sign in from
+            After your password, HardlineOS asks for a code from an app on your phone, or for a passkey. A second factor is needed whenever you sign in from
             outside your home network{st.required ? ", and administrators must always have one" : ""}.
             {st.graceUntil ? ` Set one up by ${dateTime(st.graceUntil)}.` : ""}
             {st.active ? ` ${st.recoveryCodesLeft} recovery codes left.` : ""}

@@ -33,7 +33,7 @@ export function Users() {
     <>
       <PageHeader
         title="Users & Groups"
-        subtitle="People who can sign in to HardyOS. Administrators can change system settings. Domain accounts appear here after their first sign-in."
+        subtitle="People who can sign in to HardlineOS. Administrators can change system settings. Domain accounts appear here after their first sign-in."
         actions={
           <Button variant="primary" onClick={() => setCreating(true)}>
             <PlusIcon size={16} /> New user
@@ -179,7 +179,7 @@ export function Users() {
         >
           {deleting.source === "domain" ? (
             <p>
-              HardyOS forgets <strong>{deleting.username}</strong> and signs them out. The domain account stays, so they can sign in again; to stop that, turn the
+              HardlineOS forgets <strong>{deleting.username}</strong> and signs them out. The domain account stays, so they can sign in again; to stop that, turn the
               account off here or in Control Panel → Domain → Users.
             </p>
           ) : (
@@ -247,8 +247,8 @@ function UserDialog({ user, onClose }: { user?: User; onClose: () => void }) {
               </p>
             )}
             <Toggle
-              label="Turned off in HardyOS"
-              description="Stops this account signing in to HardyOS (and signs it out everywhere) without changing the domain."
+              label="Turned off in HardlineOS"
+              description="Stops this account signing in to HardlineOS (and signs it out everywhere) without changing the domain."
               checked={disabled}
               onChange={setDisabled}
             />
@@ -359,7 +359,7 @@ export function TwoFactorPolicyCard() {
   return (
     <Card title="Two-factor sign-in">
       <p className="small muted" style={{ margin: 0 }}>
-        Everyone needs an authenticator code to sign in from outside your home network (published desktop, published apps, HardyOS sign-in); mail, WebDAV and
+        Everyone needs an authenticator code to sign in from outside your home network (published desktop, published apps, HardlineOS sign-in); mail, WebDAV and
         calendar apps and SFTP need app passwords there. Administrators must always use it. Shared folders over SMB, and Kerberos, keep checking the domain
         password only.
       </p>
@@ -379,10 +379,10 @@ export function TwoFactorPolicyCard() {
       </form>
       {routerSeen && !trust.on && (
         <Alert tone="warn" title="Requests through the router's own address">
-          On {dateTime(routerSeen)} a request reached HardyOS from your router&apos;s address. That happens with hairpin NAT (a device at home using
-          the public address), a port forward that hides where visitors come from, or a VPN or tunnel on the router, and HardyOS can&apos;t tell those
+          On {dateTime(routerSeen)} a request reached HardlineOS from your router&apos;s address. That happens with hairpin NAT (a device at home using
+          the public address), a port forward that hides where visitors come from, or a VPN or tunnel on the router, and HardlineOS can&apos;t tell those
           from the internet: they count as outside and need two-factor sign-in. Use the server&apos;s local address at home, and don&apos;t forward ports
-          to HardyOS (Remote Access publishes through NetBird instead).
+          to HardlineOS (Remote Access publishes through NetBird instead).
         </Alert>
       )}
       <Toggle

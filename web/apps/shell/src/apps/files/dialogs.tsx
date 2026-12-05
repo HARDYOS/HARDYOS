@@ -460,7 +460,7 @@ export function ShareLinkDialog({ share, entry, office, onClose }: { share: stri
             </Button>
           </div>
           <Alert tone="info">
-            Copy it now: for safety HardyOS keeps only a fingerprint of the link, so it can't show it again. You can turn it off any time under Links I've
+            Copy it now: for safety HardlineOS keeps only a fingerprint of the link, so it can't show it again. You can turn it off any time under Links I've
             shared.
           </Alert>
           <p className="small muted">It works on your home network now; from outside once remote access is set up.</p>

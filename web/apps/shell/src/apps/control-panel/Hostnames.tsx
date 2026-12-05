@@ -78,7 +78,7 @@ function TokenCard({ st }: { st: HostnamesStatus }) {
     <Card title="Cloudflare token">
       <p className="small muted">
         Create an API token in Cloudflare (My Profile › API Tokens) with only <strong>Zone › DNS › Edit</strong>, limited to the zone your base domain
-        is in. HardyOS uses it to prove the domain is yours to Let&apos;s Encrypt. Only the system&apos;s root helper keeps it, encrypted; it is never
+        is in. HardlineOS uses it to prove the domain is yours to Let&apos;s Encrypt. Only the system&apos;s root helper keeps it, encrypted; it is never
         shown again.
       </p>
       {st.token.set ? (

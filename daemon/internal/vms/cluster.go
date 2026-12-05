@@ -259,7 +259,7 @@ func (m *Manager) ClusterStatus(ctx context.Context) ([]ClusterVM, error) {
 	if m.Backend == nil {
 		return out, nil
 	}
-	// Domains running here that are neither local nor attached: HardyOS's
+	// Domains running here that are neither local nor attached: HardlineOS's
 	// own cluster VMs whose storage was taken away (a fence).
 	local, err := m.datasets(ctx)
 	if err != nil {

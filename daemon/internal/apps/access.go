@@ -19,7 +19,7 @@ import (
 // wasn't given, so ${HARDY_SHARE_<NAME>} always names a folder.
 const unsharedDir = ".unshared"
 
-// DefaultCatalogDir is where HardyOS ships its catalog packages (under
+// DefaultCatalogDir is where HardlineOS ships its catalog packages (under
 // Root; packaging/nfpm.yaml installs dist/apps/*.hardyapp there).
 const DefaultCatalogDir = "/usr/share/hardyos/apps"
 
@@ -66,7 +66,7 @@ func packageSum(raw []byte) string {
 }
 
 // deriveSource decides the app's source from the package bytes, never from
-// what hardyd says: a package is catalog only if it is one HardyOS ships,
+// what hardyd says: a package is catalog only if it is one HardlineOS ships,
 // or the very package root found in the catalog when it installed it
 // (prev.CatalogSHA256, so a catalog app stays one after an OS update ships
 // a newer version). Anything else is untrusted: the source hardyd asked

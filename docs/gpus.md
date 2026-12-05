@@ -1,6 +1,6 @@
 # Graphics cards and devices for VMs
 
-HardyOS shares the server's graphics cards between **Docker apps** (Jellyfin,
+HardlineOS shares the server's graphics cards between **Docker apps** (Jellyfin,
 Plex, Immich, AI apps) and **virtual machines**, and can hand PCI and USB
 devices to VMs. Everything is in **Control Panel › Devices & GPUs**; the New
 VM wizard has the same choices on its *Devices* step.
@@ -9,11 +9,11 @@ VM wizard has the same choices on its *Devices* step.
 
 - A graphics card normally stays with the server, on its own driver, so
   Docker apps can use it.
-- When a VM that was given the card **starts**, HardyOS takes the card (and
+- When a VM that was given the card **starts**, HardlineOS takes the card (and
   its other parts, like HDMI audio) away from the server and gives it to the
   VM.
 - When that VM **stops**, the card goes straight back to Docker apps.
-- If an app is using the card right now, the VM doesn't start, and HardyOS
+- If an app is using the card right now, the VM doesn't start, and HardlineOS
   tells you which app: stop the app (App Store › Stop), then start the VM.
 - Only one running VM can have a whole card. Several VMs can share a card
   only as vGPU slices (below).
@@ -29,7 +29,7 @@ Handing PCI devices and graphics cards to VMs needs the processor's IOMMU
 
 1. In the server's BIOS/UEFI settings, enable **VT-d** (Intel) or **AMD-Vi /
    IOMMU** (AMD), and virtualization (VT-x / SVM).
-2. In Devices & GPUs, click **Turn on IOMMU**. HardyOS adds
+2. In Devices & GPUs, click **Turn on IOMMU**. HardlineOS adds
    `intel_iommu=on iommu=pt` (Intel) or `amd_iommu=on iommu=pt` (AMD) to the
    boot settings on every boot disk. These settings are kept through updates.
 3. Restart the server.
@@ -52,12 +52,12 @@ to a VM together with everything else in its group:
   network port), nothing in that group can go to a VM. Moving the card to
   another slot often puts it in a group of its own.
 
-## Devices HardyOS keeps for itself
+## Devices HardlineOS keeps for itself
 
 These are never given to a VM, and the pickers say why:
 
 - The controller of the boot disks, of disks in your storage pools, and of
-  disks with a filesystem the server has mounted or with its swap. HardyOS
+  disks with a filesystem the server has mounted or with its swap. HardlineOS
   looks through every layer: encrypted (LUKS) disks, software RAID (md),
   multipath and LVM devices, and NVMe drives with more than one path, so
   every controller such a disk is reached through stays with the server.
@@ -81,28 +81,28 @@ Pick a device and choose how the VM finds it:
 
 ## NVIDIA cards for Docker apps
 
-Docker apps need NVIDIA's driver to use an NVIDIA card. HardyOS can install
-it for you (it doesn't come with HardyOS because of NVIDIA's licence):
+Docker apps need NVIDIA's driver to use an NVIDIA card. HardlineOS can install
+it for you (it doesn't come with HardlineOS because of NVIDIA's licence):
 
-1. **Get the NVIDIA driver**: HardyOS adds Debian's *non-free* packages and
+1. **Get the NVIDIA driver**: HardlineOS adds Debian's *non-free* packages and
    NVIDIA's container toolkit repository, then downloads the packages
    (about 400 MB). Nothing is installed yet.
 2. **Read NVIDIA's licence**: the text comes from the downloaded packages.
    Tick *I have read NVIDIA's licence and agree to it* and click **Agree and
-   install**. HardyOS records who agreed, when and to which driver version
+   install**. HardlineOS records who agreed, when and to which driver version
    (also in the audit log).
 3. Exactly the packages that were downloaded and shown are installed (the
    same versions, nothing fetched again) and built for the server's kernel
    (a few minutes; the log is shown). Restart if asked (the basic
    open-source driver was running).
 
-Only NVIDIA's container toolkit is taken from NVIDIA's repository; HardyOS
+Only NVIDIA's container toolkit is taken from NVIDIA's repository; HardlineOS
 pins everything else there away, so it can never replace one of Debian's
 packages.
 
 Updates rebuild the driver inside the new version before it's offered. If
 that fails (for example the server is offline), the update isn't installed
-and HardyOS stays on the current version, with the reason on the Updates
+and HardlineOS stays on the current version, with the reason on the Updates
 page. Two more cases:
 
 - **The new version would bring another driver version.** Your agreement
@@ -122,7 +122,7 @@ A card lent to a VM uses the VM's own driver; that's unaffected.
 ## vGPU slices (NVIDIA's official vGPU software)
 
 Some NVIDIA cards can be split into slices so several VMs each get part of
-the card. HardyOS supports this only with **NVIDIA's own vGPU software**,
+the card. HardlineOS supports this only with **NVIDIA's own vGPU software**,
 which you license from NVIDIA:
 
 - Which cards: the ones NVIDIA supports for vGPU (data-center cards like the
@@ -134,8 +134,8 @@ which you license from NVIDIA:
   inside each VM; licensing the guests is between you and NVIDIA.
 - In **vGPU slices with NVIDIA's vGPU software**, upload the file. The
   server works out its SHA-256 while receiving it; compare it with the one
-  on NVIDIA's licensing portal. If the checksum isn't in HardyOS's list of
-  checked NVIDIA drivers (the list is empty unless HardyOS's maintainers
+  on NVIDIA's licensing portal. If the checksum isn't in HardlineOS's list of
+  checked NVIDIA drivers (the list is empty unless HardlineOS's maintainers
   have added NVIDIA's checksums), you're warned: the file runs as root now
   and again on every update. Type the driver's version to confirm, confirm
   you have the licence, and it's installed and built for the kernel. Who
@@ -154,11 +154,11 @@ which you license from NVIDIA:
 
 - **AMD Radeon** cards go to VMs whole. Some generations (RX 400/500, Vega,
   RX 5000) can't reset themselves after a VM stops, so the card may only come
-  back after a server restart. HardyOS warns on those models; the
+  back after a server restart. HardlineOS warns on those models; the
   *vendor-reset* kernel module fixes it. If a card doesn't come back, the
   Devices view says so and **Try again** retries.
 - **Intel** integrated graphics can be split into virtual GPUs when its
-  driver supports SR-IOV (newer chips with i915/xe SR-IOV). HardyOS detects
+  driver supports SR-IOV (newer chips with i915/xe SR-IOV). HardlineOS detects
   it and offers **Turn on slices**; otherwise the iGPU stays with Docker apps.
   The new slices come up without a host driver, so they only ever go to
   VMs. Slices can't be switched while a VM or the server's own driver uses
@@ -168,7 +168,7 @@ which you license from NVIDIA:
 
 Some cards need a ROM file to start inside a VM. Put it, as root, in
 `/var/lib/hardyos/root/vm-roms/` (named `something.rom` or `.bin`, at most
-8 MB) and choose it for the card in the VM's devices. HardyOS only uses
+8 MB) and choose it for the card in the VM's devices. HardlineOS only uses
 regular files root put there, and gives the VM a checked copy.
 
 ## Cade's cards

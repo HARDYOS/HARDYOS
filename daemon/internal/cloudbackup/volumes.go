@@ -52,7 +52,7 @@ type Volumes interface {
 // root only.
 const DefaultRunDir = "/run/hardyos-backup"
 
-// Datasets HardyOS makes on a pool for backups.
+// Datasets HardlineOS makes on a pool for backups.
 const (
 	StagingParent = "hardyos-restore"    // <pool>/hardyos-restore/<id>
 	CloneParent   = "hardyos-backup-tmp" // <pool>/hardyos-backup-tmp/<id>

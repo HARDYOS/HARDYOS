@@ -22,7 +22,7 @@ func TestOwnedPortsKept(t *testing.T) {
 		}
 	}
 	if !keptPort(portreg.AppGateway, portreg.NetBirdStandbyApp) || !keptPort(2049, portreg.NetBirdStandbyApp) {
-		t.Fatal("the owner got another HardyOS port")
+		t.Fatal("the owner got another HardlineOS port")
 	}
 	if keptPort(8096, "jellyfin") {
 		t.Fatal("an ordinary port is kept")

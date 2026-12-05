@@ -1,4 +1,4 @@
-// Command hardyos-witness is the HardyOS cluster witness for a plain
+// Command hardyos-witness is the HardlineOS cluster witness for a plain
 // Linux VPS (docs/cluster.md, decision 335): the cluster core only. It
 // votes when the cluster needs a tie-breaker, holds the log, and runs
 // nothing. It is installed and joined by the script a member generates

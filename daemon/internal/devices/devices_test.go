@@ -136,7 +136,7 @@ func TestCheckRefusals(t *testing.T) {
 	f := server(t)
 	// Jellyfin (an app) has the Quadro open.
 	f.procOpener(4242, "jellyfin", "0::/hardyos.slice/hardyos-app-jellyfin.slice/docker-abc.scope", "/dev/nvidia0")
-	// nvidia-persistenced doesn't count: HardyOS stops it itself.
+	// nvidia-persistenced doesn't count: HardlineOS stops it itself.
 	f.procOpener(99, "nvidia-persistenced", "0::/system.slice/nvidia-persistenced.service", "/dev/nvidia0")
 	h := f.host()
 	ctx := context.Background()

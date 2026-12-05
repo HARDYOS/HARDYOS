@@ -105,7 +105,7 @@ func TestMapLists(t *testing.T) {
 		{Kind: shares.KindUser, Name: `home\alice`, Level: shares.LevelWrite},
 		{Kind: shares.KindGroup, Name: `HOME\Family`, Level: shares.LevelWrite},
 		{Kind: shares.KindUser, Name: `HOME\bob`, Level: shares.LevelNone},
-		{Kind: shares.KindUser, Name: `admin`, Level: shares.LevelWrite},          // a HardyOS account
+		{Kind: shares.KindUser, Name: `admin`, Level: shares.LevelWrite},          // a HardlineOS account
 		{Kind: shares.KindUser, Name: `WORK\carol`, Level: shares.LevelRead},      // another domain
 		{Kind: shares.KindGroup, Name: `HOME\Teenagers`, Level: shares.LevelNone}, // no access group
 	}

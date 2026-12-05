@@ -21,7 +21,7 @@ const MaxTerminals = 4
 type TerminalOpenArgs struct {
 	Cols int    `json:"cols"`
 	Rows int    `json:"rows"`
-	User string `json:"user"` // the HardyOS administrator, for the shell's environment and the log
+	User string `json:"user"` // the HardlineOS administrator, for the shell's environment and the log
 }
 
 // TerminalOpenResult describes the started shell.
@@ -42,7 +42,7 @@ type terminals struct {
 func defaultShell(user string) *exec.Cmd {
 	cmd := exec.Command("/bin/bash", "--login")
 	// Where the host's mount namespace can be entered (always, as root on a
-	// HardyOS server), use it; otherwise stay in ours.
+	// HardlineOS server), use it; otherwise stay in ours.
 	if _, err := os.Readlink("/proc/1/ns/mnt"); err == nil {
 		cmd = exec.Command("/usr/bin/nsenter", "--mount=/proc/1/ns/mnt", "--", "/bin/bash", "--login")
 	}

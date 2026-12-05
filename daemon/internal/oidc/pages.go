@@ -151,8 +151,8 @@ func (p *Provider) servePage(w http.ResponseWriter, r *http.Request, rest, base 
 			return false
 		}
 		w.Header().Set("Content-Security-Policy", pageCSP)
-		p.render(w, http.StatusOK, &page{Kind: "message", Base: base, Title: "HardyOS sign-in",
-			Heading: "HardyOS sign-in", Lead: "This is the sign-in service of a HardyOS server. Apps send you here when you sign in to them with your HardyOS account."})
+		p.render(w, http.StatusOK, &page{Kind: "message", Base: base, Title: "HardlineOS sign-in",
+			Heading: "HardlineOS sign-in", Lead: "This is the sign-in service of a HardlineOS server. Apps send you here when you sign in to them with your HardlineOS account."})
 	default:
 		return false
 	}
@@ -323,7 +323,7 @@ func (p *Provider) bind(ctx context.Context, id, browser, stored string) bool {
 
 // ---- the provider's own browser session -----------------------------------------
 
-// sessionUser is the person signed in to HardyOS sign-in in this browser.
+// sessionUser is the person signed in to HardlineOS sign-in in this browser.
 func (p *Provider) sessionUser(r *http.Request) (*auth.User, time.Time, bool) {
 	u, t, _, ok := p.sessionUserMFA(r)
 	return u, t, ok
@@ -399,7 +399,7 @@ func (p *Provider) openRequest(w http.ResponseWriter, r *http.Request, base, id 
 	}
 	c, err := p.Clients.Get(r.Context(), a.ClientID)
 	if err != nil || c.Disabled {
-		p.problem(w, base, http.StatusBadRequest, "This app can't sign in here", "It was removed or turned off in HardyOS.")
+		p.problem(w, base, http.StatusBadRequest, "This app can't sign in here", "It was removed or turned off in HardlineOS.")
 		return nil, nil, "", false
 	}
 	b := p.browser(w, r)
@@ -450,7 +450,7 @@ func loginHint(h string) string {
 }
 
 // existingSession finds someone already signed in in this browser: to
-// HardyOS sign-in, or to the desktop when the provider is on its host.
+// HardlineOS sign-in, or to the desktop when the provider is on its host.
 func (p *Provider) existingSession(r *http.Request, base string) (*auth.User, time.Time, string, bool, bool) {
 	local := p.loadSettings(r.Context()).localAccounts
 	if u, t, mfa, ok := p.sessionUserMFA(r); ok && (u.IdentitySource() == auth.SourceDomain || local) && !p.adminRefused(r, u) {
@@ -458,10 +458,10 @@ func (p *Provider) existingSession(r *http.Request, base string) (*auth.User, ti
 		// browser is now (an outside browser, an account that has set one
 		// up since, an administrator past the grace period).
 		if mfa {
-			return u, t, "existing HardyOS sign-in, two-factor", true, true
+			return u, t, "existing HardlineOS sign-in, two-factor", true, true
 		}
 		if p.secondFactorNeed(r, u) == auth.NeedNothing {
-			return u, t, "existing HardyOS sign-in", false, true
+			return u, t, "existing HardlineOS sign-in", false, true
 		}
 	}
 	if base != "" && p.cfg.DesktopUser != nil {
@@ -881,7 +881,7 @@ func (p *Provider) logout(w http.ResponseWriter, r *http.Request, base string) {
 		}
 		// No proof the app's user is this browser's: ask.
 		b := p.browser(w, r)
-		p.render(w, http.StatusOK, &page{Kind: "logout", Base: base, Title: "Sign out", Heading: "Sign out of HardyOS?",
+		p.render(w, http.StatusOK, &page{Kind: "logout", Base: base, Title: "Sign out", Heading: "Sign out of HardlineOS?",
 			Lead: "Signed in as " + displayName(u), CSRF: p.mac("logout-confirm", sig, b), Next: next, Sub: sub, Exp: exp, Sig: sig,
 			Link: next, LinkText: "Stay signed in"})
 	case http.MethodPost:
@@ -902,15 +902,15 @@ func (p *Provider) logout(w http.ResponseWriter, r *http.Request, base string) {
 	}
 }
 
-// endManagedGrants revokes a person's sign-ins at the clients HardyOS keeps
-// itself (Remote Access's app gateway): signing out of HardyOS sign-in
+// endManagedGrants revokes a person's sign-ins at the clients HardlineOS keeps
+// itself (Remote Access's app gateway): signing out of HardlineOS sign-in
 // signs them out of every published app within the gateway's 30-second
 // recheck. Apps an administrator registered keep their own sessions (they
 // learn of it through RP-initiated logout, or at their next refresh).
 func (p *Provider) endManagedGrants(ctx context.Context, userID int64) {
 	n, _ := revokeWhere(ctx, p.cfg.DB, p.now(), `user_id = ? AND client_id IN (SELECT id FROM oidc_clients WHERE managed_by != '')`, userID)
 	if n > 0 {
-		p.audit(ctx, "", nil, "oidc.token.revoke", "published apps", audit.Success, fmt.Sprintf("signed out of HardyOS sign-in: %d app sign-in(s) ended", n))
+		p.audit(ctx, "", nil, "oidc.token.revoke", "published apps", audit.Success, fmt.Sprintf("signed out of HardlineOS sign-in: %d app sign-in(s) ended", n))
 	}
 }
 

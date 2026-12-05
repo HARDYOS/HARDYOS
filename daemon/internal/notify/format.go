@@ -81,7 +81,7 @@ func trunc(s string, n int) string {
 }
 
 // Alert text carries names others chose (file, app, VM and disk names): it
-// must never become a link or formatting in a chat app. Only HardyOS's own
+// must never become a link or formatting in a chat app. Only HardlineOS's own
 // link (the server address) is a real link.
 
 // discordMarkdown are the characters Discord's markdown gives meaning.
@@ -108,7 +108,7 @@ func discordPayload(m message) []byte {
 		embed["url"] = u
 	}
 	b, _ := json.Marshal(map[string]any{
-		"username":         "HardyOS",
+		"username":         "HardlineOS",
 		"embeds":           []any{embed},
 		"allowed_mentions": map[string]any{"parse": []string{}}, // never ping @everyone from alert text
 	})
@@ -131,7 +131,7 @@ func slackPayload(m message) []byte {
 	}
 	ctx := icon + " " + slackEscape(m.footer())
 	if u := m.url(); u != "" {
-		ctx += " · <" + u + "|Open HardyOS>"
+		ctx += " · <" + u + "|Open HardlineOS>"
 	}
 	blocks = append(blocks, map[string]any{"type": "context", "elements": []any{map[string]any{"type": "mrkdwn", "text": trunc(ctx, 3000)}}})
 	b, _ := json.Marshal(map[string]any{"text": trunc(m.subject(), 3000), "blocks": blocks})
@@ -164,7 +164,7 @@ func teamsPayload(m message) []byte {
 		"body":    body,
 	}
 	if u := m.url(); u != "" {
-		card["actions"] = []any{map[string]any{"type": "Action.OpenUrl", "title": "Open HardyOS", "url": u}}
+		card["actions"] = []any{map[string]any{"type": "Action.OpenUrl", "title": "Open HardlineOS", "url": u}}
 	}
 	b, _ := json.Marshal(map[string]any{
 		"type": "message",
@@ -201,13 +201,13 @@ func textBody(m message) string {
 	}
 	fmt.Fprintf(&b, "Severity: %s\nServer: %s\nTime: %s\nKind: %s\n", sevLabel[m.Severity], m.Server, m.Time.Local().Format("Mon 2 Jan 2006 15:04 MST"), m.Kind)
 	if u := m.url(); u != "" {
-		b.WriteString("\nOpen HardyOS: " + u + "\n")
+		b.WriteString("\nOpen HardlineOS: " + u + "\n")
 	}
-	b.WriteString("\n-- \nSent by HardyOS. Change where alerts go in Control Panel > Notifications.\n")
+	b.WriteString("\n-- \nSent by HardlineOS. Change where alerts go in Control Panel > Notifications.\n")
 	return b.String()
 }
 
-// htmlBody is the HTML email: a dark card in HardyOS's colors with inline
+// htmlBody is the HTML email: a dark card in HardlineOS's colors with inline
 // styles (mail clients drop stylesheets).
 func htmlBody(m message) string {
 	sev := map[string]string{SeverityInfo: "#22D3EE", SeverityWarning: "#F59E0B", SeverityCritical: "#EF4444"}[m.Severity]
@@ -220,7 +220,7 @@ func htmlBody(m message) string {
 	}
 	button := ""
 	if u := m.url(); u != "" {
-		button = `<p style="margin:18px 0 0"><a href="` + html.EscapeString(u) + `" style="display:inline-block;padding:9px 16px;border-radius:9px;background:#22D3EE;background-image:linear-gradient(90deg,#00F0FF,#8B5CFF);color:#05070D;font-weight:700;text-decoration:none;font-size:14px">Open HardyOS</a></p>`
+		button = `<p style="margin:18px 0 0"><a href="` + html.EscapeString(u) + `" style="display:inline-block;padding:9px 16px;border-radius:9px;background:#22D3EE;background-image:linear-gradient(90deg,#00F0FF,#8B5CFF);color:#05070D;font-weight:700;text-decoration:none;font-size:14px">Open HardlineOS</a></p>`
 	}
 	return `<!doctype html><html><body style="margin:0;padding:24px;background:#05070D;font-family:'Plus Jakarta Sans',Segoe UI,Helvetica,Arial,sans-serif">` +
 		`<div style="max-width:560px;margin:0 auto;background:#0F1524;border:1px solid #1F2A40;border-radius:14px;overflow:hidden">` +
@@ -228,5 +228,5 @@ func htmlBody(m message) string {
 		`<p style="margin:0 0 6px;color:` + sev + `;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">` + html.EscapeString(sevLabel[m.Severity]) + ` · ` + html.EscapeString(m.Server) + `</p>` +
 		`<h1 style="margin:0 0 14px;color:#F4F7FF;font-size:19px;line-height:1.3">` + html.EscapeString(m.Title) + `</h1>` + paras + button +
 		`<p style="margin:20px 0 0;color:#6B7895;font-size:12px;font-family:'JetBrains Mono',Consolas,monospace">` + html.EscapeString(m.Time.Local().Format("2006-01-02 15:04 MST")+" · "+m.Kind) + `</p>` +
-		`</div></div><p style="max-width:560px;margin:12px auto 0;color:#6B7895;font-size:12px">Sent by HardyOS. Change where alerts go in Control Panel › Notifications.</p></body></html>`
+		`</div></div><p style="max-width:560px;margin:12px auto 0;color:#6B7895;font-size:12px">Sent by HardlineOS. Change where alerts go in Control Panel › Notifications.</p></body></html>`
 }

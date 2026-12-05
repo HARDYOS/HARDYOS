@@ -100,7 +100,7 @@ func TestCheckRefusesPerElement(t *testing.T) {
 }
 
 // A server one release older renders clean-traffic (no IPv6 at all) where
-// this one renders HardyOS's filter: accepted, and only that way round
+// this one renders HardlineOS's filter: accepted, and only that way round
 // (decision 512).
 func TestCheckAcceptsTheOlderFilter(t *testing.T) {
 	exp := renderWeb(t)
@@ -117,6 +117,6 @@ func TestCheckAcceptsTheOlderFilter(t *testing.T) {
 	}
 	oldExp := []byte(strings.Replace(string(exp), `filter="hardyos-clean-traffic"`, `filter="clean-traffic"`, 1))
 	if err := CheckMigrationXML([]byte(base), oldExp); err == nil {
-		t.Fatal("HardyOS's filter stood for clean-traffic")
+		t.Fatal("HardlineOS's filter stood for clean-traffic")
 	}
 }

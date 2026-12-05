@@ -85,7 +85,7 @@ func TestHostRecordsOwnZone(t *testing.T) {
 			t.Errorf("not the machine account: %s", l)
 		}
 	}
-	// Fewer names: only HardyOS's own record is removed, never photos.
+	// Fewer names: only HardlineOS's own record is removed, never photos.
 	f.On(st+"zoneinfo 127.0.0.1 lan.example.org -P -s "+m.SmbConf(), "zone")
 	f.OnPrefix(st+"delete 127.0.0.1 lan.example.org sso A 192.168.1.105 ", sysexec.Result{})
 	res, err = m.SetHostRecords(ctx, HostRecordsArgs{Base: "lan.example.org", Address: "192.168.1.105", Labels: []string{"nas"}, Allowed: allowedLabels})
@@ -98,7 +98,7 @@ func TestHostRecordsOwnZone(t *testing.T) {
 	if countPrefix(f.Lines(), st+"delete 127.0.0.1 lan.example.org photos") != 0 {
 		t.Fatalf("%v", f.Lines())
 	}
-	// Removing: no base, address or allowed list needed; the zone HardyOS
+	// Removing: no base, address or allowed list needed; the zone HardlineOS
 	// made goes too.
 	f.OnPrefix(st+"delete 127.0.0.1 lan.example.org nas A 192.168.1.105 ", sysexec.Result{})
 	f.OnPrefix(st+"zonedelete 127.0.0.1 lan.example.org ", sysexec.Result{})

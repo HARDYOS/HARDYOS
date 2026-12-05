@@ -65,7 +65,7 @@ export interface WizardState {
   /** Windows installs by itself (answer file); user and password are the account's. */
   unattend: boolean;
   edition: string;
-  /** HardyOS installs Sunshine and a virtual display at the first sign-in (gaming). */
+  /** HardlineOS installs Sunshine and a virtual display at the first sign-in (gaming). */
   streaming: boolean;
   locale: string;
   timeZone: string;
@@ -100,7 +100,7 @@ export function idProblem(id: string, taken: string[]): string | null {
   if (!/^[a-z][a-z0-9-]{0,30}[a-z0-9]$/.test(id) || id.includes("--") || id.includes("-kept-")) {
     return "2 to 32 lowercase letters, digits and dashes, starting with a letter";
   }
-  if (RESERVED.has(id)) return "HardyOS keeps that word for itself";
+  if (RESERVED.has(id)) return "HardlineOS keeps that word for itself";
   if (taken.includes(id)) return "There's already a VM with that name";
   return null;
 }
@@ -311,7 +311,7 @@ export function sshKeyList(text: string): string[] {
     .filter((l) => l !== "");
 }
 
-/** HardyOS sets game streaming up: an unattended install of a template that offers it. */
+/** HardlineOS sets game streaming up: an unattended install of a template that offers it. */
 export function setsUpStreaming(s: WizardState, t: VMTemplate): boolean {
   return installsFromISO(t) && s.source !== "template" && s.unattend && !!t.unattend && !!t.streaming && s.streaming;
 }

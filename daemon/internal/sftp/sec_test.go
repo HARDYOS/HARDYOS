@@ -56,7 +56,7 @@ func TestCheckPAMSession(t *testing.T) {
 		}
 		return nil, os.ErrNotExist
 	}
-	// common-session's pam_systemd comes after HardyOS's block: fine.
+	// common-session's pam_systemd comes after HardlineOS's block: fine.
 	if err := CheckPAMSession(on, read); err != nil {
 		t.Errorf("Debian's file: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestCheckPAMSession(t *testing.T) {
 		t.Error("pam_systemd included ahead of the block was accepted")
 	}
 	if err := CheckPAMSession(debianPAM, read); err == nil {
-		t.Error("a file without HardyOS's session block was accepted")
+		t.Error("a file without HardlineOS's session block was accepted")
 	}
 	for l, want := range map[string]string{
 		"session optional pam_systemd.so":                   "pam_systemd.so",

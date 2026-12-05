@@ -129,7 +129,7 @@ function EngineBanner({ o, isAdmin }: { o: AppsOverview; isAdmin: boolean }) {
   if (!o.available)
     return (
       <Alert tone="warn" title="Apps aren't available in this build">
-        This HardyOS build doesn't include Docker. Install the latest update to get one-click apps.
+        This HardlineOS build doesn't include Docker. Install the latest update to get one-click apps.
       </Alert>
     );
   if (o.problem && isAdmin) return <Alert tone="bad" title="Apps can't run right now">{o.problem}</Alert>;
@@ -478,10 +478,10 @@ function Discover({ overview, onInstall }: { overview?: AppsOverview; onInstall:
   const disabled = overview ? !overview.available : false;
   return (
     <>
-      <PageHeader title="Discover" subtitle="Apps that ship with HardyOS, and apps from catalogs you've imported. Each runs in its own containers, with its data in its own dataset." />
+      <PageHeader title="Discover" subtitle="Apps that ship with HardlineOS, and apps from catalogs you've imported. Each runs in its own containers, with its data in its own dataset." />
       <div className="stack">
         {overview && <EngineBanner o={overview} isAdmin />}
-        <h2 className="card__title">HardyOS catalog</h2>
+        <h2 className="card__title">HardlineOS catalog</h2>
         {q.isPending ? (
           <Loading />
         ) : q.isError ? (
@@ -556,7 +556,7 @@ function UploadButton({ onUploaded }: { onUploaded: (ref: AppPackageRef) => void
       onUploaded({ source: "upload", ref: pkg.ref });
     } catch (err) {
       const details = err instanceof ApiFailure && err.details.length > 1 ? err.details.join("; ") : errorMessage(err);
-      toast("error", `${file.name} isn't a package HardyOS can install`, details);
+      toast("error", `${file.name} isn't a package HardlineOS can install`, details);
     } finally {
       setBusy(false);
     }

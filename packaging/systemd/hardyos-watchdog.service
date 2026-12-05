@@ -1,5 +1,5 @@
 [Unit]
-Description=HardyOS: load the server's hardware watchdog driver (cluster fencing)
+Description=HardlineOS: load the server's hardware watchdog driver (cluster fencing)
 Documentation=file:///usr/share/doc/hardyos/cluster.md
 # Debian blacklists every watchdog driver (/lib/modprobe.d/blacklist_linux_*.conf)
 # so that none loads by alias, and systemd-modules-load honours that

@@ -248,7 +248,7 @@ type VGPUUpload struct {
 	Size     int64  `json:"size"`
 	FileName string `json:"fileName"`
 	Version  string `json:"version"`
-	// Known: the checksum is in HardyOS's list of checked NVIDIA
+	// Known: the checksum is in HardlineOS's list of checked NVIDIA
 	// installers. Warning explains when it isn't.
 	Known   bool   `json:"known"`
 	Warning string `json:"warning,omitempty"`

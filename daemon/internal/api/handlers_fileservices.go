@@ -37,7 +37,7 @@ type filesLeaveParams struct {
 
 func registerFileServiceJobs(m *jobs.Manager, pc *priv.Client) {
 	lock := func(json.RawMessage) string { return "files" }
-	lost := errors.New("the Administrator password was lost (HardyOS restarted); try again")
+	lost := errors.New("the Administrator password was lost (HardlineOS restarted); try again")
 	m.Register(jobs.Kind{
 		Name: JobKindFilesJoin, AdminOnly: true, LockKey: lock,
 		Run: func(jc *jobs.Context) (any, error) {
@@ -188,7 +188,7 @@ func (s *Server) handleFilesJoin(w http.ResponseWriter, r *http.Request, u *auth
 		return
 	}
 	if !st.Available {
-		writeError(w, http.StatusConflict, "unavailable", "this HardyOS build doesn't include the SMB file server")
+		writeError(w, http.StatusConflict, "unavailable", "this HardlineOS build doesn't include the SMB file server")
 		return
 	}
 	if st.Joined {

@@ -52,7 +52,7 @@ func (s *Service) core() Signer {
 	return nil
 }
 
-// person reports whether an actor is a person (not HardyOS itself).
+// person reports whether an actor is a person (not HardlineOS itself).
 func person(a cluster.Actor) bool { return a.Kind == "local" || a.Kind == "domain" }
 
 // callStorage sends a request to the storage node's peer API. A person's

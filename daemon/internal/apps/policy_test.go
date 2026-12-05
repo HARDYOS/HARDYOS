@@ -50,7 +50,7 @@ func TestPolicyAllowsAPlainApp(t *testing.T) {
 	svc := r["services"].(map[string]any)["app"].(map[string]any)
 	labels := svc["labels"].(map[string]any)
 	if svc["restart"] != "unless-stopped" || labels["org.hardyos.app"] != "notes" || labels["org.hardyos.app.version"] != "1.0.0" {
-		t.Errorf("HardyOS settings: %v", svc)
+		t.Errorf("HardlineOS settings: %v", svc)
 	}
 	if got := r.BindSources(); len(got) != 1 || got[0] != dataDir+"/files" {
 		t.Errorf("bind sources: %v", got)

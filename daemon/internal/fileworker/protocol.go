@@ -25,7 +25,7 @@ import (
 // Subcommand is the argument hardyd-priv is re-run with to become a worker.
 const Subcommand = "fileworker"
 
-// FilesUID is the hardyos-files system user HardyOS administrators (local
+// FilesUID is the hardyos-files system user HardlineOS administrators (local
 // accounts, not domain ones) act as. The shares manager gives it read and
 // write on every shared folder, like an app grant.
 const FilesUID = 29999
@@ -172,7 +172,7 @@ func SnapshotTime(name string) (time.Time, bool) {
 }
 
 // Hidden reports whether a name is never shown or reachable: the recycle
-// bin, ZFS's snapshot directory and HardyOS's own files.
+// bin, ZFS's snapshot directory and HardlineOS's own files.
 func Hidden(name string) bool {
 	return name == ".recycle" || name == ".zfs" || strings.HasPrefix(name, ".hardyos")
 }

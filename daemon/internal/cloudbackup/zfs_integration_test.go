@@ -81,7 +81,7 @@ func TestZFSIntegrationCloudBackup(t *testing.T) {
 	if err := os.Symlink("/etc/shadow", filepath.Join(share, "evil")); err != nil {
 		t.Fatal(err)
 	}
-	// A person's ACL entry comes back; an app's (HardyOS's own) doesn't.
+	// A person's ACL entry comes back; an app's (HardlineOS's own) doesn't.
 	zfsRun(t, "setfacl", "-m", "u:4242:r,u:30005:rw", filepath.Join(share, "docs", "letter.txt"))
 	disk := make([]byte, 8<<20)
 	_, _ = rand.Read(disk[:1<<20])

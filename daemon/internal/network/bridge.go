@@ -19,7 +19,7 @@ import (
 // the bridge must get the same address back and reach the gateway, or the
 // old settings return at once.
 
-// DefaultBridge is the name HardyOS gives the bridge it creates.
+// DefaultBridge is the name HardlineOS gives the bridge it creates.
 const DefaultBridge = "br0"
 
 // ErrNoUplink means the server's connection can't carry a bridge by itself.

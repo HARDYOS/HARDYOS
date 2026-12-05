@@ -18,7 +18,7 @@ describe("webauthn encoding", () => {
   it("decodes hardyd's options for the browser", () => {
     const c = decodeCreationOptions({
       challenge: "AQID",
-      rp: { id: "home.example.net", name: "HardyOS (nas)" },
+      rp: { id: "home.example.net", name: "HardlineOS (nas)" },
       user: { id: "BAUG", name: "kid", displayName: "Kid" },
       excludeCredentials: [{ type: "public-key", id: "Bwg" }],
       attestation: "none",

@@ -33,7 +33,7 @@ import (
 // or its network, and even then a password is only sent over TLS or to
 // this machine (net/smtp's PLAIN rule, which LOGIN follows too).
 
-// What a mail server may send: 64 KiB per answer (reset whenever HardyOS
+// What a mail server may send: 64 KiB per answer (reset whenever HardlineOS
 // sends a command) and 1 MiB for the whole conversation. A hostile or
 // broken server can't make hardyd buffer more.
 const (
@@ -114,7 +114,7 @@ func isLocalName(name string) bool {
 // can't be broken by what an event says.
 func buildEmail(from string, to []string, m message, now time.Time) ([]byte, error) {
 	var buf bytes.Buffer
-	fromAddr := mail.Address{Name: "HardyOS (" + oneLine(m.Server) + ")", Address: from}
+	fromAddr := mail.Address{Name: "HardlineOS (" + oneLine(m.Server) + ")", Address: from}
 	var tos []string
 	for _, t := range to {
 		tos = append(tos, (&mail.Address{Address: t}).String())
@@ -265,7 +265,7 @@ func (d *Dispatcher) sendSMTP(ctx context.Context, ch *channelRow, m message) er
 		case strings.Contains(" "+strings.ToUpper(mechs)+" ", " LOGIN "):
 			a = &loginAuth{user: cfg.Username, pass: ch.secrets.Password, host: cfg.Host}
 		default:
-			return &sendError{Msg: "the mail server offers no sign-in method HardyOS supports (PLAIN or LOGIN): " + mechs}
+			return &sendError{Msg: "the mail server offers no sign-in method HardlineOS supports (PLAIN or LOGIN): " + mechs}
 		}
 		if err := c.Auth(a); err != nil {
 			return smtpError("signing in", err)

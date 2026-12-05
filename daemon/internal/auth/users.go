@@ -29,7 +29,7 @@ const (
 	SourceDomain = "domain"
 )
 
-// User is a HardyOS account: a local one, or a domain account that signed
+// User is a HardlineOS account: a local one, or a domain account that signed
 // in to the desktop (see SignIn).
 type User struct {
 	ID          int64      `json:"id"`
@@ -239,7 +239,7 @@ type UserUpdate struct {
 }
 
 // Update applies changes, refusing any that would leave no active admin. Of
-// a domain account only Disabled (a HardyOS-side switch) can change; the
+// a domain account only Disabled (a HardlineOS-side switch) can change; the
 // rest comes from the domain and ErrDomainManaged is returned.
 func (s *Users) Update(ctx context.Context, id int64, up UserUpdate) (*User, error) {
 	u, err := s.Get(ctx, id)

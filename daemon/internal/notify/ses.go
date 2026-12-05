@@ -145,7 +145,7 @@ func (d *Dispatcher) sendSES(ctx context.Context, ch *channelRow, m message) err
 	if !regionRE.MatchString(cfg.Region) {
 		return &sendError{Msg: "invalid region"}
 	}
-	from := (&mail.Address{Name: "HardyOS (" + oneLine(m.Server) + ")", Address: cfg.From}).String()
+	from := (&mail.Address{Name: "HardlineOS (" + oneLine(m.Server) + ")", Address: cfg.From}).String()
 	payload := map[string]any{
 		"FromEmailAddress": from,
 		"Destination":      map[string]any{"ToAddresses": cfg.To},

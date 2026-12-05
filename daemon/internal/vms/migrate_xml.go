@@ -27,7 +27,7 @@ import (
 )
 
 // domainTop are the top-level elements an incoming domain may have: what
-// HardyOS renders and what libvirt adds to a running domain by itself.
+// HardlineOS renders and what libvirt adds to a running domain by itself.
 var domainTop = map[string]bool{
 	"name": true, "uuid": true, "title": true, "description": true, "metadata": true, "memory": true,
 	"currentMemory": true, "vcpu": true, "os": true, "features": true, "cpu": true, "clock": true,
@@ -107,7 +107,7 @@ func withExtras(more map[string]*rule) map[string]*rule {
 	return out
 }
 
-// deviceRules are what libvirt may add to each kind of device HardyOS
+// deviceRules are what libvirt may add to each kind of device HardlineOS
 // renders. A kind without a rule is compared exactly (with an alias and
 // an address).
 var deviceRules = map[string]*rule{
@@ -121,7 +121,7 @@ var deviceRules = map[string]*rule{
 	// Network cards: MAC, bridge, tap name, model and filter (with its
 	// parameters) exactly; no VLAN, ROM, bandwidth or anything else that
 	// wasn't rendered. A server one release older renders clean-traffic
-	// where this one renders HardyOS's filter: stricter (no IPv6 at all),
+	// where this one renders HardlineOS's filter: stricter (no IPv6 at all),
 	// so it may come in (decision 512).
 	"interface": {extra: withExtras(nil), kids: map[string]*rule{"filterref": {alt: map[string]func(in, ex string) bool{
 		"filter": func(in, ex string) bool { return in == CleanTraffic && ex == HardyOSFilter }}}}},
@@ -366,7 +366,7 @@ func CheckMigrationXML(incoming, expected []byte) error {
 // so these are the only ones that "equal" it.
 func checkSeclabels(in, ex *xnode, bad func(string, ...any)) {
 	if len(ex.all("seclabel")) > 0 {
-		// HardyOS never renders one; if it ever does, compare exactly.
+		// HardlineOS never renders one; if it ever does, compare exactly.
 		for i, e := range ex.all("seclabel") {
 			l := in.all("seclabel")
 			if i >= len(l) {

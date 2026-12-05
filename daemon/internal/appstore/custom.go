@@ -135,7 +135,7 @@ func packFiles(files map[string][]byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// customIcon is a rounded square in the HardyOS gradient with the app's
+// customIcon is a rounded square in the HardlineOS gradient with the app's
 // first letter.
 func customIcon(name string) []byte {
 	letter := "?"

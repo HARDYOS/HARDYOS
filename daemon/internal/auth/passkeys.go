@@ -174,7 +174,7 @@ const (
 type RP struct {
 	ID     string
 	Origin string
-	// Name is what authenticators show (HardyOS and the server's name).
+	// Name is what authenticators show (HardlineOS and the server's name).
 	Name string
 }
 
@@ -404,7 +404,7 @@ func (p *Passkeys) webAuthn(rp RP, uv protocol.UserVerificationRequirement) (*we
 	}
 	name := rp.Name
 	if name == "" {
-		name = "HardyOS"
+		name = "HardlineOS"
 	}
 	return webauthn.New(&webauthn.Config{
 		RPID:                  rp.ID,
@@ -648,9 +648,10 @@ func (p *Passkeys) user(ctx context.Context, u *User, rp RP, all bool) (*waUser,
 	if wu.label == "" {
 		wu.label = wu.name
 	}
-	if rp.Name != "" && rp.Name != "HardyOS" {
-		// Which server, in the authenticator's list (decision 543).
-		wu.label += " · " + strings.TrimPrefix(rp.Name, "HardyOS ")
+	if rp.Name != "" && rp.Name != "HardlineOS" && rp.Name != "HardyOS" {
+		// Which server, in the authenticator's list (decision 543). Names
+		// from before the rename (decision 570) lose their prefix too.
+		wu.label += " · " + strings.TrimPrefix(strings.TrimPrefix(rp.Name, "HardlineOS "), "HardyOS ")
 	}
 	var used []*pkRow
 	for _, r := range rs {

@@ -55,12 +55,12 @@ type CheckResult struct {
 	Clusters        []netbird.Cluster `json:"clusters"`
 	Groups          []netbird.Group   `json:"groups"`
 	// SSO is the issuer NetBird would need as a sign-in provider for
-	// "HardyOS sign-in" on public services ("" when HardyOS's own provider
+	// "HardlineOS sign-in" on public services ("" when HardlineOS's own provider
 	// isn't set up).
 	SSOIssuer string `json:"ssoIssuer,omitempty"`
 }
 
-// SSOIssuer says what HardyOS's own OIDC provider's issuer is ("" when it
+// SSOIssuer says what HardlineOS's own OIDC provider's issuer is ("" when it
 // isn't set up). Part B (internal/oidc) provides it.
 type SSOIssuer func(ctx context.Context) string
 
@@ -110,7 +110,7 @@ func (p *Publisher) Check(ctx context.Context, in Inputs, res Resolver, sso SSOI
 	}
 	skip := func(ids ...string) {
 		titles := map[string]string{"token": "Access token", "peer": "This server in NetBird", "domain": "Base domain in NetBird",
-			"dns": "Wildcard DNS record", "private": "NetBird-only services", "sso": "HardyOS sign-in for public apps"}
+			"dns": "Wildcard DNS record", "private": "NetBird-only services", "sso": "HardlineOS sign-in for public apps"}
 		for _, id := range ids {
 			add(id, titles[id], "skipped", "")
 		}
@@ -214,9 +214,9 @@ func (p *Publisher) Check(ctx context.Context, in Inputs, res Resolver, sso SSOI
 	}
 	out.SSOIssuer = issuer
 	if issuer == "" {
-		add("sso", "HardyOS sign-in for public apps", "warn", "HardyOS's own sign-in provider (Control Panel › Sign-in) isn't set up yet. Until NetBird uses it as its identity provider, \"HardyOS sign-in\" in front of public apps signs people in with NetBird's current provider.")
+		add("sso", "HardlineOS sign-in for public apps", "warn", "HardlineOS's own sign-in provider (Control Panel › Sign-in) isn't set up yet. Until NetBird uses it as its identity provider, \"HardlineOS sign-in\" in front of public apps signs people in with NetBird's current provider.")
 	} else if idps, err := api.IdentityProviders(ctx); err != nil {
-		add("sso", "HardyOS sign-in for public apps", "warn", "Couldn't check NetBird's identity providers ("+err.Error()+"). Make sure NetBird signs people in with "+issuer+".")
+		add("sso", "HardlineOS sign-in for public apps", "warn", "Couldn't check NetBird's identity providers ("+err.Error()+"). Make sure NetBird signs people in with "+issuer+".")
 	} else {
 		found := false
 		for _, idp := range idps {
@@ -225,9 +225,9 @@ func (p *Publisher) Check(ctx context.Context, in Inputs, res Resolver, sso SSOI
 			}
 		}
 		if found {
-			add("sso", "HardyOS sign-in for public apps", "ok", "NetBird signs people in with HardyOS ("+issuer+").")
+			add("sso", "HardlineOS sign-in for public apps", "ok", "NetBird signs people in with HardlineOS ("+issuer+").")
 		} else {
-			add("sso", "HardyOS sign-in for public apps", "warn", "NetBird doesn't use HardyOS ("+issuer+") as an identity provider yet: add it in Control Panel › Sign-in › NetBird.")
+			add("sso", "HardlineOS sign-in for public apps", "warn", "NetBird doesn't use HardlineOS ("+issuer+") as an identity provider yet: add it in Control Panel › Sign-in › NetBird.")
 		}
 	}
 	out.Ready = in.NetBirdIP != "" && out.Domain != nil && out.Domain.Validated

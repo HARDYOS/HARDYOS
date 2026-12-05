@@ -63,7 +63,7 @@ const (
 	EventMailAdded = "replication.mail.added"
 )
 
-// DefaultPort is where a receiving server listens for other HardyOS
+// DefaultPort is where a receiving server listens for other HardlineOS
 // servers (mutual TLS, pinned keys).
 const DefaultPort = ports.Replication
 

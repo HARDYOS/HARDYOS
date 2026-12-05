@@ -1,5 +1,5 @@
 [Unit]
-Description=HardyOS control plane (API and web desktop)
+Description=HardlineOS control plane (API and web desktop)
 Documentation=https://github.com/HARDYOS/HARDYOS
 # On installed systems /var/lib/hardyos is a ZFS dataset (rpool/hardyos):
 # start only after ZFS has mounted it, or the database would land underneath.

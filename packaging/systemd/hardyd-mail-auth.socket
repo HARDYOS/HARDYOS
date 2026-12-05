@@ -1,5 +1,5 @@
 [Unit]
-Description=HardyOS mail sign-in socket (Dovecot asks hardyd)
+Description=HardlineOS mail sign-in socket (Dovecot asks hardyd)
 Documentation=https://github.com/HARDYOS/HARDYOS/blob/main/docs/mail.md
 # Decision 304: Dovecot's sign-in questions (passwords included) reach
 # hardyd over this socket only. systemd makes it so that only hardyd's user

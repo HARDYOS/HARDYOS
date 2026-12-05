@@ -55,7 +55,7 @@ func (k *totpKit) enroll(t *testing.T, username string) []string {
 	if err != nil {
 		t.Fatalf("enroll %s: %v", username, err)
 	}
-	e, err := k.s.mfa.BeginEnroll(ctx, u, "HardyOS", "test")
+	e, err := k.s.mfa.BeginEnroll(ctx, u, "HardlineOS", "test")
 	if err != nil {
 		t.Fatal(err)
 	}

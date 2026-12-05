@@ -189,7 +189,7 @@ func (r *Reconciler) Run(ctx context.Context, events <-chan cluster.Event) error
 }
 
 func actor(self cluster.NodeID) cluster.Actor {
-	return cluster.Actor{Kind: "system", Name: "HardyOS", Via: self}
+	return cluster.Actor{Kind: "system", Name: "HardlineOS", Via: self}
 }
 
 // adoptable: w runs here at gen local; the placement now names this node

@@ -1,6 +1,6 @@
 // Package ha is the cluster's high-availability coordinator
 // (docs/plans/cluster.md section 7): it runs on the Raft leader when that is
-// a HardyOS node, notices compute nodes that died, lost the storage network
+// a HardlineOS node, notices compute nodes that died, lost the storage network
 // or the LAN, declares them dead or isolated in the log, waits for the
 // storage node to confirm it has cut them off, and only then places their
 // HA workloads elsewhere. It never recovers anything before a confirmed

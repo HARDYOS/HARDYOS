@@ -114,7 +114,7 @@ func (s *Server) currentUser(w http.ResponseWriter, r *http.Request) (*auth.User
 	case gateOutside:
 		// A session signed in at home without a second factor isn't
 		// enough from outside (decision 441).
-		writeError(w, http.StatusUnauthorized, "unauthenticated", "sign in again with two-factor sign-in to use HardyOS from outside")
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "sign in again with two-factor sign-in to use HardlineOS from outside")
 		return nil, false
 	case gateEnroll:
 		if !enrollOnlyPath(r) {
@@ -192,7 +192,7 @@ func (s *Server) clearCookie(w http.ResponseWriter, r *http.Request) {
 }
 
 // endUserEverywhere ends every session a person has: desktop, app windows,
-// published apps, HardyOS sign-in and the tokens apps hold.
+// published apps, HardlineOS sign-in and the tokens apps hold.
 func (s *Server) endUserEverywhere(ctx context.Context, id int64) {
 	if s.sessions != nil {
 		_ = s.sessions.RevokeUser(ctx, id)

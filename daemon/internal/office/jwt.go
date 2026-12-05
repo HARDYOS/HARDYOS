@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// The Document Server and HardyOS share one secret (decision 251) and sign
+// The Document Server and HardlineOS share one secret (decision 251) and sign
 // everything that crosses between them with HS256 JWTs: the editor config
 // hardyd hands the browser, and every callback the Document Server sends.
 // This is a deliberately small implementation: HS256 only, the header must

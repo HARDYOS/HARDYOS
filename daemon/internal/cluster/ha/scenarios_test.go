@@ -189,7 +189,7 @@ func TestWitnessLossChangesNothing(t *testing.T) {
 	w, vm := start(t)
 	before := len(w.Applied)
 	// The witness isn't a workload host; losing it (quorum still held by
-	// the HardyOS voters) must not trigger any HA action.
+	// the HardlineOS voters) must not trigger any HA action.
 	w.Run(2 * time.Minute)
 	for _, a := range w.Applied[before:] {
 		if strings.HasPrefix(a, "node.") || strings.HasPrefix(a, "placement.set") {

@@ -6,10 +6,10 @@ package api
 // NetBird network (WireGuard) at <NetBird address>:44200, HTTPS with the
 // desktop's self-signed certificate (the service's target skips verifying
 // it), with the original Host passed through and a shared secret header
-// HardyOS put in every target it created. The gateway:
+// HardlineOS put in every target it created. The gateway:
 //
 //   - accepts a request only from the NetBird network carrying that
-//     secret (so only NetBird's proxy, for a service HardyOS made, gets
+//     secret (so only NetBird's proxy, for a service HardlineOS made, gets
 //     through; NetBird doesn't say which peers are its proxies), and takes
 //     the client's address from the proxy's X-Forwarded-For;
 //   - routes by Host: <desktop>.<base>, sso.<base> and files.<base> to
@@ -18,9 +18,9 @@ package api
 //     <app id>.<base> to the app's web port on 127.0.0.1;
 //   - for apps, keeps what the window proxy does (access checks every 30
 //     seconds, frame headers for the desktop, WebSocket tracking and
-//     closing, HardyOS cookies never forwarded) with one difference: each
+//     closing, HardlineOS cookies never forwarded) with one difference: each
 //     app has its own host, so its cookies are its own and aren't renamed.
-//     Sign-in goes through HardyOS's own sign-in provider at sso.<base>
+//     Sign-in goes through HardlineOS's own sign-in provider at sso.<base>
 //     (appgateway_signin.go), then the app host's own session cookie
 //     (__Host-, HttpOnly, Secure, Lax) is set;
 //   - files.<base> serves share link pages (/s/...) and nothing else;
@@ -504,7 +504,7 @@ func (rt *remoteRuntime) listen(addr string) {
 }
 
 // fromProxy reports whether a request came from NetBird's proxy for one of
-// HardyOS's services: from the NetBird network (NetBird's API doesn't say
+// HardlineOS's services: from the NetBird network (NetBird's API doesn't say
 // which peers are its proxies: 0.81.5 leaves embedded proxy peers out of
 // /api/peers, so no narrower list can be built), carrying the value of the
 // service for the request's own Host.
@@ -558,7 +558,7 @@ func (rt *remoteRuntime) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Del("Forwarded")
 	h.Set("X-Forwarded-For", client)
 	if route == nil {
-		proxyPage(w, http.StatusNotFound, "Nothing is published here", "No HardyOS app or desktop has this address.")
+		proxyPage(w, http.StatusNotFound, "Nothing is published here", "No HardlineOS app or desktop has this address.")
 		return
 	}
 	if route.key == publish.FilesKey && !strings.HasPrefix(r.URL.Path, "/s/") {
@@ -583,7 +583,7 @@ func (rt *remoteRuntime) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// A public host with nothing in front: the sign-in provider or
 			// nothing. Never the desktop's routes, whatever the issuer is.
 			if rt.s.oidc == nil || !rt.s.oidc.Owns(r2) {
-				proxyPage(w, http.StatusNotFound, "Nothing here", "This address is HardyOS's sign-in, which isn't set up here.")
+				proxyPage(w, http.StatusNotFound, "Nothing here", "This address is HardlineOS's sign-in, which isn't set up here.")
 				return
 			}
 			rt.s.serveProvider(w, r2, time.Now())
@@ -640,7 +640,7 @@ func (rt *remoteRuntime) proxyFor(route *gwRoute, desktopHost string) *gwRoute {
 			pr.Out.Header.Set("X-Forwarded-Host", pr.In.Host)
 			gatewayRequestCookies(pr.Out.Header)
 			if route.appID == WebmailAppID {
-				// Only HardyOS's window proxy signs people in to webmail
+				// Only HardlineOS's window proxy signs people in to webmail
 				// (decision 305): never credentials from the internet.
 				pr.Out.Header.Del("Authorization")
 			}
@@ -657,7 +657,7 @@ func (rt *remoteRuntime) proxyFor(route *gwRoute, desktopHost string) *gwRoute {
 	return route
 }
 
-// gatewayRequestCookies drops HardyOS's own cookies from a request to an
+// gatewayRequestCookies drops HardlineOS's own cookies from a request to an
 // app (the gateway's, and any hardyos_* a sibling page planted).
 func gatewayRequestCookies(h http.Header) {
 	lines := h.Values("Cookie")
@@ -760,10 +760,10 @@ func (rt *remoteRuntime) serveApp(w http.ResponseWriter, r *http.Request, route 
 	}
 	if !route.signin && !rt.s.signsInWithHardyOS(r.Context(), route.appID) {
 		// Published before two-factor sign-in: its own sign-in can't ask for
-		// a code, so it isn't served from outside until HardyOS sign-in is
+		// a code, so it isn't served from outside until HardlineOS sign-in is
 		// put in front (decision 441).
-		proxyPage(w, http.StatusForbidden, "This app needs HardyOS sign-in",
-			"From outside, HardyOS asks for a two-factor code before an app's own sign-in. An administrator can turn on HardyOS sign-in for it in Remote Access.")
+		proxyPage(w, http.StatusForbidden, "This app needs HardlineOS sign-in",
+			"From outside, HardlineOS asks for a two-factor code before an app's own sign-in. An administrator can turn on HardlineOS sign-in for it in Remote Access.")
 		return
 	}
 	var ss *proxySession
@@ -778,7 +778,7 @@ func (rt *remoteRuntime) serveApp(w http.ResponseWriter, r *http.Request, route 
 			p.end(key, ss)
 			clearGatewayCookie(w, gatewayCookie)
 			proxyPage(w, http.StatusForbidden, "You can't use this app right now",
-				"Your HardyOS sign-in ended or an administrator changed who may use it. Open it again.")
+				"Your HardlineOS sign-in ended or an administrator changed who may use it. Open it again.")
 			return
 		}
 	}

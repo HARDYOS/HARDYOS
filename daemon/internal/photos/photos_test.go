@@ -137,7 +137,7 @@ func TestApplyKeepsTheRest(t *testing.T) {
 	w := Wanted{OAuth: &OAuth{Issuer: "https://sso.x", ClientID: "hos-1", ClientSecret: "sek"}, MLURLs: MLURLs(MLCPU), ScanCron: "0 */6 * * *", DefaultQuotaGiB: 50}
 	next, changed := Apply(cur, w)
 	if lookup(next, "ffmpeg.accel") != "qsv" || lookup(next, "trash.days") != float64(10) {
-		t.Fatal("touched what isn't HardyOS's")
+		t.Fatal("touched what isn't HardlineOS's")
 	}
 	if lookup(cur, "oauth.enabled") != false {
 		t.Fatal("changed the input")

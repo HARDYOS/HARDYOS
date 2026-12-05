@@ -330,11 +330,11 @@ func (s *Server) handleCloudKit(w http.ResponseWriter, r *http.Request, u *auth.
 func RenderKit(k cloudbackup.RecoveryKit, host string, at time.Time) string {
 	var b strings.Builder
 	t := k.Target
-	fmt.Fprintf(&b, "HardyOS recovery kit: %s\n", t.Name)
+	fmt.Fprintf(&b, "HardlineOS recovery kit: %s\n", t.Name)
 	fmt.Fprintf(&b, "Made %s on %s.\n\n", at.Format("January 2, 2006 15:04 MST"), host)
 	b.WriteString("KEEP THIS FILE SAFE AND OFFLINE (print it, or keep it in a password manager).\n")
 	b.WriteString("With it and the bucket's access keys, anyone can read these backups. Without\n")
-	b.WriteString("it, nobody can - not even you: HardyOS can't recover a lost key.\n\n")
+	b.WriteString("it, nobody can - not even you: HardlineOS can't recover a lost key.\n\n")
 	switch t.Kind {
 	case cloudbackup.KindS3:
 		fmt.Fprintf(&b, "Where:       S3-compatible storage at %s\n", t.Endpoint)
@@ -348,7 +348,7 @@ func RenderKit(k cloudbackup.RecoveryKit, host string, at time.Time) string {
 	fmt.Fprintf(&b, "Repository:  %s\n", k.Repository)
 	fmt.Fprintf(&b, "Key:         %s\n\n", k.Key)
 	b.WriteString("To rebuild a server from these backups:\n")
-	b.WriteString("  1. Start the server from the HardyOS installer and choose \"Restore from backup\".\n")
+	b.WriteString("  1. Start the server from the HardlineOS installer and choose \"Restore from backup\".\n")
 	b.WriteString("  2. Open or paste this file, and enter the bucket's access key and secret key.\n")
 	b.WriteString("  3. Choose a version. The installer brings back the settings, accounts and domain.\n")
 	b.WriteString("  4. After the first start, make a storage pool, then open Backup > Rebuild to bring\n")

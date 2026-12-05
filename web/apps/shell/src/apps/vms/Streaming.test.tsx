@@ -208,7 +208,7 @@ describe("the Streaming panel", () => {
     expect(calls.find((c) => c.path === "/vms/game/streaming/pair")?.body).toEqual({ pairingId: "cd".repeat(16), pin: "1234", name: "Deck", confirmRemote: true });
   });
 
-  it("gives the steps by hand for a GPU VM HardyOS didn't set up", async () => {
+  it("gives the steps by hand for a GPU VM HardlineOS didn't set up", async () => {
     serve({ "/vms/game/streaming": () => status({ setUp: false, reachable: false, devices: [], waiting: [] }) }, []);
     wrap(<StreamingPanel vm={{ ...game, streaming: undefined } as VM} onJob={vi.fn()} />);
     expect(await screen.findByText(/for this one, by hand/)).toBeTruthy();

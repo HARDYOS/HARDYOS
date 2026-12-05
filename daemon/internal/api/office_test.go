@@ -198,7 +198,7 @@ func TestOfficeOpenFromDesktop(t *testing.T) {
 		t.Fatalf("ticket reused = %d", res.StatusCode)
 	}
 	// The gate cookie lets this browser use the Document Server proxy, and
-	// HardyOS cookies never reach it.
+	// HardlineOS cookies never reach it.
 	res, body := oget(t, env.admin.http, env.origin+"/s/-/ds/web-apps/apps/api/documents/api.js")
 	if res.StatusCode != 200 || body != "ds:/web-apps/apps/api/documents/api.js" {
 		t.Fatalf("proxy = %d %s", res.StatusCode, body)

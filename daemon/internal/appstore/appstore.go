@@ -1,5 +1,5 @@
 // Package appstore is hardyd's side of Docker apps: the catalog of packages
-// that ship with HardyOS, packages people upload, and what the App Store
+// that ship with HardlineOS, packages people upload, and what the App Store
 // shows about them. Installing and running apps happens in hardyd-priv
 // (internal/apps), which checks every package again.
 package appstore
@@ -37,7 +37,7 @@ const (
 // Store finds packages and keeps the App Store's own records (who may use
 // each app, imported catalogs, window proxy ports) in hardyd's database.
 type Store struct {
-	CatalogDir string // packages that ship with HardyOS (*.hardyapp)
+	CatalogDir string // packages that ship with HardlineOS (*.hardyapp)
 	UploadDir  string // packages people uploaded, named <sha256>.hardyapp
 	// CustomDir holds packages built by Create an app, named <sha256>.hardyapp
 	// (default: UploadDir/custom). Kept apart from uploads so a package can
@@ -214,7 +214,7 @@ func EntryOf(source, ref string, p *apps.Package) Entry {
 	return e
 }
 
-// Catalog lists the packages that ship with HardyOS.
+// Catalog lists the packages that ship with HardlineOS.
 func (s *Store) Catalog() ([]Entry, error) {
 	out := []Entry{}
 	files, err := filepath.Glob(filepath.Join(s.CatalogDir, "*.hardyapp"))

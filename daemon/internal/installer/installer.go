@@ -38,7 +38,7 @@ var (
 	ErrBadCode      = errors.New("that code doesn't match the one on the server's screen")
 	ErrRateLimited  = errors.New("too many attempts; wait a minute and try again")
 	ErrBusy         = errors.New("an install is already running")
-	ErrAlreadyDone  = errors.New("HardyOS is already installed; restart the server")
+	ErrAlreadyDone  = errors.New("HardlineOS is already installed; restart the server")
 	ErrNoCode       = errors.New("the installer isn't ready yet; try again in a few seconds")
 	ErrConfirmation = errors.New("confirm that the boot disks will be erased")
 )
@@ -215,7 +215,7 @@ func (s *Service) Start(ctx context.Context, req StartRequest) (*jobs.Job, error
 		}
 	}
 	s.restore = req.Restore
-	j, err := s.Jobs.Submit(ctx, JobKind, "Install HardyOS", jobParams{Plan: req.Plan, Seed: seed, Restore: req.Restore != nil}, nil)
+	j, err := s.Jobs.Submit(ctx, JobKind, "Install HardlineOS", jobParams{Plan: req.Plan, Seed: seed, Restore: req.Restore != nil}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +268,7 @@ func (s *Service) run(jc *jobs.Context) (any, error) {
 		{2, "Checking the boot disks", priv.OpInstallCheck, priv.InstallArgs{Plan: p.Plan}},
 		{5, "Erasing and partitioning the boot disks", priv.OpInstallPartition, priv.InstallArgs{Plan: p.Plan, ConfirmWipe: true}},
 		{15, "Creating the boot pool", priv.OpInstallPool, priv.InstallArgs{Plan: p.Plan}},
-		{20, "Copying HardyOS onto the boot disks", priv.OpInstallSystem, nil},
+		{20, "Copying HardlineOS onto the boot disks", priv.OpInstallSystem, nil},
 		{70, "Applying your settings and preparing the first boot", priv.OpInstallConfigure, priv.InstallArgs{Plan: p.Plan, Seed: &p.Seed}},
 		{88, "Installing the boot loader", priv.OpInstallBoot, priv.InstallArgs{Plan: p.Plan}},
 		{97, "Finishing up", priv.OpInstallFinish, nil},
@@ -302,7 +302,7 @@ func (s *Service) run(jc *jobs.Context) (any, error) {
 			return nil, fmt.Errorf("%s: %w", strings.ToLower(st.msg[:1])+st.msg[1:], err)
 		}
 	}
-	jc.Progress(100, "HardyOS is installed")
+	jc.Progress(100, "HardlineOS is installed")
 	return map[string]any{"hostname": p.Plan.Hostname, "disks": p.Plan.Disks}, nil
 }
 

@@ -40,7 +40,7 @@ func (s *Server) installerRoutes() {
 	m.Handle("POST /api/v1/installer/cloud/probe", s.installerAuthed(s.handleInstallerCloudProbe))
 	// The desktop's first request; answer it so the UI knows where it is.
 	m.HandleFunc("GET /api/v1/setup", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, http.StatusConflict, "installer", "this is the HardyOS installer")
+		writeError(w, http.StatusConflict, "installer", "this is the HardlineOS installer")
 	})
 }
 

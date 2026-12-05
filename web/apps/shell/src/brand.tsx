@@ -1,5 +1,5 @@
 /**
- * HardyOS brand assets. The SVG sources live in /brand at the repo root and
+ * HardlineOS brand assets. The SVG sources live in /brand at the repo root and
  * are served from /brand/ (web/apps/shell/public/brand).
  */
 
@@ -8,8 +8,8 @@ export function BrandMark({ size = 24, label }: { size?: number; label?: string 
   return (
     <img
       className="brand-mark"
-      src={size < 28 ? "/brand/hardyos-mark-small.svg" : "/brand/hardyos-mark.svg"}
-      width={Math.round(size * (380 / 432))}
+      src={size < 28 ? "/brand/hardlineos-mark-small.svg" : "/brand/hardlineos-mark.svg"}
+      width={size}
       height={size}
       alt={label ?? ""}
       aria-hidden={label ? undefined : true}
@@ -20,14 +20,22 @@ export function BrandMark({ size = 24, label }: { size?: number; label?: string 
 
 /** The app icon (mark on its rounded tile), for hero spots. */
 export function BrandIcon({ size = 64 }: { size?: number }) {
-  return <img className="brand-icon" src="/brand/hardyos-icon.svg" width={size} height={size} alt="" aria-hidden draggable={false} />;
+  return <img className="brand-icon" src="/brand/hardlineos-icon.svg" width={size} height={size} alt="" aria-hidden draggable={false} />;
 }
 
-/** "HARDYOS" in the logo's lettering: white HARDY, gradient OS. */
-export function Wordmark({ className = "" }: { className?: string }) {
+/** The wordmark's outlined SVG is 688.4 x 76 (cap height plus a little room). */
+const WORDMARK_RATIO = 688.4 / 76;
+
+/** "HARDLINEOS" in the logo's lettering: white HARDLINE, gradient OS. */
+export function Wordmark({ className = "", height = 13 }: { className?: string; height?: number }) {
   return (
-    <span className={`wordmark ${className}`} aria-label="HardyOS">
-      HARDY<span className="wordmark__os">OS</span>
-    </span>
+    <img
+      className={`wordmark ${className}`}
+      src="/brand/hardlineos-wordmark.svg"
+      width={Math.round(height * WORDMARK_RATIO)}
+      height={height}
+      alt="HardlineOS"
+      draggable={false}
+    />
   );
 }

@@ -1,5 +1,5 @@
 [Unit]
-Description=HardyOS cluster storage firewall (saved table)
+Description=HardlineOS cluster storage firewall (saved table)
 Documentation=https://github.com/HARDYOS/HARDYOS
 # hardyd-priv writes the table (/etc/hardyos/cluster-storage.nft) and
 # loads it whenever the cluster changes; this loads the saved copy at boot

@@ -60,7 +60,7 @@ func TestParseIndex(t *testing.T) {
 	if a := idx.Apps[0]; a.URL != "https://apps.example.net/hardy/good.hardyapp" || a.SHA256 != sha || a.Icon == "" {
 		t.Fatalf("app: %+v", a)
 	}
-	for _, bad := range []string{`nope`, `{"name":"","apps":[]}`, `{"name":"HardyOS","apps":[]}`} {
+	for _, bad := range []string{`nope`, `{"name":"","apps":[]}`, `{"name":"HardlineOS","apps":[]}`} {
 		if _, _, err := ParseIndex([]byte(bad), base); err == nil {
 			t.Errorf("accepted %s", bad)
 		}

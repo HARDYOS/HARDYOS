@@ -25,7 +25,7 @@ import (
 
 // Paths relative to Manager.Root.
 const (
-	// MarkerFile records that HardyOS joined this server to a NetBird
+	// MarkerFile records that HardlineOS joined this server to a NetBird
 	// network (management URL and name), so the service comes back after
 	// an update (a new boot environment has it disabled) and Leave knows
 	// what it's leaving. It lives with NetBird's own state, which updates
@@ -42,7 +42,7 @@ const DefaultManagementURL = "https://vpn.hardynetworks.net"
 type ClientStatus struct {
 	Installed bool   `json:"installed"`
 	Version   string `json:"version,omitempty"`
-	// Joined: HardyOS joined this server to a NetBird network.
+	// Joined: HardlineOS joined this server to a NetBird network.
 	Joined bool `json:"joined"`
 	// Running: netbird.service is active.
 	Running bool `json:"running"`
@@ -72,7 +72,7 @@ type ClientStatus struct {
 	Problem string `json:"problem,omitempty"`
 }
 
-// Settings are the client's settings as HardyOS set them.
+// Settings are the client's settings as HardlineOS set them.
 type Settings struct {
 	Installed      bool      `json:"installed"`
 	Version        string    `json:"version,omitempty"`
@@ -178,7 +178,7 @@ type PeerState struct {
 	Connected bool   `json:"connected"`
 }
 
-// netbirdStatus is the part of `netbird status --json` HardyOS reads
+// netbirdStatus is the part of `netbird status --json` HardlineOS reads
 // (client/status/status.go: OutputOverview).
 type netbirdStatus struct {
 	Peers struct {
@@ -468,7 +468,7 @@ func (m *Manager) Join(ctx context.Context, a JoinArgs) (*ClientStatus, error) {
 		if err == nil && res.ExitCode == 0 {
 			var st ClientStatus
 			if ParseStatus(res.Stdout, &st) == nil && st.Connected {
-				return nil, ErrAlreadyJoined // joined outside HardyOS
+				return nil, ErrAlreadyJoined // joined outside HardlineOS
 			}
 			break
 		}
@@ -557,7 +557,7 @@ func hostOf(raw string) string {
 	return raw
 }
 
-// OnStart starts the NetBird service if HardyOS joined this server (a new
+// OnStart starts the NetBird service if HardlineOS joined this server (a new
 // version's boot environment has it off).
 func (m *Manager) OnStart(ctx context.Context) error {
 	if !m.installed() {
@@ -574,7 +574,7 @@ func (m *Manager) OnStart(ctx context.Context) error {
 	return err
 }
 
-// ValidationError is a request HardyOS can't act on (the caller's to fix).
+// ValidationError is a request HardlineOS can't act on (the caller's to fix).
 type ValidationError struct{ Msg string }
 
 func (e *ValidationError) Error() string { return e.Msg }

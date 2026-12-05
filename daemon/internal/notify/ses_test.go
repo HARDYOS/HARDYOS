@@ -80,7 +80,7 @@ func TestSESSend(t *testing.T) {
 	if !strings.HasPrefix(gotAuth, "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLEEXAMPLE/20261027/eu-west-1/ses/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature=") {
 		t.Errorf("authorization %q", gotAuth)
 	}
-	for _, want := range []string{`"ToAddresses":["cade@example.com"]`, `Critical: Pool tank is faulted`, `"FromEmailAddress":"\"HardyOS (nas)\" \u003cnas@example.com\u003e"`} {
+	for _, want := range []string{`"ToAddresses":["cade@example.com"]`, `Critical: Pool tank is faulted`, `"FromEmailAddress":"\"HardlineOS (nas)\" \u003cnas@example.com\u003e"`} {
 		if !strings.Contains(gotBody, want) {
 			t.Errorf("body lacks %s:\n%s", want, gotBody)
 		}

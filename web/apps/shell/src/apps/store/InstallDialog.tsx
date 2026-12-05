@@ -242,7 +242,7 @@ function InstallForm({ plan, onClose, onStarted }: { plan: AppPlan; onClose: () 
 function sourceWords(source: string, name?: string): string {
   switch (source) {
     case "catalog":
-      return "HardyOS's catalog";
+      return "HardlineOS's catalog";
     case "imported":
       return name ? `the ${name} catalog` : "an imported catalog";
     case "upload":
@@ -250,7 +250,7 @@ function sourceWords(source: string, name?: string): string {
     case "custom":
       return "a Compose file (Create an app)";
   }
-  return "somewhere HardyOS can't tell";
+  return "somewhere HardlineOS can't tell";
 }
 
 /** The installed app with this id came from somewhere else: say so, and make the admin tick it. */

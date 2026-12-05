@@ -30,11 +30,11 @@ import (
 
 // TestImmichIntegration starts the catalog's Immich with real Docker
 // (server, Postgres with vectors, Valkey; machine learning isn't needed)
-// and runs a Photos sync against it: HardyOS's administrator account and
+// and runs a Photos sync against it: HardlineOS's administrator account and
 // key, sign-in with an OIDC provider (a small one in this test, reached
 // from the container), libraries of existing photos and the family
 // library. Immich's own /api/oauth/authorize then shows it read the
-// provider's discovery document and uses HardyOS's redirects.
+// provider's discovery document and uses HardlineOS's redirects.
 //
 // Gated: HARDYOS_IMMICH_INTEGRATION=1, as root (the containers run as
 // 30001 and their folders must be theirs). CI's "Photos (Immich)" job.
@@ -100,8 +100,8 @@ func TestImmichIntegration(t *testing.T) {
 		}
 		return out, nil
 	}
-	// Resolved as HardyOS resolves it, minus the GPU devices a CI machine
-	// doesn't have (HardyOS's engine drops them the same way).
+	// Resolved as HardlineOS resolves it, minus the GPU devices a CI machine
+	// doesn't have (HardlineOS's engine drops them the same way).
 	cwd, err := os.Getwd()
 	must(err)
 	raw, err := compose("-f", filepath.Join(cwd, "..", "..", "..", "apps", "catalog", "immich", "compose.yaml"), "config", "--format", "json")
@@ -132,7 +132,7 @@ func TestImmichIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// HardyOS's own sign-in provider (plain HTTP here, which only tests
+	// HardlineOS's own sign-in provider (plain HTTP here, which only tests
 	// allow), reached by the container through its network's gateway.
 	db, err := store.Open(ctx, filepath.Join(tmp, "hardyd.db"))
 	must(err)
@@ -205,8 +205,8 @@ func TestImmichIntegration(t *testing.T) {
 	if !feat.OAuth || feat.PasswordLogin {
 		t.Fatalf("sign-in features %+v", feat)
 	}
-	// The phone app's redirect becomes Immich's mobile redirect on HardyOS's
-	// published address (HardyOS's provider takes https redirects only).
+	// The phone app's redirect becomes Immich's mobile redirect on HardlineOS's
+	// published address (HardlineOS's provider takes https redirects only).
 	u, err := admin.OAuthAuthorize(ctx, "app.immich:///oauth-callback")
 	must(err)
 	pu, err := url.Parse(u)
@@ -216,7 +216,7 @@ func TestImmichIntegration(t *testing.T) {
 		pu.Query().Get("scope") != Scope {
 		t.Fatalf("authorize URL %s", u)
 	}
-	// HardyOS's provider takes that sign-in request: client, redirect,
+	// HardlineOS's provider takes that sign-in request: client, redirect,
 	// PKCE and the Photos scope all accepted, so it asks the person to sign
 	// in (an unknown client or redirect gets an error page, never this).
 	hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -235,7 +235,7 @@ func TestImmichIntegration(t *testing.T) {
 	if resp.StatusCode != http.StatusFound {
 		t.Fatalf("web sign-in request: %d", resp.StatusCode)
 	}
-	// Libraries: Bob's (owned by the account HardyOS made for him) and the
+	// Libraries: Bob's (owned by the account HardlineOS made for him) and the
 	// family one; their scans find the photos.
 	libs, err := admin.Libraries(ctx)
 	must(err)
@@ -282,7 +282,7 @@ func TestImmichIntegration(t *testing.T) {
 		time.Sleep(5 * time.Second)
 	}
 	// Immich does follow a link out of a share (the probe found the family
-	// photo through one); Bob's library, with HardyOS's exclusion, didn't.
+	// photo through one); Bob's library, with HardlineOS's exclusion, didn't.
 	if n := count(probe.ID); n != 1 {
 		t.Fatalf("probe library has %d assets", n)
 	}

@@ -32,7 +32,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/tlscert"
 )
 
-// HardyOS's own names under the base (an app with one of these ids is
+// HardlineOS's own names under the base (an app with one of these ids is
 // reached by its id only through NetBird publishing, never here).
 const (
 	SSOLabel    = "sso"
@@ -42,7 +42,7 @@ const (
 	MailLabel   = "mail"
 )
 
-// Reserved reports whether label is one of HardyOS's own names (the
+// Reserved reports whether label is one of HardlineOS's own names (the
 // desktop's is reserved too, by the caller).
 func Reserved(label string) bool {
 	switch label {

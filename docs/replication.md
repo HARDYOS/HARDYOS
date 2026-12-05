@@ -1,7 +1,7 @@
-# Replication between HardyOS servers
+# Replication between HardlineOS servers
 
 Phase 6 part B. Keep a copy of chosen shared folders, apps and VMs on a
-second HardyOS server, updated on a schedule, over your home network or
+second HardlineOS server, updated on a schedule, over your home network or
 NetBird. After the first full copy only the changes travel (ZFS incremental
 send). Architecture: [architecture.md](architecture.md#replication-between-servers);
 decisions 180-199.
@@ -147,7 +147,7 @@ Per item, each run:
    - A token: A's root decodes it itself and checks that its snapshot
      (by GUID, which is how zfs finds it) is one of this task's snapshots
      of exactly this dataset, its base another, and it asks for nothing
-     HardyOS doesn't send (raw, saved, redacted); then it sends the rest
+     HardlineOS doesn't send (raw, saved, redacted); then it sends the rest
      (`zfs send -t`). If it can't, B discards the partial state
      (`zfs receive -A`).
    - Otherwise the newest local snapshot whose GUID B has is the base:
@@ -169,7 +169,7 @@ Root on B reads the stream's first record (`DRR_BEGIN`, 312 bytes)
 before `zfs receive` sees a byte, and refuses:
 
 - packages (`zfs send -R`, `-I`, `-p`, `-h`, `-b`): they carry properties
-  and other datasets; HardyOS sends single datasets without properties;
+  and other datasets; HardlineOS sends single datasets without properties;
 - dedup, redacted, holds and clone streams, unknown features, raw streams
   (allowed by a switch for later);
 - a stream for another snapshot than the one asked for, a full stream over
@@ -184,7 +184,7 @@ id>/<kind>/<item>[/<child>]`, built from B's own record of the source
 (pool, id) and names checked like any input (no `/`, `..`, `@`, `-`
 leading). Received file systems get `canmount=off`,
 `mountpoint=/mnt/<pool>/replicas/…`, `readonly=on`, `exec/setuid/devices=off`,
-`-x sharenfs -x sharesmb` and `-x` for every HardyOS service property;
+`-x sharenfs -x sharesmb` and `-x` for every HardlineOS service property;
 volumes get `readonly=on`, `volmode=none` (no device nodes: the host never
 looks at a guest's partitions) and `refreservation=none`. Each carries
 `org.hardyos:replica=<source id>`, and each received snapshot
@@ -193,7 +193,7 @@ trusts the source's names or times). ZFS's own `filesystem_limit` and
 `snapshot_limit` aren't enforced for root, which runs every receive, so B
 counts datasets and snapshots itself. A pool that keeps replicas gets a
 2 GiB reservation on its `system` dataset, so replicas can't fill it under
-HardyOS's own data.
+HardlineOS's own data.
 
 ### Security
 
@@ -248,7 +248,7 @@ token, which A's root decodes and checks before zfs uses it.
   encrypted pools and VMs with real guest agents are not covered by CI.
 - Browsing mounts a replica snapshot with `mount -t zfs` (read-only,
   nosuid, nodev, noexec) in a root-only folder under `/run/hardyos`.
-- Pools encrypted with HardyOS's native encryption are sent decrypted (not
+- Pools encrypted with HardlineOS's native encryption are sent decrypted (not
   raw) and stored with the receiving pool's settings.
 
 ## For developers

@@ -18,7 +18,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/publish"
 )
 
-var pkTestRP = auth.RP{ID: "home.example.net", Origin: "https://nas.home.example.net", Name: "HardyOS (nas)"}
+var pkTestRP = auth.RP{ID: "home.example.net", Origin: "https://nas.home.example.net", Name: "HardlineOS (nas)"}
 
 // newPasskeyEnv is the two-factor test server with passkeys working at
 // every address (the relying party rules are tested on their own).

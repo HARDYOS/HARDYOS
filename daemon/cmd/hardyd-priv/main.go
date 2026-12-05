@@ -1,4 +1,4 @@
-// Command hardyd-priv is the HardyOS root helper. It listens on a unix socket
+// Command hardyd-priv is the HardlineOS root helper. It listens on a unix socket
 // and runs only the operations registered in internal/priv, for callers whose
 // user ID is allowed.
 package main
@@ -135,7 +135,7 @@ func main() {
 			log.Warn("system lock", "err", err)
 			updater.OnBoot(ctx)
 		}
-		// GPUs and devices for VMs. The NVIDIA driver HardyOS installed is
+		// GPUs and devices for VMs. The NVIDIA driver HardlineOS installed is
 		// rebuilt inside every new version before it's offered for boot.
 		gpus := &gpu.Manager{Runner: sysexec.Exec{}, Root: "/", Log: log}
 		updater.Hooks = append(updater.Hooks, update.Hook{Name: "Installing the NVIDIA driver into the new version", Run: gpus.PrepareNewRoot})

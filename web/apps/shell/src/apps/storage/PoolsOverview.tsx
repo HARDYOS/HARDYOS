@@ -40,7 +40,7 @@ export function PoolsOverview({ onOpenPool, onCreate }: { onOpenPool: (p: string
               </Button>
             }
           >
-            HardyOS looks at your disks and suggests a safe layout. You can adjust it before anything is erased.
+            HardlineOS looks at your disks and suggests a safe layout. You can adjust it before anything is erased.
           </EmptyState>
         </Card>
       ) : (

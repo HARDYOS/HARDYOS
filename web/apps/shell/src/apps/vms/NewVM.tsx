@@ -49,7 +49,7 @@ const GROUPS: { id: VMTemplate["group"]; label: string }[] = [
   { id: "other", label: "Something else" },
 ];
 
-/** The Sunshine release HardyOS pins (daemon/internal/vms/streaming.go). */
+/** The Sunshine release HardlineOS pins (daemon/internal/vms/streaming.go). */
 const SUNSHINE_LABEL = "LizardByte's official installer";
 
 const MEMORY_STEPS = [512, 1024, 2048, 3072, 4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 98304, 131072];
@@ -302,7 +302,7 @@ function ResourcesStep({
     <>
       <StepHead title={`Name your ${t.name} VM`} lead="Then pick a size. You can change it later when the VM is off." />
       <div className="grid-2">
-        <Field label="Name" hint="Shown everywhere in HardyOS.">
+        <Field label="Name" hint="Shown everywhere in HardlineOS.">
           {(id) => (
             <TextInput
               id={id}
@@ -564,7 +564,7 @@ function MediaStep({
           iso
             ? "The VM starts from this disc to install the system."
             : t.catalog
-              ? "HardyOS downloads the official image, checks it against its publisher's checksums and copies it into the system disk."
+              ? "HardlineOS downloads the official image, checks it against its publisher's checksums and copies it into the system disk."
               : "The image is copied into the system disk. Images come from the ISO library or a download link."
         }
       />
@@ -735,7 +735,7 @@ function UnattendCard({ s, t, set }: { s: WizardState; t: VMTemplate; set: (p: P
             {t.streaming && (
               <Toggle
                 label="Set up game streaming"
-                description={`At the first sign-in HardyOS installs Sunshine (${SUNSHINE_LABEL}) and a virtual display, so no dummy HDMI plug is needed, from its own checked copies; nothing is downloaded inside Windows. You install your graphics card's driver; then pair Moonlight on the VM's page.`}
+                description={`At the first sign-in HardlineOS installs Sunshine (${SUNSHINE_LABEL}) and a virtual display, so no dummy HDMI plug is needed, from its own checked copies; nothing is downloaded inside Windows. You install your graphics card's driver; then pair Moonlight on the VM's page.`}
                 checked={s.streaming}
                 onChange={(v) => set({ streaming: v })}
               />
@@ -805,7 +805,7 @@ function NetworkStep({ s, caps, set }: { s: WizardState; caps: VMCapabilities; s
       </Field>
       {bridged && !caps.bridge && (
         <Alert tone="info" title="The first VM on your network sets up a bridge">
-          The server's network restarts for a few seconds and keeps its address. If the server can't be reached that way, HardyOS puts everything back by
+          The server's network restarts for a few seconds and keeps its address. If the server can't be reached that way, HardlineOS puts everything back by
           itself.
         </Alert>
       )}
@@ -832,7 +832,7 @@ function ReviewStep({ s, t, caps, catalog, set }: { s: WizardState; t: VMTemplat
     ["Disks", `${s.disks.length} on ${s.pool}, ${diskSize(total)} in all (thin)`],
     [iso ? "Installer" : "Image", `${file || "none"}${s.source === "url" ? " (downloaded first)" : ""}`],
     ...(iso && s.unattend && t.unattend ? ([["Windows setup", `By itself, as ${s.user}${s.edition ? ` · ${s.edition}` : ""}`]] as [string, ReactNode][]) : []),
-    ...(setsUpStreaming(s, t) ? ([["Game streaming", "Sunshine and a virtual display, set up by HardyOS"]] as [string, ReactNode][]) : []),
+    ...(setsUpStreaming(s, t) ? ([["Game streaming", "Sunshine and a virtual display, set up by HardlineOS"]] as [string, ReactNode][]) : []),
     ["Network", nets],
     ["Devices", s.devices.length === 0 ? "None" : s.devices.map((d) => `${d.kind.toUpperCase()} ${d.id}`).join(", ")],
   ];

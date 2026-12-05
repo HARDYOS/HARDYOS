@@ -37,12 +37,12 @@ const (
 	MigrateLast  = ports.MigrateFirst + ports.MigrateCount - 1
 )
 
-// HBA is the iblock HBA HardyOS's backstores live in
+// HBA is the iblock HBA HardlineOS's backstores live in
 // (core/iblock_<HBA>), so LIO objects made by hand elsewhere are never
 // touched.
 const HBA = 77
 
-// TPGTag is the one target portal group of every HardyOS target.
+// TPGTag is the one target portal group of every HardlineOS target.
 const TPGTag = 1
 
 var (
@@ -95,7 +95,7 @@ func ClusterIQNPrefix(c cluster.ClusterID) string {
 	return cluster.IQNPrefix + "." + ShortCluster(c) + "."
 }
 
-// NodeOfTarget returns the node a HardyOS target IQN belongs to.
+// NodeOfTarget returns the node a HardlineOS target IQN belongs to.
 func NodeOfTarget(c cluster.ClusterID, iqn string) (cluster.NodeID, bool) {
 	rest, ok := strings.CutPrefix(iqn, ClusterIQNPrefix(c))
 	if !ok || ValidNode(cluster.NodeID(rest)) != nil {
@@ -129,7 +129,7 @@ func BackstoreName(w cluster.WorkloadRef, disk string) string {
 // ValidBackstoreName checks a backstore name.
 func ValidBackstoreName(n string) error {
 	if !bsRE.MatchString(n) {
-		return fmt.Errorf("backstore name %q isn't one of HardyOS's", n)
+		return fmt.Errorf("backstore name %q isn't one of HardlineOS's", n)
 	}
 	return nil
 }

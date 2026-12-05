@@ -16,7 +16,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/store"
 )
 
-// Replication between HardyOS servers (Control Panel › Replication, and
+// Replication between HardlineOS servers (Control Panel › Replication, and
 // the Backup app's Replication tab). Everything is for administrators;
 // every change is a job and audited.
 

@@ -158,7 +158,7 @@ func TestAppAccess(t *testing.T) {
 		t.Fatalf("kid read access: %d", code)
 	}
 
-	// Domain users and groups are stored as written; HardyOS users must exist.
+	// Domain users and groups are stored as written; HardlineOS users must exist.
 	put := AppAccess{Principals: []appstore.Principal{{Kind: "user", Name: "kid"}, {Kind: "group", Name: `HOME\Family`}, {Kind: "user", Name: `HOME\alice`}, {Kind: "user", Name: "kid"}}}
 	if code := e.admin.do("PUT", "/api/v1/apps/notes/access", put, &acc); code != 200 || len(acc.Principals) != 3 {
 		t.Fatalf("put access = %d %+v", code, acc)

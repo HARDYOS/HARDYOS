@@ -277,7 +277,7 @@ func TestDomainSignInAPI(t *testing.T) {
 	dc.mu.Unlock()
 
 	// A domain admin: admin role, the terminal with the domain password,
-	// but no HardyOS password changes.
+	// but no HardlineOS password changes.
 	boss := env.client(t)
 	var me auth.User
 	if code := boss.do("POST", "/api/v1/auth/login", map[string]string{"username": `HOME\boss`, "password": "B0ss-Passw0rd!"}, &me); code != 200 || !me.IsAdmin() {

@@ -42,7 +42,7 @@ export function Disks({ initial }: { initial?: string }) {
     <>
       <PageHeader
         title="Disks"
-        subtitle="Every disk HardyOS can see, its SMART health and its self-test schedule. Select one for the full report."
+        subtitle="Every disk HardlineOS can see, its SMART health and its self-test schedule. Select one for the full report."
         actions={
           <Button onClick={() => void qc.invalidateQueries({ queryKey: ["disk-info"] })} busy={q.isFetching}>
             Rescan

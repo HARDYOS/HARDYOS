@@ -1,4 +1,4 @@
-// Package apps installs and runs Docker apps on HardyOS.
+// Package apps installs and runs Docker apps on HardlineOS.
 //
 // An app arrives as a .hardyapp package: a gzipped tar holding hardyapp.json
 // (the manifest), compose.yaml (a Docker Compose file) and an icon. hardyd
@@ -46,7 +46,7 @@ const (
 	FormatVersion = 1
 )
 
-// optional members kept for people reading the package; HardyOS ignores them.
+// optional members kept for people reading the package; HardlineOS ignores them.
 var optionalFiles = map[string]bool{"README.md": true, "LICENSE": true, "LICENSE.txt": true}
 
 // Manifest describes an app (hardyapp.json).
@@ -130,10 +130,10 @@ type Setting struct {
 	Default  string   `json:"default,omitempty"`
 	Options  []string `json:"options,omitempty"`
 	Required bool     `json:"required,omitempty"`
-	// Generate "secret": HardyOS makes a random value on first install and
+	// Generate "secret": HardlineOS makes a random value on first install and
 	// keeps it on reinstalls and updates. It is never shown or asked for.
 	Generate string `json:"generate,omitempty"`
-	// Managed: another part of HardyOS sets it (Photos turns Immich's
+	// Managed: another part of HardlineOS sets it (Photos turns Immich's
 	// accelerated machine learning on), not the install form. It's an
 	// ordinary setting otherwise: checked against its type and options,
 	// kept across updates, changed with apps.reconfigure.
@@ -214,7 +214,7 @@ const (
 	AccessWrite = "write"
 )
 
-// reservedIDs would clash with HardyOS's own datasets and names.
+// reservedIDs would clash with HardlineOS's own datasets and names.
 var reservedIDs = map[string]bool{"docker": true, "hardyos": true, "system": true, "engine": true, "apps": true}
 
 // ValidID reports whether id can name an app (dataset <pool>/apps/<id>,
@@ -236,7 +236,7 @@ func PortEnv(name string) string { return "HARDY_PORT_" + name }
 func (m *Manifest) Validate() error {
 	var p Problems
 	if m.Format != FormatVersion {
-		p.addf("format %d isn't supported (this HardyOS understands format %d)", m.Format, FormatVersion)
+		p.addf("format %d isn't supported (this HardlineOS understands format %d)", m.Format, FormatVersion)
 	}
 	if err := ValidID(m.ID); err != nil {
 		p.addf("%v", err)
@@ -316,7 +316,7 @@ func (m *Manifest) Validate() error {
 			continue
 		}
 		if strings.HasPrefix(s.Env, "HARDY_") {
-			p.addf("setting %s: names starting with HARDY_ belong to HardyOS", s.Env)
+			p.addf("setting %s: names starting with HARDY_ belong to HardlineOS", s.Env)
 		}
 		if envs[s.Env] {
 			p.addf("setting %s is declared twice", s.Env)

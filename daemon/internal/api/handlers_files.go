@@ -69,7 +69,7 @@ func (s *Server) fileRoutes() {
 }
 
 // filesWho is who files are read and written as; false (answered) for
-// HardyOS accounts that aren't administrators.
+// HardlineOS accounts that aren't administrators.
 func (s *Server) filesWho(w http.ResponseWriter, u *auth.User) (files.Who, bool) {
 	who := files.WhoFor(u)
 	if who.Local && !who.Admin {

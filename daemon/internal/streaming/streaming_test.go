@@ -174,7 +174,7 @@ func TestClient(t *testing.T) {
 // A VM's Sunshine moves to its port set (decision 506): only `port`
 // changes, every other setting is written back as it was (Sunshine writes
 // its file from what it is given), its own answer fields aren't, and it
-// restarts. Only HardyOS's port sets are accepted.
+// restarts. Only HardlineOS's port sets are accepted.
 func TestClientBasePort(t *testing.T) {
 	f, _, tg, c := newFake(t)
 	ctx := context.Background()

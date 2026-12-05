@@ -177,7 +177,7 @@ func TestDNSACMEChallenges(t *testing.T) {
 	// Someone else's TXT record can't be deleted through cleanup.
 	foreign := cf.Add("example.net", cfdns.Record{Type: "TXT", Name: "_acme-challenge.home.example.net", Content: "other", TTL: 60})
 	if err := dnsCall(t, s, OpDNSACMECleanup, DNSACMECleanupArgs{ID: foreign}, nil); err == nil {
-		t.Fatal("deleted a record HardyOS didn't make")
+		t.Fatal("deleted a record HardlineOS didn't make")
 	}
 	if err := dnsCall(t, s, OpDNSACMECleanup, DNSACMECleanupArgs{ID: "../x"}, nil); err == nil {
 		t.Fatal("bad id accepted")
@@ -251,7 +251,7 @@ func TestDNSRecordSet(t *testing.T) {
 	if err := dnsCall(t, s, OpDNSRecordSet, DNSRecordSetArgs{Name: "nas.home.example.net", Type: "A", Content: "100.64.0.7"}, &r); err != nil || r.Action != "updated" {
 		t.Fatalf("%+v %v", r, err)
 	}
-	// Changing type replaces HardyOS's own record.
+	// Changing type replaces HardlineOS's own record.
 	if err := dnsCall(t, s, OpDNSRecordSet, DNSRecordSetArgs{Name: "nas.home.example.net", Type: "CNAME", Content: "proxy.netbird.example"}, &r); err != nil || r.Action != "created" {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -263,7 +263,7 @@ func TestDNSRecordSet(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Records of someone else's are never touched, even ones that claim
-	// to be HardyOS's (mail's records carry the same comment).
+	// to be HardlineOS's (mail's records carry the same comment).
 	cf.Add("example.net", cfdns.Record{Type: "A", Name: "photos.home.example.net", Content: "203.0.113.9", TTL: 1})
 	cf.Add("example.net", cfdns.Record{Type: "A", Name: "office.home.example.net", Content: "203.0.113.9", TTL: 1, Comment: cfdns.Comment})
 	for _, n := range []string{"photos.home.example.net", "office.home.example.net"} {

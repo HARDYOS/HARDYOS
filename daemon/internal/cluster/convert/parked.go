@@ -336,7 +336,7 @@ func (c *Converter) Cleanup(ctx context.Context) {
 			continue
 		}
 		err := c.Priv.Call(ctx, hacopy.OpParkedDestroy, hacopy.ParkedDestroyArgs{Pool: p.Pool, Name: p.Name, Confirm: p.ID}, nil)
-		c.audit(cluster.Actor{Kind: "system", Name: "HardyOS"}, "cluster.ha.parked.expire", p.Pool+"/"+p.Name,
+		c.audit(cluster.Actor{Kind: "system", Name: "HardlineOS"}, "cluster.ha.parked.expire", p.Pool+"/"+p.Name,
 			"kept since "+p.Created.Format(time.RFC3339), err)
 	}
 	if !c.Member() || c.DB == nil {
@@ -367,11 +367,11 @@ func (c *Converter) Cleanup(ctx context.Context) {
 		if !ran {
 			continue
 		}
-		if err := c.keepFor(ctx, hacopy.Side(r.Options.ParkedSide), r.Options.ParkedPool, r.Options.ParkedName, c.grace(), cluster.Actor{Kind: "system", Name: "HardyOS"}); err != nil {
+		if err := c.keepFor(ctx, hacopy.Side(r.Options.ParkedSide), r.Options.ParkedPool, r.Options.ParkedName, c.grace(), cluster.Actor{Kind: "system", Name: "HardlineOS"}); err != nil {
 			continue
 		}
 		// The shared folders kept with it (decision 503).
-		c.keepShares(ctx, r, cluster.Actor{Kind: "system", Name: "HardyOS"})
+		c.keepShares(ctx, r, cluster.Actor{Kind: "system", Name: "HardlineOS"})
 		r.Options.AwaitStart = false
 		_ = c.save(ctx, r)
 	}

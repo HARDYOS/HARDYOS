@@ -194,7 +194,7 @@ type SaveArgs struct {
 	AccessKey string `json:"accessKey,omitempty"`
 	SecretKey string `json:"secretKey,omitempty"`
 	// RepoPassword connects to an existing repository (from its recovery
-	// kit). Empty: HardyOS makes a new repository with a new key, or
+	// kit). Empty: HardlineOS makes a new repository with a new key, or
 	// refuses when there already is one.
 	RepoPassword string `json:"repoPassword,omitempty"`
 	// Update: the destination exists and is being changed (its key stays).
@@ -204,7 +204,7 @@ type SaveArgs struct {
 // SaveResult says what saving did.
 type SaveResult struct {
 	Target Target `json:"target"`
-	// Created: HardyOS made a new repository (download the recovery kit).
+	// Created: HardlineOS made a new repository (download the recovery kit).
 	Created bool `json:"created"`
 }
 

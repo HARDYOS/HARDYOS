@@ -11,8 +11,8 @@ import (
 
 func TestRenderGrubWithArgs(t *testing.T) {
 	entries := []MenuEntry{
-		{ID: "hardyos-0.2.0", Title: "HardyOS 0.2.0", Dataset: "rpool/ROOT/hardyos-0.2.0"},
-		{ID: "hardyos-0.1.0", Title: "HardyOS 0.1.0", Dataset: "rpool/ROOT/hardyos-0.1.0"},
+		{ID: "hardyos-0.2.0", Title: "HardlineOS 0.2.0", Dataset: "rpool/ROOT/hardyos-0.2.0"},
+		{ID: "hardyos-0.1.0", Title: "HardlineOS 0.1.0", Dataset: "rpool/ROOT/hardyos-0.1.0"},
 	}
 	cfg := RenderGrubWithArgs(entries, []string{"intel_iommu=on", "iommu=pt"})
 	for _, id := range []string{"hardyos-0.2.0", "hardyos-0.1.0"} {

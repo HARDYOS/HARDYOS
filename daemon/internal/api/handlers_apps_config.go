@@ -21,7 +21,7 @@ import (
 
 // AppPrincipals says who a signed-in person is for app access: their name
 // as access lists write it and the groups they're in. The default treats
-// every account as a HardyOS user without groups; domain sign-in plugs in
+// every account as a HardlineOS user without groups; domain sign-in plugs in
 // here (Config.AppPrincipals) to give domain accounts their NETBIOS\name
 // and groups from the session.
 type AppPrincipals interface {
@@ -173,7 +173,7 @@ func (s *Server) handleAppReconfigure(w http.ResponseWriter, r *http.Request, u 
 	var p apps.Problems
 	if a.ID == office.AppID {
 		if _, ok := req.Settings["JWT_SECRET"]; ok {
-			p = append(p, "the Document Server's secret is set by HardyOS (Control Panel › Office)")
+			p = append(p, "the Document Server's secret is set by HardlineOS (Control Panel › Office)")
 		}
 	}
 	checkPorts(&p, mf, req.Ports)
@@ -348,7 +348,7 @@ type AppOpen struct {
 	// URL opens the app. Through the window proxy it carries a short-lived,
 	// single-use sign-in token, so ask again for every window or tab.
 	URL string `json:"url"`
-	// Proxied is true when URL goes through HardyOS's HTTPS window proxy
+	// Proxied is true when URL goes through HardlineOS's HTTPS window proxy
 	// (so the desktop can show it in a window); false is the app's own
 	// address, for a new tab.
 	Proxied bool `json:"proxied"`

@@ -27,7 +27,7 @@ type Installer struct {
 	// Medium is the mounted live medium holding live/filesystem.squashfs
 	// (default /run/live/medium).
 	Medium string
-	// Version is the HardyOS version being installed.
+	// Version is the HardlineOS version being installed.
 	Version string
 	// ListDisks scans the disks (hw.ListDisks on a real system).
 	ListDisks func(ctx context.Context) ([]hw.Disk, error)
@@ -150,7 +150,7 @@ func (in *Installer) Check(ctx context.Context, p Plan) ([]DiskCheck, error) {
 }
 
 // Eligible says whether a disk may become a boot disk. Old pool members
-// (including a previous HardyOS install) are allowed; the disk running the
+// (including a previous HardlineOS install) are allowed; the disk running the
 // live system and mounted disks are not.
 func Eligible(d hw.Disk) error {
 	switch {
@@ -176,7 +176,7 @@ func (in *Installer) squashfs() (string, error) {
 	if len(matches) > 0 {
 		return host(matches[0]), nil
 	}
-	return "", errors.New("the HardyOS system image was not found on the install medium")
+	return "", errors.New("the HardlineOS system image was not found on the install medium")
 }
 
 // Reset undoes a previous, interrupted attempt so a new one can start.
@@ -187,7 +187,7 @@ func (in *Installer) Reset(ctx context.Context) {
 	}
 }
 
-// Partition erases the chosen disks and creates the HardyOS partition layout.
+// Partition erases the chosen disks and creates the HardlineOS partition layout.
 func (in *Installer) Partition(ctx context.Context, p Plan, confirmWipe bool) error {
 	if !confirmWipe {
 		return errors.New("confirmWipe must be true: the boot disks will be erased")

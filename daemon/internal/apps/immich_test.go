@@ -146,7 +146,7 @@ func TestPreBackup(t *testing.T) {
 	}
 }
 
-// resolveImmich runs `docker compose config` on the package as HardyOS
+// resolveImmich runs `docker compose config` on the package as HardlineOS
 // would, with these setting values.
 func resolveImmich(t *testing.T, settings map[string]string) Resolved {
 	t.Helper()
@@ -217,7 +217,7 @@ func TestImmichCompose(t *testing.T) {
 	}
 	// Existing photos and the family folder are mounted read-only.
 	srv, _ := services["immich-server"].(map[string]any)
-	// Immich is reached only through HardyOS's proxies (docs/photos.md).
+	// Immich is reached only through HardlineOS's proxies (docs/photos.md).
 	for _, raw := range anyList(srv["ports"]) {
 		if pm, _ := raw.(map[string]any); pm["host_ip"] != "127.0.0.1" {
 			t.Errorf("immich-server publishes %v beyond 127.0.0.1", pm)

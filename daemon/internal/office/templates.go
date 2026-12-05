@@ -147,11 +147,11 @@ var blankPptx = [][2]string{
 		`<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`},
 	{"ppt/slides/_rels/slide1.xml.rels", `<Relationships xmlns="` + relsNS + `">` +
 		`<Relationship Id="rId1" Type="` + relOffice + `/slideLayout" Target="../slideLayouts/slideLayout1.xml"/></Relationships>`},
-	{"ppt/theme/theme1.xml", `<a:theme xmlns:a="` + nsA + `" name="HardyOS"><a:themeElements>` +
-		`<a:clrScheme name="HardyOS">` + sysClr + `</a:clrScheme>` +
-		`<a:fontScheme name="HardyOS"><a:majorFont><a:latin typeface="Arial"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>` +
+	{"ppt/theme/theme1.xml", `<a:theme xmlns:a="` + nsA + `" name="HardlineOS"><a:themeElements>` +
+		`<a:clrScheme name="HardlineOS">` + sysClr + `</a:clrScheme>` +
+		`<a:fontScheme name="HardlineOS"><a:majorFont><a:latin typeface="Arial"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont>` +
 		`<a:minorFont><a:latin typeface="Arial"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme>` +
-		`<a:fmtScheme name="HardyOS">` +
+		`<a:fmtScheme name="HardlineOS">` +
 		`<a:fillStyleLst>` + solid + solid + solid + `</a:fillStyleLst>` +
 		`<a:lnStyleLst>` + line + line + line + `</a:lnStyleLst>` +
 		`<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>` +

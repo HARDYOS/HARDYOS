@@ -13,7 +13,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/network"
 )
 
-// systemActor is HardyOS itself acting (the storage agent).
+// systemActor is HardlineOS itself acting (the storage agent).
 func systemActor(self cluster.NodeID) cluster.Actor {
 	return cluster.Actor{Kind: "system", Name: "storage agent", Via: self}
 }

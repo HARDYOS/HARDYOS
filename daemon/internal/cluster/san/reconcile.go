@@ -79,7 +79,7 @@ func Reconcile(fsys FS, p Plan) error {
 		}
 	}
 	// 2. Targets that shouldn't exist (removed nodes, other clusters'
-	// HardyOS targets).
+	// HardlineOS targets).
 	want := map[string]Target{}
 	for _, t := range d.Targets {
 		want[TargetIQN(d.Cluster, t.Node)] = t
@@ -104,7 +104,7 @@ func Reconcile(fsys FS, p Plan) error {
 	hba := hbaDir()
 	if !fsys.Exists(hba) {
 		if err := fsys.Mkdir(hba); err != nil {
-			return fmt.Errorf("creating the HardyOS HBA: %w", err)
+			return fmt.Errorf("creating the HardlineOS HBA: %w", err)
 		}
 	}
 	for _, b := range d.Backstores {
@@ -220,7 +220,7 @@ func setBackstoreAttrs(fsys FS, dir string, b Backstore, r Resolved) error {
 	return nil
 }
 
-// removeBackstore removes a backstore of HardyOS's HBA (nothing may link to
+// removeBackstore removes a backstore of HardlineOS's HBA (nothing may link to
 // it any more).
 func removeBackstore(fsys FS, name string) error {
 	if err := ValidBackstoreName(name); err != nil {
@@ -232,7 +232,7 @@ func removeBackstore(fsys FS, name string) error {
 	return nil
 }
 
-// unmapEverywhere removes every HardyOS LUN that points at a backstore.
+// unmapEverywhere removes every HardlineOS LUN that points at a backstore.
 func unmapEverywhere(fsys FS, bsDir string) error {
 	ents, err := fsys.List("iscsi")
 	if err != nil {
@@ -475,7 +475,7 @@ func ensureTarget(fsys FS, d Desired, t Target, chap Secrets) error {
 	} {
 		if err := setAttr(fsys, acl+"/auth/"+a.n, a.v); err != nil {
 			if errors.Is(err, fs.ErrNotExist) && strings.HasSuffix(a.n, "_mutual") {
-				return fmt.Errorf("CHAP: this kernel's iSCSI target has no mutual CHAP for initiators (%s missing); HardyOS doesn't fall back to one-way CHAP", a.n)
+				return fmt.Errorf("CHAP: this kernel's iSCSI target has no mutual CHAP for initiators (%s missing); HardlineOS doesn't fall back to one-way CHAP", a.n)
 			}
 			return fmt.Errorf("CHAP: %w", err)
 		}
@@ -556,7 +556,7 @@ func ensureTarget(fsys FS, d Desired, t Target, chap Secrets) error {
 	return nil
 }
 
-// Sessions counts the logged-in sessions of each HardyOS target of cluster
+// Sessions counts the logged-in sessions of each HardlineOS target of cluster
 // c (from each ACL's info).
 func Sessions(fsys FS, c cluster.ClusterID) map[cluster.NodeID]int {
 	out := map[cluster.NodeID]int{}

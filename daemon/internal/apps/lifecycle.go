@@ -34,7 +34,7 @@ var (
 
 // installedPackage reads the package the app was installed from: the
 // package file itself when there is one (its bytes decide the source), else
-// (installed before HardyOS kept it) rebuilt from its parts, with no bytes,
+// (installed before HardlineOS kept it) rebuilt from its parts, with no bytes,
 // so it counts as untrusted.
 func installedPackage(ia *installedApp) (*Package, error) {
 	if raw, err := readStateFile(ia.meta(packageFile)); err == nil {
@@ -71,7 +71,7 @@ func (m *Manager) Reconfigure(ctx context.Context, a ReconfigureArgs) (*PrepareR
 		return nil, err
 	}
 	if !m.Available() {
-		return nil, errors.New("this HardyOS build doesn't include Docker")
+		return nil, errors.New("this HardlineOS build doesn't include Docker")
 	}
 	ia, _, err := m.app(ctx, a.ID)
 	if err != nil {

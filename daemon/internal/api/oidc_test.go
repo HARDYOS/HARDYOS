@@ -134,7 +134,7 @@ func TestOIDCOnTheDesktopHost(t *testing.T) {
 		return nil
 	}
 	// A local administrator signed in to the desktop: asked for a password
-	// while HardyOS accounts are off for apps.
+	// while HardlineOS accounts are off for apps.
 	resp, err = hc.Get(issuer + "/authorize?" + q.Encode())
 	if err != nil {
 		t.Fatal(err)

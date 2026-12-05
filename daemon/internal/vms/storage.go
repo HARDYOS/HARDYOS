@@ -527,7 +527,7 @@ func (m *Manager) importGID() (int, error) {
 	}
 	g, err := user.LookupGroup(m.importUser())
 	if err != nil {
-		return 0, fmt.Errorf("the import user (%s) doesn't exist; reinstall HardyOS's package: %w", m.importUser(), err)
+		return 0, fmt.Errorf("the import user (%s) doesn't exist; reinstall HardlineOS's package: %w", m.importUser(), err)
 	}
 	id, err := strconv.Atoi(g.Gid)
 	return id, err

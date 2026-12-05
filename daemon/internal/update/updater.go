@@ -140,7 +140,7 @@ func (u *Updater) env() boot.Env { return boot.Env{Runner: u.Runner, Root: u.Roo
 func (u *Updater) bootConfig() (*boot.Config, error) {
 	cfg, err := boot.LoadConfig(u.path(boot.ConfigPath))
 	if errors.Is(err, boot.ErrNoConfig) {
-		return nil, errors.New("updates need a system installed with the HardyOS installer")
+		return nil, errors.New("updates need a system installed with the HardlineOS installer")
 	}
 	return cfg, err
 }
@@ -222,7 +222,7 @@ type Status struct {
 	Last     *Result   `json:"last"`
 	// RestoreOnBoot is set when the next boot restores settings from a snapshot.
 	RestoreOnBoot bool `json:"restoreOnBoot"`
-	// Managed is false on systems not installed with the HardyOS installer.
+	// Managed is false on systems not installed with the HardlineOS installer.
 	Managed bool `json:"managed"`
 }
 
@@ -271,7 +271,7 @@ var carryOver = []string{
 }
 
 // carryOverGlobs are copied when present. NetBird's state (this server's
-// WireGuard key and peer registration, and HardyOS's join marker) keeps the
+// WireGuard key and peer registration, and HardlineOS's join marker) keeps the
 // server in its NetBird network across versions; files keep their modes
 // (0600).
 var carryOverGlobs = []string{"etc/ssh/ssh_host_*", "etc/network/interfaces.d/*", TrustedKeysDir[1:] + "/*.pub",
@@ -296,7 +296,7 @@ func (u *Updater) Stage(ctx context.Context, bundlePath string) (*StageResult, e
 		return nil, err
 	}
 	if p, _ := u.PendingUpdate(); p != nil {
-		return nil, fmt.Errorf("HardyOS %s is already waiting for a restart", p.Version)
+		return nil, fmt.Errorf("HardlineOS %s is already waiting for a restart", p.Version)
 	}
 	booted := u.BootedDataset()
 	if booted == "" || !strings.HasPrefix(booted, cfg.Pool+"/ROOT/") {
@@ -319,7 +319,7 @@ func (u *Updater) Stage(ctx context.Context, bundlePath string) (*StageResult, e
 	be := boot.BEName(m.Version)
 	ds := cfg.Pool + "/ROOT/" + be
 	if res, err := u.Runner.Run(ctx, nil, "zfs", "list", "-H", "-o", "name", ds); err == nil && res.ExitCode == 0 {
-		return nil, fmt.Errorf("HardyOS %s is already installed", m.Version)
+		return nil, fmt.Errorf("HardlineOS %s is already installed", m.Version)
 	}
 	fromVersion := ""
 	if out, err := u.run(ctx, "zfs", "get", "-H", "-o", "value", boot.VersionProp, booted); err == nil {
@@ -358,7 +358,7 @@ func (u *Updater) Stage(ctx context.Context, bundlePath string) (*StageResult, e
 	// GPUs stop working.
 	for _, h := range u.Hooks {
 		if err := h.Run(ctx, mnt); err != nil {
-			return nil, fmt.Errorf("%s: %w; HardyOS stays on the current version", h.Name, err)
+			return nil, fmt.Errorf("%s: %w; HardlineOS stays on the current version", h.Name, err)
 		}
 	}
 	if _, err := boot.Sync(ctx, u.env(), cfg, boot.SyncOptions{Mounted: map[string]string{ds: mnt}}); err != nil && !isPartial(err) {
@@ -502,7 +502,7 @@ func (u *Updater) Confirm(ctx context.Context) (*ConfirmResult, error) {
 	if err := os.Remove(u.pendingFile()); err != nil {
 		return nil, err
 	}
-	u.setResult(true, p.Version, fmt.Sprintf("Updated to HardyOS %s.", p.Version))
+	u.setResult(true, p.Version, fmt.Sprintf("Updated to HardlineOS %s.", p.Version))
 	u.Cleanup(ctx, KeepVersions)
 	return &ConfirmResult{Confirmed: true, Version: p.Version}, nil
 }
@@ -529,7 +529,7 @@ func (u *Updater) OnBoot(ctx context.Context) {
 				// this boot look like a failed update.
 				_ = os.Remove(u.pendingFile())
 				_ = os.Remove(u.restoreFile())
-				u.setResult(true, rm.Version, fmt.Sprintf("Switched to HardyOS %s and restored settings from before the update.", rm.Version))
+				u.setResult(true, rm.Version, fmt.Sprintf("Switched to HardlineOS %s and restored settings from before the update.", rm.Version))
 			}
 		}
 		return
@@ -568,7 +568,7 @@ func (u *Updater) OnBoot(ctx context.Context) {
 	if from == "" {
 		from = "the previous version"
 	}
-	u.setResult(false, p.Version, fmt.Sprintf("HardyOS %s didn't start correctly, so the server went back to %s. Nothing else changed.", p.Version, from))
+	u.setResult(false, p.Version, fmt.Sprintf("HardlineOS %s didn't start correctly, so the server went back to %s. Nothing else changed.", p.Version, from))
 }
 
 func (u *Updater) confirmTimeout() time.Duration {

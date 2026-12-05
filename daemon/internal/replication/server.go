@@ -25,7 +25,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/store"
 )
 
-// The receiving side: an HTTPS server on its own port, for other HardyOS
+// The receiving side: an HTTPS server on its own port, for other HardlineOS
 // servers only. Every connection must present a client certificate; a
 // request is served only when that certificate's key is a paired
 // source's (POST /repl/v1/pair, with the right pairing code, is the only

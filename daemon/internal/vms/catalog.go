@@ -51,7 +51,7 @@ const (
 // Automatic Signing Key <cdimage@ubuntu.com>").
 const UbuntuKeyFingerprint = "D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81"
 
-// UbuntuMinSigned is when the newest checksums HardyOS was built against
+// UbuntuMinSigned is when the newest checksums HardlineOS was built against
 // were signed (testdata/catalog): older ones are refused.
 var UbuntuMinSigned = time.Unix(1792268628, 0).UTC()
 
@@ -139,7 +139,7 @@ var Catalog = append([]CatalogImage{
 		ID: CatalogHAOS, Name: "Home Assistant OS 16.2", Kind: "disk",
 		// GitHub release downloads redirect to its asset hosts.
 		Hosts:    []string{"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"},
-		Verified: "SHA-256 and size pinned in HardyOS",
+		Verified: "SHA-256 and size pinned in HardlineOS",
 		Files: map[string]CatalogFile{
 			"x86_64": {
 				URL:    "https://github.com/home-assistant/operating-system/releases/download/16.2/haos_ova-16.2.qcow2.xz",
@@ -156,7 +156,7 @@ var Catalog = append([]CatalogImage{
 	{
 		ID: CatalogVirtio, Name: "VirtIO drivers for Windows (virtio-win 0.1.302)", Kind: "iso",
 		Hosts:    []string{"fedorapeople.org"},
-		Verified: "SHA-256 and size pinned in HardyOS",
+		Verified: "SHA-256 and size pinned in HardlineOS",
 		Files: map[string]CatalogFile{
 			// The drivers disc is the same for every architecture Windows runs on.
 			"x86_64":  {URL: VirtioURL, File: VirtioFile, SHA256: VirtioSHA256, Size: VirtioSize},
@@ -186,7 +186,7 @@ func (m *Manager) catalogImage(id string) (CatalogImage, bool) {
 func (m *Manager) catalogFile(id string) (CatalogImage, CatalogFile, error) {
 	img, ok := m.catalogImage(id)
 	if !ok {
-		return CatalogImage{}, CatalogFile{}, Problems{fmt.Sprintf("%q isn't an image HardyOS knows", id)}
+		return CatalogImage{}, CatalogFile{}, Problems{fmt.Sprintf("%q isn't an image HardlineOS knows", id)}
 	}
 	f, ok := img.Files[m.arch().Arch]
 	if !ok {
@@ -453,7 +453,7 @@ func verifySignature(armoredKey, fingerprint string, data, sig []byte) (time.Tim
 // the newer date.
 func checkFreshness(r *os.Root, image string, signed, minimum time.Time) error {
 	if signed.Before(minimum) {
-		return fmt.Errorf("the checksums were signed %s, before the oldest HardyOS accepts (%s); something is replaying old ones", signed.UTC().Format(time.DateOnly), minimum.UTC().Format(time.DateOnly))
+		return fmt.Errorf("the checksums were signed %s, before the oldest HardlineOS accepts (%s); something is replaying old ones", signed.UTC().Format(time.DateOnly), minimum.UTC().Format(time.DateOnly))
 	}
 	name := "." + image + ".signed"
 	if b, err := r.ReadFile(name); err == nil {

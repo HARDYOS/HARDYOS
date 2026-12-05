@@ -182,7 +182,7 @@ var serviceKeys = map[string]bool{
 
 var refusedHint = map[string]string{
 	"build":                 "apps must use published images (no build)",
-	"container_name":        "HardyOS names the containers itself",
+	"container_name":        "HardlineOS names the containers itself",
 	"device_cgroup_rules":   "device rules aren't available to apps",
 	"env_file":              "env files must be inside the app",
 	"external_links":        "apps can't link to containers outside the app",
@@ -204,7 +204,7 @@ var refusedHint = map[string]string{
 	"label_file":            "label files aren't available to apps",
 	"volume_driver":         "volume drivers aren't available to apps",
 	"memswap":               "use memswap_limit",
-	"container_name_prefix": "HardyOS names the containers itself",
+	"container_name_prefix": "HardlineOS names the containers itself",
 }
 
 // WebmailAppID is the catalog's webmail app (Roundcube): its network is
@@ -216,7 +216,7 @@ type Resolved map[string]any
 
 // Check enforces the policy. dataDir is the app's data folder (every bind
 // mount must be inside it) and ports the host port allotted to each of the
-// manifest's ports. It also fills in what HardyOS always sets: a restart
+// manifest's ports. It also fills in what HardlineOS always sets: a restart
 // policy and a label naming the app.
 func (r Resolved) Check(m Manifest, project, dataDir string, ports map[string]int) error {
 	return r.check(m, project, dataDir, ports, nil, false)
@@ -232,7 +232,7 @@ func (r Resolved) check(m Manifest, project, dataDir string, ports map[string]in
 		case "name", "services", "networks":
 		case "volumes":
 			if vols, _ := r[k].(map[string]any); len(vols) > 0 {
-				p.addf("named volumes aren't allowed: keep data in folders under ${HARDY_APP_DATA}, which HardyOS can snapshot")
+				p.addf("named volumes aren't allowed: keep data in folders under ${HARDY_APP_DATA}, which HardlineOS can snapshot")
 			}
 		default:
 			if !strings.HasPrefix(k, "x-") {
@@ -290,7 +290,7 @@ func (r Resolved) check(m Manifest, project, dataDir string, ports map[string]in
 			continue
 		}
 		checkService(&p, name, svc, services, dataDir, shares, standIns, allowed, caps, devices, m.Permissions)
-		// What HardyOS sets on every container.
+		// What HardlineOS sets on every container.
 		if rp, _ := svc["restart"].(string); rp == "" || rp == "no" {
 			svc["restart"] = "unless-stopped"
 		}
@@ -304,7 +304,7 @@ func (r Resolved) check(m Manifest, project, dataDir string, ports map[string]in
 	}
 	// Docker mounts bind sources by path again whenever it restarts a
 	// container by itself (restart policy, daemon restart), without asking
-	// HardyOS. A source inside another source of the same app could be
+	// HardlineOS. A source inside another source of the same app could be
 	// swapped for a link by the container that mounts the outer folder, so
 	// no source may be inside another.
 	var sources []string

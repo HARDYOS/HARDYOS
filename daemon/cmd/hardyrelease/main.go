@@ -12,7 +12,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/update"
 )
 
-const usage = `hardyrelease: sign HardyOS releases
+const usage = `hardyrelease: sign HardlineOS releases
 
   hardyrelease keygen [-key FILE] [-pub FILE] [-comment TEXT]
       Create the release signing key (once). The private key stays on this
@@ -91,7 +91,7 @@ func keygen(args []string) error {
 func bundle(args []string) error {
 	fs := flag.NewFlagSet("bundle", flag.ExitOnError)
 	keyPath := fs.String("key", defaultKey(), "private key")
-	version := fs.String("version", "", "HardyOS version in the image")
+	version := fs.String("version", "", "HardlineOS version in the image")
 	rootfs := fs.String("rootfs", "", "system image (filesystem.squashfs)")
 	out := fs.String("out", "", "update file to write (.hupd)")
 	arch := fs.String("arch", "amd64", "CPU architecture of the image")
@@ -124,7 +124,7 @@ func bundle(args []string) error {
 	if err := os.Rename(tmp, *out); err != nil {
 		return err
 	}
-	fmt.Printf("Signed HardyOS %s (%s, %d MB) -> %s\n", m.Version, m.Arch, m.RootFS.Size>>20, *out)
+	fmt.Printf("Signed HardlineOS %s (%s, %d MB) -> %s\n", m.Version, m.Arch, m.RootFS.Size>>20, *out)
 	return nil
 }
 
@@ -151,6 +151,6 @@ func verify(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("OK: HardyOS %s for %s, signed by a trusted key; image %d MB, sha256 %s\n", m.Version, m.Arch, m.RootFS.Size>>20, m.RootFS.SHA256)
+	fmt.Printf("OK: HardlineOS %s for %s, signed by a trusted key; image %d MB, sha256 %s\n", m.Version, m.Arch, m.RootFS.Size>>20, m.RootFS.SHA256)
 	return nil
 }

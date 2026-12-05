@@ -381,7 +381,7 @@ func TestVMStreamingAPI(t *testing.T) {
 		t.Fatalf("publish calls %v", c)
 	}
 
-	// A VM without HardyOS's streaming has only the manual guidance.
+	// A VM without HardlineOS's streaming has only the manual guidance.
 	stub.mu.Lock()
 	stub.vms["plain"] = &vms.VM{Spec: vms.Spec{ID: "plain", Name: "Plain", OS: "windows"}, State: "running"}
 	stub.mu.Unlock()

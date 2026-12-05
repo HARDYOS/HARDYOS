@@ -1,4 +1,4 @@
-// Package oidc makes HardyOS an OpenID Connect provider: apps (NetBird
+// Package oidc makes HardlineOS an OpenID Connect provider: apps (NetBird
 // first: its identity provider, and through it the sign-in in front of
 // public apps on its reverse proxy) sign people in with their domain
 // accounts, the same way the desktop does.
@@ -122,12 +122,12 @@ type Config struct {
 	// account row now belongs to another directory object).
 	EndSessions func(ctx context.Context, userID int64)
 	// ManagedAccess, when set, is asked about every sign-in to a client
-	// another part of HardyOS keeps (Clients.Ensure, by its key): Photos
+	// another part of HardlineOS keeps (Clients.Ensure, by its key): Photos
 	// lets only the people who may use the Immich app in. An error refuses
 	// the sign-in (and, at refresh, revokes the grant) with its message.
 	ManagedAccess func(ctx context.Context, managedBy string, u *auth.User) error
 	// ConfirmRedirect, when set, names redirect URIs of a managed client
-	// whose sign-ins the person always confirms on a page of HardyOS's
+	// whose sign-ins the person always confirms on a page of HardlineOS's
 	// (never finished silently on an existing session): Immich's mobile
 	// redirect, which hands the code to an app on another device.
 	ConfirmRedirect func(managedBy, redirectURI string) bool
@@ -144,7 +144,7 @@ type Config struct {
 	NotHome func(r *http.Request) bool
 
 	// TOTPIssuer names this server in authenticator apps (default
-	// "HardyOS").
+	// "HardlineOS").
 	TOTPIssuer func() string
 	// Challenges holds sign-ins waiting for a second factor; hardyd shares
 	// the desktop's, so both count against one budget (nil: the
@@ -166,7 +166,7 @@ type Config struct {
 	Now      func() time.Time
 }
 
-// Provider is HardyOS's OpenID Connect provider.
+// Provider is HardlineOS's OpenID Connect provider.
 type Provider struct {
 	cfg     Config
 	Clients *Clients
@@ -277,7 +277,7 @@ const (
 	ClaimAdmin  = "hardyos_admin"
 
 	// ScopePhotos asks for what Immich (the Photos app, docs/photos.md)
-	// maps from a sign-in: ClaimPhotosRole ("admin" for HardyOS
+	// maps from a sign-in: ClaimPhotosRole ("admin" for HardlineOS
 	// administrators, else "user"; Immich's roleClaim), ClaimStorageLabel
 	// (the folder Immich files the person's photos in) and an email
 	// address for every account (Immich registers people by email): one
@@ -472,7 +472,7 @@ type Settings struct {
 	DerivedIssuer string `json:"derivedIssuer"`
 	Discovery     string `json:"discovery"`
 	LocalAccounts bool   `json:"localAccounts"`
-	// PublicAdmins: administrators may sign in through HardyOS sign-in
+	// PublicAdmins: administrators may sign in through HardlineOS sign-in
 	// from the internet (off by default: from a public address they get the
 	// same answer as a wrong password).
 	PublicAdmins bool `json:"publicAdmins"`
@@ -486,7 +486,7 @@ func (p *Provider) GetSettings(ctx context.Context) Settings {
 		Discovery: iss + oidc.DiscoveryEndpoint, LocalAccounts: s.localAccounts, PublicAdmins: s.publicAdmins}
 }
 
-// LocalAccounts reports whether HardyOS's own accounts may sign in to apps.
+// LocalAccounts reports whether HardlineOS's own accounts may sign in to apps.
 func (p *Provider) LocalAccounts(ctx context.Context) bool { return p.loadSettings(ctx).localAccounts }
 
 // SetIssuer chooses the issuer ("" goes back to the derived one).
@@ -509,13 +509,13 @@ func (p *Provider) SetIssuer(ctx context.Context, issuer string) error {
 	return p.cfg.DB.SetSetting(ctx, settingIssuer, issuer)
 }
 
-// SetLocalAccounts lets HardyOS (non-domain) accounts sign in to apps.
+// SetLocalAccounts lets HardlineOS (non-domain) accounts sign in to apps.
 func (p *Provider) SetLocalAccounts(ctx context.Context, on bool) error {
 	defer p.dropSettings()
 	return p.cfg.DB.SetSetting(ctx, settingLocalAccounts, fmt.Sprint(on))
 }
 
-// SetPublicAdmins lets administrators sign in through HardyOS sign-in from
+// SetPublicAdmins lets administrators sign in through HardlineOS sign-in from
 // the internet.
 func (p *Provider) SetPublicAdmins(ctx context.Context, on bool) error {
 	defer p.dropSettings()
@@ -603,7 +603,7 @@ func (p *Provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.op.ServeHTTP(w, r2)
 }
 
-// corsAllowed lets browser apps (NetBird's dashboard when HardyOS is its
+// corsAllowed lets browser apps (NetBird's dashboard when HardlineOS is its
 // only identity provider) call the token, userinfo and revocation
 // endpoints from the origins of registered redirect URIs, and no others.
 func (p *Provider) corsAllowed(origin string) bool {
@@ -651,7 +651,7 @@ func EndUserIn(ctx context.Context, db *store.DB, userID int64) (int64, error) {
 
 // PasswordSet ends what a person signed in to with a password older than
 // at (the directory's pwdLastSet: a password changed on a computer in the
-// domain, which HardyOS doesn't otherwise hear of): the provider's sign-in
+// domain, which HardlineOS doesn't otherwise hear of): the provider's sign-in
 // sessions and the grants (and tokens) made before it. It reports how many
 // sessions and grants ended.
 func (p *Provider) PasswordSet(ctx context.Context, userID int64, at time.Time) int64 {

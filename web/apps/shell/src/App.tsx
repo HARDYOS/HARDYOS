@@ -19,7 +19,7 @@ export function App() {
   if (!installerKnown || setup.isPending || me.isPending) {
     return (
       <div className="lock-screen wallpaper">
-        <Loading label="Starting HardyOS…" />
+        <Loading label="Starting HardlineOS…" />
       </div>
     );
   }
@@ -28,7 +28,7 @@ export function App() {
       <div className="lock-screen wallpaper">
         <div className="lock-card glass">
           <Alert tone="bad" title="Can't reach the server" action={<Button onClick={() => { void setup.refetch(); void me.refetch(); }}>Try again</Button>}>
-            The HardyOS control plane isn't answering. It may still be starting up.
+            The HardlineOS control plane isn't answering. It may still be starting up.
           </Alert>
         </div>
       </div>

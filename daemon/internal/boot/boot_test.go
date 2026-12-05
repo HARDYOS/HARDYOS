@@ -47,13 +47,13 @@ func TestFindKernelPicksNewestWithInitrd(t *testing.T) {
 
 func TestRenderGrub(t *testing.T) {
 	cfg := RenderGrub([]MenuEntry{
-		{ID: "hardyos-0.2.0", Title: "HardyOS 0.2.0", Dataset: "rpool/ROOT/hardyos-0.2.0"},
-		{ID: "hardyos-0.1.0", Title: "HardyOS 0.1.0", Dataset: "rpool/ROOT/hardyos-0.1.0"},
+		{ID: "hardyos-0.2.0", Title: "HardlineOS 0.2.0", Dataset: "rpool/ROOT/hardyos-0.2.0"},
+		{ID: "hardyos-0.1.0", Title: "HardlineOS 0.1.0", Dataset: "rpool/ROOT/hardyos-0.1.0"},
 	})
 	for _, want := range []string{
 		`set default="hardyos-0.2.0"`,
-		`menuentry "HardyOS 0.2.0" --id "hardyos-0.2.0"`,
-		`menuentry "HardyOS 0.1.0 (previous)" --id "hardyos-0.1.0"`,
+		`menuentry "HardlineOS 0.2.0" --id "hardyos-0.2.0"`,
+		`menuentry "HardlineOS 0.1.0 (previous)" --id "hardyos-0.1.0"`,
 		"linux /hardyos/hardyos-0.2.0/vmlinuz root=ZFS=rpool/ROOT/hardyos-0.2.0 ",
 		"initrd /hardyos/hardyos-0.1.0/initrd.img",
 		`if [ "${next_entry}" ]; then`,
@@ -209,11 +209,11 @@ func TestConfigRoundTrip(t *testing.T) {
 
 func TestTryingLabel(t *testing.T) {
 	cfg := RenderGrub([]MenuEntry{
-		{ID: "hardyos-0.1.0", Title: "HardyOS 0.1.0", Dataset: "rpool/ROOT/hardyos-0.1.0", Created: 100},
-		{ID: "hardyos-0.2.0", Title: "HardyOS 0.2.0", Dataset: "rpool/ROOT/hardyos-0.2.0", Created: 200},
-		{ID: "hardyos-0.0.9", Title: "HardyOS 0.0.9", Dataset: "rpool/ROOT/hardyos-0.0.9", Created: 50},
+		{ID: "hardyos-0.1.0", Title: "HardlineOS 0.1.0", Dataset: "rpool/ROOT/hardyos-0.1.0", Created: 100},
+		{ID: "hardyos-0.2.0", Title: "HardlineOS 0.2.0", Dataset: "rpool/ROOT/hardyos-0.2.0", Created: 200},
+		{ID: "hardyos-0.0.9", Title: "HardlineOS 0.0.9", Dataset: "rpool/ROOT/hardyos-0.0.9", Created: 50},
 	})
-	if !strings.Contains(cfg, `"HardyOS 0.2.0 (trying)"`) || !strings.Contains(cfg, `"HardyOS 0.0.9 (previous)"`) {
+	if !strings.Contains(cfg, `"HardlineOS 0.2.0 (trying)"`) || !strings.Contains(cfg, `"HardlineOS 0.0.9 (previous)"`) {
 		t.Fatalf("labels:\n%s", cfg)
 	}
 }

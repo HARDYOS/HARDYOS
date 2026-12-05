@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// runAuth walks HardyOS's auth block the way Linux-PAM does for a domain
+// runAuth walks HardlineOS's auth block the way Linux-PAM does for a domain
 // account in hardyos-sftp: results says what each module returns
 // (true: success), keyed by a word of its line; it returns whether the
 // stack succeeded and which modules ran.

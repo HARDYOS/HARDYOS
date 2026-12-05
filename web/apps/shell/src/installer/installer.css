@@ -1,4 +1,4 @@
-/* HardyOS web installer: one large glass panel with a step rail, like a macOS installer. */
+/* HardlineOS web installer: one large glass panel with a step rail, like a macOS installer. */
 
 .inst {
   min-height: 100%;
@@ -445,7 +445,7 @@
   }
 }
 .inst__wordmark {
-  font-size: 16px;
+  margin: 2px 0 5px;
 }
 
 /* Restore from backup */

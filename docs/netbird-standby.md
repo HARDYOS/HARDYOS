@@ -3,14 +3,14 @@
 Your NetBird network has one management server, on the VPS
 (`vpn.hardynetworks.net` for Cade). If the VPS goes down, peers keep their
 existing tunnels for a while but nothing new can connect, sign in or change.
-HardyOS can keep a **stopped copy** of that server and **take over** with one
+HardlineOS can keep a **stopped copy** of that server and **take over** with one
 click: it starts the copy, points the NetBird name at your home connection
 in Cloudflare, and peers reconnect to it. When the VPS is healthy again you
 **hand back**.
 
 There is no automatic failover. NetBird has no multi-master: two live
 management servers with diverging state would confuse peers, so a person
-decides when HardyOS takes over and when it gives NetBird back.
+decides when HardlineOS takes over and when it gives NetBird back.
 
 Control Panel › **NetBird Standby**, administrators only.
 
@@ -24,7 +24,7 @@ Control Panel › **NetBird Standby**, administrators only.
   PostgreSQL store.
 - A **Cloudflare token** saved in Control Panel › Hostnames, for the zone
   the NetBird name is in.
-- **Router port forwards** to this server (HardyOS can't change your router):
+- **Router port forwards** to this server (HardlineOS can't change your router):
 
   | Protocol | Public port | To this server | For |
   | --- | --- | --- | --- |
@@ -32,7 +32,7 @@ Control Panel › **NetBird Standby**, administrators only.
   | TCP | 443 | 44621 | management, signal, relay, dashboard |
   | UDP | 3478 | 44622 | STUN |
 
-  The forwards can stay in place: HardyOS drops traffic to those ports (and
+  The forwards can stay in place: HardlineOS drops traffic to those ports (and
   to the standby's containers) unless it has taken over.
 - This server's **public IPv4 address** (and IPv6 if the NetBird name has an
   AAAA record). DNS can point the NetBird name only at this address, so
@@ -46,25 +46,25 @@ Control Panel › **NetBird Standby**, administrators only.
 1. **The VPS and this server.** Enter the NetBird server's name, the VPS's
    SSH address (its public name, or its NetBird address), the public
    address, how often to copy (default every 15 minutes) and the addresses
-   HardyOS connects from (its NetBird address by default; the VPS accepts
-   the key only from them). Save: HardyOS makes its own SSH key; only the
+   HardlineOS connects from (its NetBird address by default; the VPS accepts
+   the key only from them). Save: HardlineOS makes its own SSH key; only the
    system's root helper ever holds its private half.
 2. **Set up the VPS.** Show or download the script and run it on the VPS as
    root:
 
    ```
-   bash hardyos-standby.sh                   # HardyOS may only read
+   bash hardyos-standby.sh                   # HardlineOS may only read
    bash hardyos-standby.sh --allow-handback  # and may fence and hand back
    ```
 
-   It adds the user `hardyos-standby` with exactly one key, HardyOS's,
+   It adds the user `hardyos-standby` with exactly one key, HardlineOS's,
    restricted (`restrict`, `from=`) to a **forced command** that knows five
    verbs: `status`, `snapshot` and, only with `--allow-handback`, `fence`,
    `unfence` and `restore`. Each runs through sudo with exactly that word;
-   nothing else can run on the VPS with HardyOS's key. The script prints the
+   nothing else can run on the VPS with HardlineOS's key. The script prints the
    fingerprint of the key it installed: compare it with
    `sudo hardyctl netbird-standby fingerprint` on this server's console.
-   Paste the host key it prints back into step 1 (HardyOS refuses any other
+   Paste the host key it prints back into step 1 (HardlineOS refuses any other
    host key). **Check the VPS** confirms the connection.
 3. **Install the standby.** NetBird's own images (pinned by digest), the
    same as on the VPS. It is installed **stopped** and stays stopped.
@@ -72,7 +72,7 @@ Control Panel › **NetBird Standby**, administrators only.
    the Hostnames base (`vpn.hardynetworks.net` vs `home.hardynetworks.net`).
    **Look up** the name, check its records (they must be A/AAAA records
    pointing at the VPS), type the name and paste the Cloudflare token again
-   to let HardyOS manage exactly those records. HardyOS remembers what they
+   to let HardlineOS manage exactly those records. HardlineOS remembers what they
    hold, to put them back on hand-back. It can't touch any other name in the
    zone, and it changes this one only during a take-over, only to this
    server's public address.
@@ -90,10 +90,10 @@ Control Panel › **NetBird Standby**, administrators only.
    The console has the other steps too, for when you don't trust the web
    page: `address <ipv4> [ipv6]`, `dns-preview <name>`, `adopt <name> <id>...`
    and `forget-dns`. Pasting the token into the page proves you hold it,
-   but a compromised HardyOS could read it as you paste; after a suspected
+   but a compromised HardlineOS could read it as you paste; after a suspected
    compromise use the console and replace the token in Cloudflare.
 
-From then on HardyOS copies the VPS on schedule: the management database,
+From then on HardlineOS copies the VPS on schedule: the management database,
 the embedded sign-in provider's database, activity events, `config.yaml`
 (with its encryption key, relay secret and setup keys inside the database)
 and Traefik's certificate for the NetBird name (never the Let's Encrypt
@@ -108,11 +108,11 @@ critical alert.
 
 **Take over** (type the NetBird name):
 
-1. HardyOS tries one last copy and otherwise uses the newest saved one. If
+1. HardlineOS tries one last copy and otherwise uses the newest saved one. If
    the VPS answers, the take-over stops unless you ticked that you mean it.
-2. HardyOS **fences** the VPS: it stops its NetBird server (needs
+2. HardlineOS **fences** the VPS: it stops its NetBird server (needs
    `--allow-handback`). That must work when the VPS answers; when it's down
-   it's tried anyway. A fence lasts 2 hours: HardyOS renews it every 20
+   it's tried anyway. A fence lasts 2 hours: HardlineOS renews it every 20
    minutes while it has taken over, and a timer on the VPS starts its
    server again once a fence runs out (if this server is offline that long,
    the VPS serves again on its old copy). Each fence is logged on the VPS
@@ -121,11 +121,11 @@ critical alert.
 3. The copy goes into the stopped standby, which starts.
 4. Its ports open, and this server itself is pointed at the local standby
    (the name resolves to a local address and is forwarded to the standby),
-   so HardyOS's own NetBird client keeps working without the VPS or the
+   so HardlineOS's own NetBird client keeps working without the VPS or the
    router.
 5. The name's A (and AAAA) record is set to this server's public address
    with a 60-second TTL.
-6. HardyOS watches peers reconnect (with Remote Access's NetBird token) and
+6. HardlineOS watches peers reconnect (with Remote Access's NetBird token) and
    shows how many are connected.
 
 Peers hold a long-lived gRPC connection to the management server: a lower
@@ -141,7 +141,7 @@ must be forwarded).
 
 If the VPS runs a newer NetBird than the standby, the page warns, and a
 take-over needs an extra tick: the newer database may not open with the
-older server. Update HardyOS first when you can.
+older server. Update HardlineOS first when you can.
 
 While taken over:
 
@@ -171,7 +171,7 @@ sign-in provider rotates its signing keys every few hours, so after a long
 take-over this is usually needed: read the summary first). Then **Hand back** (type
 the name, tick that the standby's state replaces the VPS's):
 
-1. HardyOS asks the VPS for its status; it must answer, be armed and run at
+1. HardlineOS asks the VPS for its status; it must answer, be armed and run at
    least the standby's NetBird version.
 2. The standby stops.
 3. Its databases go to the VPS's `restore` verb, which checks them (types,
@@ -185,14 +185,14 @@ the name, tick that the standby's state replaces the VPS's):
    `/var/lib/hardyos-standby/root/before-handback-<time>` (newest 5), puts
    them in place (checked again against what was checked) and starts
    netbird-server. If the server doesn't stay up, it puts its own databases
-   back by itself (and leaves the server stopped if it was fenced). HardyOS keeps an encrypted
+   back by itself (and leaves the server stopped if it was fenced). HardlineOS keeps an encrypted
    copy of what it sent until the next good copy.
 4. The name's records go back to exactly what they were (records someone
    changed by hand meanwhile are left alone).
 5. The ports close, this server's local override goes, the staged state is
    removed from the app, and copying resumes.
 
-If the VPS refuses, HardyOS stops it again and starts the standby (the page
+If the VPS refuses, HardlineOS stops it again and starts the standby (the page
 says plainly if two servers may be running). If DNS can't be put back, the
 standby stays stopped and **Hand back** again only finishes.
 
@@ -202,7 +202,7 @@ the take-over is lost.
 
 ## Security
 
-- HardyOS's SSH key never leaves the root helper; the VPS host key is pinned.
+- HardlineOS's SSH key never leaves the root helper; the VPS host key is pinned.
 - The VPS accepts the key only for the forced command, from the configured
   addresses, with no shell, port forwarding or terminal; root on the VPS is
   reached only for the exact verbs. A hand-back also needs a person on the
@@ -238,11 +238,11 @@ the take-over is lost.
   public address or the VPS changed since the name was allowed (above).
 - **"sqlite3 ... is too old"** when running the script: the VPS needs
   sqlite3 3.37 or newer (Debian 12, Ubuntu 22.04 and later have it).
-- **The VPS's server started by itself during a take-over**: HardyOS
+- **The VPS's server started by itself during a take-over**: HardlineOS
   couldn't renew the fence for 2 hours (see its notifications); take over
   again or hand back.
 - **Peers don't reconnect**: check the router forwards from outside
   (`nc -vz <public ip> 443`), that the name resolves to this server
   (`dig +short vpn.example.net`), and the app's logs in the App Store.
 - **The VPS's own logs**: `journalctl -t sudo | grep hardyos` shows each
-  verb HardyOS ran.
+  verb HardlineOS ran.

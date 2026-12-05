@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the HardyOS live/installer ISO in a privileged Debian 13 container.
+# Builds the HardlineOS live/installer ISO in a privileged Debian 13 container.
 # Works in WSL2 (with Docker Desktop or Docker Engine) and on any Linux host.
 #
 # Usage: os/build-iso.sh            (expects dist/hardyos-core_*.deb from `make deb`)
@@ -15,7 +15,7 @@ if ! command -v docker >/dev/null; then
 fi
 
 mkdir -p "$ROOT/dist"
-echo "Building HardyOS $VERSION ISO in $IMAGE (this takes 15-40 minutes)..."
+echo "Building HardlineOS $VERSION ISO in $IMAGE (this takes 15-40 minutes)..."
 docker run --rm --privileged \
   -e VERSION="$VERSION" \
   -v "$ROOT:/src" \

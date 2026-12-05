@@ -1,6 +1,6 @@
-# Clusters of HardyOS servers
+# Clusters of HardlineOS servers
 
-Phase 8. Join three or more HardyOS servers into one cluster: sign in once
+Phase 8. Join three or more HardlineOS servers into one cluster: sign in once
 and manage every server from one desktop, keep VM and app data on one
 storage server, move workloads between servers and restart them elsewhere
 when a server dies. Architecture: [architecture.md](architecture.md#cluster);
@@ -105,7 +105,7 @@ the cluster. This is a job (Log Center shows it).
 The two servers prove to each other that they know the code, binding both
 servers' keys into the proof, so someone in between learns nothing and
 can't swap a key. Before anything is committed the member checks
-everything at once and lists every problem: HardyOS versions at most one
+everything at once and lists every problem: HardlineOS versions at most one
 release apart, a unique hostname, only one storage node, an address on the
 storage network for compute servers; a server without NetBird gets a
 warning (no failover path).
@@ -133,7 +133,7 @@ and deletes the code. `hardyos-witness status` on the VPS shows whether it
 joined and whether it votes.
 
 - **Updating**: make a new script and run it again (members hand out the
-  witness of their own HardyOS version).
+  witness of their own HardlineOS version).
 - **Removing**: Cluster › Witness › **Remove the witness…** (type its
   name), then `sudo sh hardyos-witness.sh --remove` on the VPS.
 
@@ -524,7 +524,7 @@ moves back by itself.
   `cluster.netcheck`) with the first problem, and *shares … again* (info)
   when it's back; sent after two checks in a row agree.
 - *This server stopped following the cluster* (critical): the log holds a
-  change this version doesn't understand. Update HardyOS on this server.
+  change this version doesn't understand. Update HardlineOS on this server.
 - High-availability actions (a server declared dead or isolated,
   recoveries, workloads pending or in error) are recorded as finished jobs
   (`cluster.ha.*`) and in the audit log; so is every step a server runs for

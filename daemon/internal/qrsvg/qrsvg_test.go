@@ -9,7 +9,7 @@ import (
 )
 
 func TestEncode(t *testing.T) {
-	text := "otpauth://totp/HardyOS%20%28nas%29:HOME%5Calice?algorithm=SHA1&digits=6&issuer=HardyOS+%28nas%29&period=30&secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+	text := "otpauth://totp/HardlineOS%20%28nas%29:HOME%5Calice?algorithm=SHA1&digits=6&issuer=HardlineOS+%28nas%29&period=30&secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 	c, err := Encode(text)
 	if err != nil {
 		t.Fatal(err)

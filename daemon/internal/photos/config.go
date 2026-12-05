@@ -8,30 +8,30 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/oidc"
 )
 
-// OAuth is Immich's sign-in with HardyOS.
+// OAuth is Immich's sign-in with HardlineOS.
 type OAuth struct {
 	Issuer       string
 	ClientID     string
 	ClientSecret string
 	// MobileRedirect is Immich's /api/oauth/mobile-redirect at its
 	// published address ("" when it isn't published: the phone app then
-	// can't sign in with HardyOS).
+	// can't sign in with HardlineOS).
 	MobileRedirect string
 	AutoLaunch     bool
 	// AllowInsecure lets Immich use an http:// issuer (tests only).
 	AllowInsecure bool
 }
 
-// Scope is what Immich asks HardyOS's provider for.
+// Scope is what Immich asks HardlineOS's provider for.
 const Scope = "openid email profile " + oidc.ScopePhotos
 
 // ButtonText is the sign-in button on Immich's page.
-const ButtonText = "Sign in with HardyOS"
+const ButtonText = "Sign in with HardlineOS"
 
-// Wanted is the part of Immich's configuration HardyOS keeps. Everything
+// Wanted is the part of Immich's configuration HardlineOS keeps. Everything
 // else stays as Immich's administrators set it.
 type Wanted struct {
-	// OAuth nil turns sign-in with HardyOS off.
+	// OAuth nil turns sign-in with HardlineOS off.
 	OAuth *OAuth
 	// PasswordLogin: Immich's own passwords (always on without OAuth, so no
 	// one is locked out).
@@ -45,7 +45,7 @@ type Wanted struct {
 	ExternalDomain string
 }
 
-// Apply returns cur with HardyOS's part set to w, and the names of the
+// Apply returns cur with HardlineOS's part set to w, and the names of the
 // settings that changed (secrets by name only).
 func Apply(cur map[string]any, w Wanted) (map[string]any, []string) {
 	out := deepCopy(cur)
@@ -84,7 +84,7 @@ func Apply(cur map[string]any, w Wanted) (map[string]any, []string) {
 		set("oauth.tokenEndpointAuthMethod", "client_secret_post")
 		set("oauth.roleClaim", oidc.ClaimPhotosRole)
 		set("oauth.storageLabelClaim", oidc.ClaimStorageLabel)
-		// HardyOS sends no quota claim: the default below applies.
+		// HardlineOS sends no quota claim: the default below applies.
 		set("oauth.storageQuotaClaim", "hardyos_photos_quota")
 		set("oauth.prompt", "")
 		set("oauth.allowInsecureRequests", o.AllowInsecure)
@@ -121,7 +121,7 @@ func Apply(cur map[string]any, w Wanted) (map[string]any, []string) {
 	// Immich's nightly database dumps (into the photos folder's backups/)
 	// are what a backup of the photos folder restores the database from.
 	set("backup.database.enabled", true)
-	// Accounts HardyOS suspends (soft-deletes) wait this long before Immich
+	// Accounts HardlineOS suspends (soft-deletes) wait this long before Immich
 	// deletes them for good: at least a month, never shortened.
 	if d, _ := lookup(out, "user.deleteDelay").(float64); d < MinDeleteDelayDays {
 		set("user.deleteDelay", MinDeleteDelayDays)

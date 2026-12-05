@@ -183,7 +183,7 @@ func TestBackupBrowseRestoreShare(t *testing.T) {
 		t.Fatalf("settings staged: %+v", e.system.staged)
 	}
 	x = e.wait(e.root.StartRestore(ctx, RestoreArgs{Target: tg.ID, Snapshot: sys.Snapshot, Mode: ModeRollback, Confirm: "settings", MaxSchema: 9}))
-	if !strings.Contains(x.Error, "newer HardyOS") {
+	if !strings.Contains(x.Error, "newer HardlineOS") {
 		t.Fatalf("a newer database was staged: %q", x.Error)
 	}
 }

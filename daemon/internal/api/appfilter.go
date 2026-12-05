@@ -12,9 +12,9 @@ import (
 	"strings"
 )
 
-// Per-app request filters: requests HardyOS's proxies (the window proxy
+// Per-app request filters: requests HardlineOS's proxies (the window proxy
 // and the app gateway, the only ways to an app whose port is bound to the
-// server itself) keep away from an app, because HardyOS manages what they
+// server itself) keep away from an app, because HardlineOS manages what they
 // would change (decision 285).
 
 // appFilter returns why a request is refused ("" lets it through). It may
@@ -78,7 +78,7 @@ func webmailFilter(r *http.Request) string {
 	return ""
 }
 
-const webmailRefusal = "Webmail signs you in with your HardyOS sign-in; open Mail from the HardyOS desktop"
+const webmailRefusal = "Webmail signs you in with your HardlineOS sign-in; open Mail from the HardlineOS desktop"
 
 func equalAny(vals []string, want string) bool {
 	for _, v := range vals {
@@ -142,12 +142,12 @@ func requestMethods(r *http.Request) []string {
 	return m
 }
 
-const immichManaged = "HardyOS manages this for Immich (Control Panel > Photos)"
+const immichManaged = "HardlineOS manages this for Immich (Control Panel > Photos)"
 
-// immichFilter keeps people from changing what lets HardyOS tell their
+// immichFilter keeps people from changing what lets HardlineOS tell their
 // Immich accounts apart: their own e-mail address and password (PUT
-// /api/users/me), unlinking their HardyOS sign-in (POST /api/oauth/unlink),
-// and Immich's first sign-up (HardyOS makes Immich's first administrator
+// /api/users/me), unlinking their HardlineOS sign-in (POST /api/oauth/unlink),
+// and Immich's first sign-up (HardlineOS makes Immich's first administrator
 // itself, on the server).
 func immichFilter(r *http.Request) string {
 	writes := false
@@ -162,7 +162,7 @@ func immichFilter(r *http.Request) string {
 	for _, p := range normalPaths(r.URL) {
 		switch p {
 		case "/api/oauth/unlink":
-			return "Your Immich account stays linked to your HardyOS account. " + immichManaged
+			return "Your Immich account stays linked to your HardlineOS account. " + immichManaged
 		case "/api/auth/admin-sign-up":
 			return immichManaged
 		case "/api/users/me":
@@ -175,7 +175,7 @@ func immichFilter(r *http.Request) string {
 }
 
 // immichUserUpdate refuses an update of one's own account that sets an
-// e-mail address or password, or that HardyOS can't read to tell.
+// e-mail address or password, or that HardlineOS can't read to tell.
 func immichUserUpdate(r *http.Request) string {
 	if ce := strings.TrimSpace(r.Header.Get("Content-Encoding")); ce != "" && !strings.EqualFold(ce, "identity") {
 		return immichManaged
@@ -194,9 +194,9 @@ func immichUserUpdate(r *http.Request) string {
 	for k := range m {
 		switch strings.ToLower(k) {
 		case "email":
-			return "Your e-mail address in Immich is your HardyOS one. " + immichManaged
+			return "Your e-mail address in Immich is your HardlineOS one. " + immichManaged
 		case "password":
-			return "Sign in with your HardyOS account; Immich's own password isn't used. " + immichManaged
+			return "Sign in with your HardlineOS account; Immich's own password isn't used. " + immichManaged
 		}
 	}
 	return ""

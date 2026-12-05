@@ -235,7 +235,7 @@ func TestConfirmWhenHealthy(t *testing.T) {
 
 	// A result is reported once.
 	stub.status.Pending = nil
-	stub.status.Last = &update.Result{OK: false, Version: "0.3.0", Message: "HardyOS 0.3.0 didn't start correctly", At: time.Now()}
+	stub.status.Last = &update.Result{OK: false, Version: "0.3.0", Message: "HardlineOS 0.3.0 didn't start correctly", At: time.Now()}
 	svc.ConfirmWhenHealthy(ctx, 0)
 	svc.ConfirmWhenHealthy(ctx, 0)
 	center := &notify.Center{DB: db}
@@ -256,7 +256,7 @@ func TestConfirmWhenHealthy(t *testing.T) {
 
 func TestUpdateCheckAPI(t *testing.T) {
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"tag_name":"v0.2.0","name":"HardyOS 0.2.0","body":"notes","html_url":"https://github.com/x","published_at":"2026-10-26T12:00:00Z",
+		_, _ = w.Write([]byte(`{"tag_name":"v0.2.0","name":"HardlineOS 0.2.0","body":"notes","html_url":"https://github.com/x","published_at":"2026-10-26T12:00:00Z",
 			"assets":[{"name":"hardyos-0.2.0-amd64.hupd","browser_download_url":"https://github.com/HARDYOS/HARDYOS/releases/download/v0.2.0/hardyos-0.2.0-amd64.hupd","size":5}]}`))
 	}))
 	defer gh.Close()

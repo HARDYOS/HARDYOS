@@ -32,13 +32,13 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/rootfile"
 )
 
-// Game streaming set up by HardyOS (decisions 400-409, docs/plans/streaming.md).
+// Game streaming set up by HardlineOS (decisions 400-409, docs/plans/streaming.md).
 //
 // A gaming VM's unattended Windows install can also install Sunshine and a
 // virtual display driver at the first sign-in. Root downloads both into
 // the pool's catalog store (pinned by version and SHA-256, catalog.go),
 // and puts them on a per-VM read-only disc (HARDYOS_STREAM) together with
-// a setup script HardyOS ships, the Sunshine web UI account hardyd chose
+// a setup script HardlineOS ships, the Sunshine web UI account hardyd chose
 // (a random password hardyd keeps sealed) and a TLS key and certificate
 // root made for this VM's Sunshine. hardyd pins that certificate whenever
 // it talks to Sunshine's API (pairing), so nothing else on the network can
@@ -53,7 +53,7 @@ type Streaming struct {
 	// Remote publishes Sunshine's streaming ports to NetBird peers
 	// (streamfwd.go). Changed only with vms.streaming.publish.
 	Remote bool `json:"remote"`
-	// Sunshine: HardyOS installed and set up Sunshine in the VM.
+	// Sunshine: HardlineOS installed and set up Sunshine in the VM.
 	Sunshine bool `json:"sunshine,omitempty"`
 	// User is the Sunshine web UI account (its password is hardyd's,
 	// sealed); CertSHA256 the SHA-256 of Sunshine's certificate (DER).
@@ -68,7 +68,7 @@ type Streaming struct {
 	// Slot is the port set the VM's Sunshine uses (ports.StreamingSlot;
 	// 0: Sunshine's standard ports), given when it is published
 	// (decision 506). AllSlots: its firewall rule keeps every slot's web
-	// UI port to the HardyOS server (set up since decision 506); a VM set
+	// UI port to the HardlineOS server (set up since decision 506); a VM set
 	// up before can use slot 0 only.
 	Slot     int  `json:"slot,omitempty"`
 	AllSlots bool `json:"allSlots,omitempty"`
@@ -99,7 +99,7 @@ const (
 	// StreamingLabel is the disc's volume label; the hook finds the disc
 	// by it, never by a drive letter.
 	StreamingLabel = "HARDYOS_STREAM"
-	// SunshineUser is the web UI account HardyOS makes.
+	// SunshineUser is the web UI account HardlineOS makes.
 	SunshineUser = "hardyos"
 )
 
@@ -110,7 +110,7 @@ var githubHosts = []string{"github.com", "release-assets.githubusercontent.com",
 var streamingCatalog = []CatalogImage{
 	{
 		ID: CatalogSunshine, Name: "Sunshine " + SunshineVersion + " for Windows (LizardByte)", Kind: "file",
-		Hosts: githubHosts, Verified: "SHA-256 pinned in HardyOS",
+		Hosts: githubHosts, Verified: "SHA-256 pinned in HardlineOS",
 		Files: map[string]CatalogFile{
 			"x86_64": {
 				URL:    "https://github.com/LizardByte/Sunshine/releases/download/" + SunshineVersion + "/Sunshine-Windows-AMD64-installer.msi",
@@ -126,7 +126,7 @@ var streamingCatalog = []CatalogImage{
 	},
 	{
 		ID: CatalogVDD, Name: "Virtual Display Driver " + VDDVersion + " (VirtualDrivers, MIT)", Kind: "file",
-		Hosts: githubHosts, Verified: "SHA-256 pinned in HardyOS",
+		Hosts: githubHosts, Verified: "SHA-256 pinned in HardlineOS",
 		Files: map[string]CatalogFile{
 			// The project calls its x64 driver package "x86".
 			"x86_64": {
@@ -145,7 +145,7 @@ var streamingCatalog = []CatalogImage{
 
 // StreamingCommand runs the setup script from the one drive labelled
 // HARDYOS_STREAM (none or two: nothing runs), only if the script's SHA-256
-// is the one HardyOS made for this architecture.
+// is the one HardlineOS made for this architecture.
 func StreamingCommand(scriptSHA256 string) string {
 	return `powershell -NoProfile -ExecutionPolicy Bypass -Command "$v = @(Get-Volume | Where-Object { $_.DriveType -eq 'CD-ROM' -and $_.FileSystemLabel -eq '` + StreamingLabel +
 		`' }); if ($v.Count -eq 1) { $f = $v[0].DriveLetter + ':\setup.ps1'; if ((Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash -eq '` + scriptSHA256 + `') { & $f } }"`
@@ -166,7 +166,7 @@ func init() {
 			return nil
 		}
 		sum := sha256.Sum256(script)
-		return []LogonCommand{{Description: "Game streaming: Sunshine and a virtual display (HardyOS)", CommandLine: StreamingCommand(hex.EncodeToString(sum[:]))}}
+		return []LogonCommand{{Description: "Game streaming: Sunshine and a virtual display (HardlineOS)", CommandLine: StreamingCommand(hex.EncodeToString(sum[:]))}}
 	})
 }
 
@@ -193,7 +193,7 @@ func (st *Streaming) problems(s *Spec) []string {
 		p = append(p, "the Sunshine certificate's fingerprint isn't a SHA-256")
 	}
 	if st.Sunshine && s.OS != "windows" {
-		p = append(p, "HardyOS sets Sunshine up in Windows VMs only")
+		p = append(p, "HardlineOS sets Sunshine up in Windows VMs only")
 	}
 	if len(st.Peers) > MaxStreamPeers {
 		p = append(p, fmt.Sprintf("game streaming goes to at most %d NetBird devices", MaxStreamPeers))
@@ -209,7 +209,7 @@ func (st *Streaming) problems(s *Spec) []string {
 		}
 	}
 	if !ports.ValidStreamingSlot(st.Slot) || (st.Slot != 0 && !st.AllSlots) {
-		p = append(p, "the VM's game streaming ports aren't one of HardyOS's port sets")
+		p = append(p, "the VM's game streaming ports aren't one of HardlineOS's port sets")
 	}
 	return p
 }
@@ -232,7 +232,7 @@ func (s *Spec) HasStreamingMedia() bool {
 	return false
 }
 
-// StreamingSetUp reports a VM whose Sunshine HardyOS set up.
+// StreamingSetUp reports a VM whose Sunshine HardlineOS set up.
 func (s *Spec) StreamingSetUp() bool { return s.Streaming != nil && s.Streaming.Sunshine }
 
 func streamingPath(s *Spec) string {
@@ -271,10 +271,10 @@ func streamingNIC(s *Spec) (NIC, error) {
 func (m *Manager) prepareStreaming(ctx context.Context, s *Spec, password string) (*streamKit, error) {
 	if !s.StreamingSetUp() {
 		if s.HasStreamingMedia() {
-			return nil, Problems{"the streaming disc only comes with game streaming set up by HardyOS"}
+			return nil, Problems{"the streaming disc only comes with game streaming set up by HardlineOS"}
 		}
 		if s.Unattend != nil && slices.Contains(s.Unattend.Hooks, StreamingHook) {
-			return nil, Problems{"the Sunshine first-logon step only comes with game streaming set up by HardyOS"}
+			return nil, Problems{"the Sunshine first-logon step only comes with game streaming set up by HardlineOS"}
 		}
 		if s.Streaming != nil {
 			s.Streaming = nil // the rest is root's to set
@@ -283,7 +283,7 @@ func (m *Manager) prepareStreaming(ctx context.Context, s *Spec, password string
 	}
 	var p Problems
 	if s.OS != "windows" || s.Unattend == nil {
-		p = append(p, "HardyOS sets Sunshine up during an unattended Windows install; turn on Install by itself")
+		p = append(p, "HardlineOS sets Sunshine up during an unattended Windows install; turn on Install by itself")
 	}
 	if _, err := streamingNIC(s); err != nil {
 		p = append(p, err.(Problems)...)
@@ -394,7 +394,7 @@ type SetupScriptVars struct {
 	SunshineVersion, SunshineFile, SunshineSHA256 string
 	VDDVersion, VDDFile, VDDSHA256                string
 	// WebUIPorts are every streaming port set's web UI port (filled by
-	// SetupScript): the firewall rule keeps each to the HardyOS server,
+	// SetupScript): the firewall rule keeps each to the HardlineOS server,
 	// so the VM may later be given any set (decision 506).
 	WebUIPorts string
 }

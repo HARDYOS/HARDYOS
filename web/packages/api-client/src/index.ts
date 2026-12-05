@@ -314,7 +314,7 @@ export type FileBackupVersion = S["FileBackupVersion"];
 export type InstallRestore = S["InstallRestore"];
 export type InstallBackupVersion = S["InstallBackupVersion"];
 
-// Replication between HardyOS servers (phase 6 part B).
+// Replication between HardlineOS servers (phase 6 part B).
 export type ReplicationKind = S["ReplicationKind"];
 export type ReplicationItem = S["ReplicationItem"];
 export type ReplicationLocalItem = S["ReplicationLocalItem"];
@@ -331,7 +331,7 @@ export type ReplicationPairing = S["ReplicationPairing"];
 export type ReplicationPairingCode = S["ReplicationPairingCode"];
 export type ReplicationSource = S["ReplicationSource"];
 export type ReplicationReceive = S["ReplicationReceive"];
-// Photos: Immich set up by HardyOS (phase 7 part C)
+// Photos: Immich set up by HardlineOS (phase 7 part C)
 export type PhotosInfo = S["PhotosInfo"];
 export type PhotosSettings = S["PhotosSettings"];
 export type PhotosLibrary = S["PhotosLibrary"];

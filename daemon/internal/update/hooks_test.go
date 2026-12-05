@@ -38,7 +38,7 @@ func TestFailingHookKeepsCurrentVersion(t *testing.T) {
 		return errors.New("the NVIDIA driver couldn't be built for the new version's kernel 6.12.2")
 	}}}
 	_, err := w.u.Stage(ctx, w.upload("0.2.0"))
-	if err == nil || !strings.Contains(err.Error(), "Rebuilding the NVIDIA driver: the NVIDIA driver couldn't be built for the new version's kernel 6.12.2; HardyOS stays on the current version") {
+	if err == nil || !strings.Contains(err.Error(), "Rebuilding the NVIDIA driver: the NVIDIA driver couldn't be built for the new version's kernel 6.12.2; HardlineOS stays on the current version") {
 		t.Fatalf("stage: %v", err)
 	}
 	if !w.has("zfs destroy -r rpool/ROOT/hardyos-0.2.0") {

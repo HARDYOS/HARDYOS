@@ -64,7 +64,7 @@ export function Photos() {
   const header = (
     <PageHeader
       title="Photos"
-      subtitle="Immich backs up everyone's phones and shows their photos on the desktop. HardyOS sets it up: sign-in with HardyOS, a library per person, the family library and the photos already on the server."
+      subtitle="Immich backs up everyone's phones and shows their photos on the desktop. HardlineOS sets it up: sign-in with HardlineOS, a library per person, the family library and the photos already on the server."
       actions={
         <div className="row" style={{ gap: 8 }}>
           <Button onClick={() => sync.mutate()} busy={sync.isPending || busy} disabled={!st?.installed}>
@@ -104,7 +104,7 @@ export function Photos() {
         <Alert key={i} tone="bad" title={errorMessage(e)} />
       ))}
       {job.data?.state === "failed" && <Alert tone="bad" title="Setting Immich up failed">{job.data.error}</Alert>}
-      {st?.incident && <Alert tone="bad" title="Security: Immich has an administrator HardyOS didn't make">{st.incident}</Alert>}
+      {st?.incident && <Alert tone="bad" title="Security: Immich has an administrator HardlineOS didn't make">{st.incident}</Alert>}
       {st?.problem && !st.needsLink && !st.incident && <Alert tone={st.catalog ? "bad" : "warn"} title={st.problem} />}
       {problems.map((p) => (
         <Alert key={p} tone="warn" title={p} />
@@ -114,7 +114,7 @@ export function Photos() {
         <Card title="Link Immich">
           <div className="stack">
             <p className="small muted">
-              This Immich was set up before Photos and already has an administrator. In Immich, as that administrator, open Account Settings › API Keys, make a key with all permissions, and paste it here. HardyOS keeps it sealed and uses it to set Immich up.
+              This Immich was set up before Photos and already has an administrator. In Immich, as that administrator, open Account Settings › API Keys, make a key with all permissions, and paste it here. HardlineOS keeps it sealed and uses it to set Immich up.
             </p>
             <Field label="Immich API key">
               {(id) => <TextInput id={id} type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" spellCheck={false} />}
@@ -130,19 +130,19 @@ export function Photos() {
 
       <Card
         title="Sign-in"
-        actions={st ? <Badge tone={st.sso.active ? "good" : set.sso ? "warn" : "neutral"}>{st.sso.active ? "With HardyOS" : "Immich passwords"}</Badge> : undefined}
+        actions={st ? <Badge tone={st.sso.active ? "good" : set.sso ? "warn" : "neutral"}>{st.sso.active ? "With HardlineOS" : "Immich passwords"}</Badge> : undefined}
       >
         <div className="stack">
           <Toggle
-            label="Sign in with HardyOS"
-            description="Everyone uses their HardyOS account in Immich, on the web and in the phone app. Immich makes each person's account at their first sign-in; HardyOS administrators are Immich administrators."
+            label="Sign in with HardlineOS"
+            description="Everyone uses their HardlineOS account in Immich, on the web and in the phone app. Immich makes each person's account at their first sign-in; HardlineOS administrators are Immich administrators."
             checked={set.sso}
             onChange={(on) => edit({ sso: on })}
           />
           {set.sso && (
             <>
-              <Toggle label="Also allow Immich passwords" description="Keep Immich's own e-mail and password sign-in next to HardyOS's." checked={set.passwordLogin} onChange={(on) => edit({ passwordLogin: on })} />
-              <Toggle label="Go straight to HardyOS's sign-in" description="Immich's sign-in page opens HardyOS's at once." checked={set.autoLaunch} onChange={(on) => edit({ autoLaunch: on })} />
+              <Toggle label="Also allow Immich passwords" description="Keep Immich's own e-mail and password sign-in next to HardlineOS's." checked={set.passwordLogin} onChange={(on) => edit({ passwordLogin: on })} />
+              <Toggle label="Go straight to HardlineOS's sign-in" description="Immich's sign-in page opens HardlineOS's at once." checked={set.autoLaunch} onChange={(on) => edit({ autoLaunch: on })} />
             </>
           )}
           {st?.sso.why && <Alert tone="warn" title={st.sso.why} />}
@@ -169,7 +169,7 @@ export function Photos() {
           {st?.publishedUrl ? (
             <p className="small">
               In the Immich app, use the server address <span className="mono">{st.publishedUrl}</span>
-              {st.sso.active ? " and Sign in with HardyOS." : "."}
+              {st.sso.active ? " and Sign in with HardlineOS." : "."}
             </p>
           ) : (
             <p className="small muted">Phones reach Immich at its HTTPS address once it's published (Immich only listens on the server itself).</p>
@@ -268,7 +268,7 @@ export function Photos() {
                 </span>
                 <span className="row" style={{ gap: 6 }}>
                   {p.flag && <Badge tone={p.flag.startsWith("restored") ? "good" : "warn"}>{p.flag}</Badge>}
-                  <Badge tone={p.linked ? "good" : "neutral"}>{p.linked ? "Signs in with HardyOS" : "Not signed in yet"}</Badge>
+                  <Badge tone={p.linked ? "good" : "neutral"}>{p.linked ? "Signs in with HardlineOS" : "Not signed in yet"}</Badge>
                 </span>
               </div>
             ))}
@@ -300,7 +300,7 @@ export function Photos() {
             void qc.invalidateQueries({ queryKey: ["photos"] });
           }}
         >
-          Immich goes on the internet at its own address under your base domain, with its own sign-in in front (the phone app can't get past another one). With sign-in with HardyOS on, that's your HardyOS account. Anyone can reach Immich's sign-in page.
+          Immich goes on the internet at its own address under your base domain, with its own sign-in in front (the phone app can't get past another one). With sign-in with HardlineOS on, that's your HardlineOS account. Anyone can reach Immich's sign-in page.
         </ConfirmDialog>
       )}
     </>

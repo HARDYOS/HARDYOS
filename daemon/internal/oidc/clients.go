@@ -32,7 +32,7 @@ const (
 	KindPublic = "public"
 )
 
-// Client is an app allowed to sign people in through HardyOS.
+// Client is an app allowed to sign people in through HardlineOS.
 type Client struct {
 	ID                     string   `json:"id"`
 	Name                   string   `json:"name"`
@@ -46,7 +46,7 @@ type Client struct {
 	// use, such as NetBird) skip the consent screen.
 	FirstParty bool   `json:"firstParty"`
 	Preset     string `json:"preset"`
-	// ManagedBy is set for clients another part of HardyOS keeps (Remote
+	// ManagedBy is set for clients another part of HardlineOS keeps (Remote
 	// Access); administrators see them but change them there.
 	ManagedBy string `json:"managedBy"`
 	Disabled  bool   `json:"disabled"`
@@ -255,7 +255,7 @@ func (c *Clients) delete(ctx context.Context, id string) error {
 	return nil
 }
 
-// Ensure keeps a client for another part of HardyOS (Remote Access asks for
+// Ensure keeps a client for another part of HardlineOS (Remote Access asks for
 // one per use, "public app sign-in" for example), keyed by key: it's
 // created the first time, with a secret that is returned only then, and
 // its name, redirect URIs and allowed groups are brought up to date on
@@ -362,13 +362,13 @@ func boolInt(b bool) int {
 
 var groupRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,14}\\[^\\/:*?"<>|\x00-\x1f]{1,64}$`)
 
-// maxManagedURIs bounds a client HardyOS keeps itself (one redirect URI per
+// maxManagedURIs bounds a client HardlineOS keeps itself (one redirect URI per
 // published app at the app gateway).
 const maxManagedURIs = 1000
 
 // normalize checks a spec and returns it cleaned up. A managed client (kept
 // with Ensure) may have more than 20 redirect URIs (one per published app)
-// and none at all (no app asks for HardyOS sign-in: it then signs nobody in).
+// and none at all (no app asks for HardlineOS sign-in: it then signs nobody in).
 func normalize(s ClientSpec, managed bool) (ClientSpec, error) {
 	var problems []string
 	s.Name = strings.TrimSpace(s.Name)

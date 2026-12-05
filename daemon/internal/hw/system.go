@@ -26,7 +26,7 @@ type Memory struct {
 	ECC *bool `json:"ecc"`
 }
 
-// PCIDevice is a PCI device relevant to HardyOS (GPUs, for passthrough and acceleration).
+// PCIDevice is a PCI device relevant to HardlineOS (GPUs, for passthrough and acceleration).
 type PCIDevice struct {
 	Address    string `json:"address"` // 0000:01:00.0
 	Class      string `json:"class"`   // 0x030000

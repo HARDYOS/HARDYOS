@@ -73,7 +73,7 @@ func TestSyncTiesMailboxesToTheAccount(t *testing.T) {
 	}
 }
 
-// A mailbox whose account was deleted, from before HardyOS knew GUIDs, is
+// A mailbox whose account was deleted, from before HardlineOS knew GUIDs, is
 // never restored to whoever takes the name next.
 func TestSyncDoesntRestoreUnverifiedMailbox(t *testing.T) {
 	s, _ := newSvc(t)

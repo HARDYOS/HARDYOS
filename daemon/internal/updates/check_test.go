@@ -46,7 +46,7 @@ func TestCompareVersions(t *testing.T) {
 
 const releaseJSON = `{
   "tag_name": "v0.2.0",
-  "name": "HardyOS 0.2.0",
+  "name": "HardlineOS 0.2.0",
   "body": "Network settings and automatic update checks.",
   "html_url": "https://github.com/HARDYOS/HARDYOS/releases/tag/v0.2.0",
   "draft": false,

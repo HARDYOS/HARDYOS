@@ -3,7 +3,7 @@ package vms
 import "runtime"
 
 // ArchInfo is what the domain XML needs to know about the server's CPU
-// architecture. HardyOS's code is architecture-neutral (decision 2): the
+// architecture. HardlineOS's code is architecture-neutral (decision 2): the
 // differences between architectures are data, chosen at run time.
 type ArchInfo struct {
 	// Arch is libvirt's name (x86_64, aarch64).

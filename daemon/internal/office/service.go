@@ -1,11 +1,11 @@
-// Package office connects HardyOS to an OnlyOffice Document Server
+// Package office connects HardlineOS to an OnlyOffice Document Server
 // (phase 7 part B, docs/office.md, decisions 250-262): it opens files from
 // shared folders and homes in the editor, hands the Document Server each
 // file through a one-time URL bound to that file and person, and writes
 // every save back as the person who made the last change, through the file
 // worker (so the kernel checks their permissions), never as hardyd.
 //
-// The Document Server is a HardyOS-managed Docker app that listens on
+// The Document Server is a HardlineOS-managed Docker app that listens on
 // 127.0.0.1 only. Browsers reach it through hardyd's proxy (Proxy) on an
 // origin of its own; it reaches hardyd on an internal listener
 // (InternalHandler) for downloads and save callbacks. Everything between
@@ -83,7 +83,7 @@ type Files interface {
 type AuditEvent struct {
 	Action, Target, Detail string
 	Outcome                audit.Outcome
-	// Participant is who it was done for (nil: HardyOS itself).
+	// Participant is who it was done for (nil: HardlineOS itself).
 	Participant *Participant
 }
 

@@ -1,5 +1,5 @@
 [Unit]
-Description=HardyOS SFTP sign-in socket (sshd's PAM asks hardyd)
+Description=HardlineOS SFTP sign-in socket (sshd's PAM asks hardyd)
 Documentation=https://github.com/HARDYOS/HARDYOS/blob/main/docs/file-sharing.md
 # Decisions 514-516: for a domain account's SFTP sign-in, sshd's PAM stack
 # runs `hardyctl pam-sftp` (pam_exec, as root), which asks hardyd over this

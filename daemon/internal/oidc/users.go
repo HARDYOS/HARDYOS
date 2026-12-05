@@ -20,7 +20,7 @@ import (
 
 // Why a person can't sign in to an app.
 var (
-	ErrLocalAccountsOff = errors.New("HardyOS accounts can't sign in to apps here; sign in with your domain account (DOMAIN\\name)")
+	ErrLocalAccountsOff = errors.New("HardlineOS accounts can't sign in to apps here; sign in with your domain account (DOMAIN\\name)")
 	ErrNotInGroups      = errors.New("your account isn't in a group allowed to use this app; ask an administrator")
 	ErrNoSubject        = errors.New("the domain controller on this server isn't answering, so your account can't be confirmed; try again in a moment")
 )
@@ -386,7 +386,7 @@ func (p *Provider) fillUserinfo(ctx context.Context, info *oidc.UserInfo, u *aut
 		label := StorageLabel(short)
 		info.AppendClaims(ClaimPhotosRole, role)
 		info.AppendClaims(ClaimStorageLabel, label)
-		// Only HardyOS's own accounts get a placeholder: a domain account
+		// Only HardlineOS's own accounts get a placeholder: a domain account
 		// without an address has none (Immich then refuses it), so a
 		// placeholder can never name one account in one place and another
 		// elsewhere.
@@ -398,22 +398,22 @@ func (p *Provider) fillUserinfo(ctx context.Context, info *oidc.UserInfo, u *aut
 }
 
 // PlaceholderDomain is the domain of placeholder addresses. Addresses
-// HardyOS gives its own Immich accounts are in other .invalid domains, so
+// HardlineOS gives its own Immich accounts are in other .invalid domains, so
 // no placeholder can be one of them.
 const PlaceholderDomain = "local.hardyos.invalid"
 
-// PlaceholderEmail is the address a HardyOS account without one has in
+// PlaceholderEmail is the address a HardlineOS account without one has in
 // apps that need an address to tell people apart (Immich):
 // <label>@local.hardyos.invalid (.invalid never resolves, RFC 2606).
 func PlaceholderEmail(label string) string { return label + "@" + PlaceholderDomain }
 
-// reservedLabels are storage labels of HardyOS's own Immich accounts and
+// reservedLabels are storage labels of HardlineOS's own Immich accounts and
 // Immich's first administrator.
 var reservedLabels = map[string]bool{"admin": true, "family": true, "user": true}
 
 // StorageLabel turns an account's short name into a folder name: lower
 // case letters, digits, '.', '_' and '-' (anything else becomes '-'), at
-// most 64 characters, never starting or ending with '.'. Labels HardyOS's
+// most 64 characters, never starting or ending with '.'. Labels HardlineOS's
 // own accounts use (admin, family, hardyos*, unlinked*) get a "u-" prefix.
 func StorageLabel(short string) string {
 	l := storageLabel(short)

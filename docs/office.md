@@ -1,6 +1,6 @@
 # Office: documents, spreadsheets, presentations and notes
 
-HardyOS opens Word, Excel and PowerPoint files (and their OpenDocument
+HardlineOS opens Word, Excel and PowerPoint files (and their OpenDocument
 cousins, CSV and plain text) in an editor window on the desktop. Several
 people can edit one file at once, with comments and tracked changes, and
 every save goes back into the shared folder as the person who made it.
@@ -11,10 +11,10 @@ Phase 7 part B. Decisions 250-262; the design is in
 
 ## Turning it on
 
-Control Panel › Office › **Turn on the office suite**. HardyOS installs the
+Control Panel › Office › **Turn on the office suite**. HardlineOS installs the
 OnlyOffice Document Server (Community Edition 9.4, about 1.5 GB to download;
 4 GB of memory recommended) from its own app catalog, gives it a secret only
-HardyOS and the Document Server know, starts it and waits until it answers.
+HardlineOS and the Document Server know, starts it and waits until it answers.
 The first start takes a few minutes. If no app is installed yet, choose the
 pool apps go on.
 
@@ -23,7 +23,7 @@ it, with its logs, updates and snapshots), but it's installed and set up
 only from Control Panel › Office: the App Store refuses to install it on
 its own, and its secret can't be changed from the app's settings.
 
-**Turn off** stops it (its data stays). While people are editing, HardyOS
+**Turn off** stops it (its data stays). While people are editing, HardlineOS
 asks first: what they haven't saved is lost.
 
 Settings:
@@ -63,7 +63,7 @@ people opening "plan.docx" in their own Home edit two different files.
 ### Working together
 
 Everyone who opens the same file while it's open joins the same editing
-session: you see each other's cursors and names (HardyOS display names;
+session: you see each other's cursors and names (HardlineOS display names;
 people from share links show as "Name (guest)"), changes appear as they're
 typed, and comments, chat and tracked changes (Review tab) work as in
 OnlyOffice. The editor saves on its own a few seconds after the last person

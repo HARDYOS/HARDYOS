@@ -1,7 +1,7 @@
 package api
 
 // Control Panel › NetBird Standby (docs/netbird-standby.md, decisions
-// 420-429): a stopped copy of the VPS's NetBird server that HardyOS keeps in
+// 420-429): a stopped copy of the VPS's NetBird server that HardlineOS keeps in
 // sync and can take over by hand. Every change is an administrator's job,
 // audited; root holds the VPS key and the copies.
 
@@ -303,7 +303,7 @@ func (s *Server) handleNBStandbySettings(w http.ResponseWriter, r *http.Request,
 type NBStandbyScript struct {
 	Script   string `json:"script"`
 	FileName string `json:"fileName"`
-	// Fingerprint of HardyOS's key, to compare with what the VPS script
+	// Fingerprint of HardlineOS's key, to compare with what the VPS script
 	// prints and with 'hardyctl netbird-standby fingerprint' on the console.
 	Fingerprint string `json:"fingerprint"`
 }
@@ -362,7 +362,7 @@ func (s *Server) handleNBStandbyInstall(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if st.Mode == nbstandby.ModeTakenOver {
-		writeError(w, http.StatusConflict, "taken_over", "HardyOS has taken over: hand back first")
+		writeError(w, http.StatusConflict, "taken_over", "HardlineOS has taken over: hand back first")
 		return
 	}
 	s.submit(w, r, u, JobKindNBStandbyInstall, "Install the NetBird standby (stopped)", req, "netbird.standby.install", st.Hostname, nil)
@@ -382,7 +382,7 @@ func (s *Server) handleNBStandbySync(w http.ResponseWriter, r *http.Request, u *
 		return
 	}
 	if st.Mode == nbstandby.ModeTakenOver {
-		writeError(w, http.StatusConflict, "taken_over", "HardyOS has taken over: there is nothing to sync until hand-back")
+		writeError(w, http.StatusConflict, "taken_over", "HardlineOS has taken over: there is nothing to sync until hand-back")
 		return
 	}
 	s.submit(w, r, u, JobKindNBStandbySync, "Copy the VPS's NetBird server", nbsSyncParams{}, "netbird.standby.sync", st.Hostname, nil)
@@ -451,7 +451,7 @@ func (s *Server) handleNBStandbyDNSAdopt(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if cfdns.Normalize(req.Confirm) != name {
-		writeError(w, http.StatusBadRequest, "confirm_required", "type the name to let HardyOS change its records")
+		writeError(w, http.StatusBadRequest, "confirm_required", "type the name to let HardlineOS change its records")
 		return
 	}
 	if len(req.IDs) == 0 || len(req.IDs) > 8 {
@@ -468,7 +468,7 @@ func (s *Server) handleNBStandbyDNSAdopt(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusBadRequest, "token_required", "paste the Cloudflare token again (the one saved in Control Panel › Hostnames)")
 		return
 	}
-	s.submit(w, r, u, JobKindNBStandbyDNS, "Let HardyOS manage "+name+" in Cloudflare",
+	s.submit(w, r, u, JobKindNBStandbyDNS, "Let HardlineOS manage "+name+" in Cloudflare",
 		nbsDNSParams{Action: "adopt", Name: name, Confirm: name, IDs: req.IDs, TokenRef: jobSecrets.put(strings.TrimSpace(req.Token))},
 		"netbird.standby.dns.adopt", name, nil)
 }
@@ -487,12 +487,12 @@ func (s *Server) handleNBStandbyDNSForget(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if st, err := s.nbsRootStatus(r.Context()); err == nil && st.Mode == nbstandby.ModeTakenOver {
-		writeError(w, http.StatusConflict, "taken_over", "HardyOS has taken over: hand back first")
+		writeError(w, http.StatusConflict, "taken_over", "HardlineOS has taken over: hand back first")
 		return
 	}
 	d, _ := s.nbsDNS(r.Context(), "")
 	if d.Name == "" || cfdns.Normalize(req.Confirm) != d.Name {
-		writeError(w, http.StatusBadRequest, "confirm_required", "type the name to stop HardyOS managing it")
+		writeError(w, http.StatusBadRequest, "confirm_required", "type the name to stop HardlineOS managing it")
 		return
 	}
 	if !validTokenShape(req.Token) {
@@ -519,12 +519,12 @@ func (s *Server) handleNBStandbyDNSRebind(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if st, err := s.nbsRootStatus(r.Context()); err == nil && st.Mode == nbstandby.ModeTakenOver {
-		writeError(w, http.StatusConflict, "taken_over", "HardyOS has taken over: hand back first")
+		writeError(w, http.StatusConflict, "taken_over", "HardlineOS has taken over: hand back first")
 		return
 	}
 	d, _ := s.nbsDNS(r.Context(), "")
 	if d.Name == "" {
-		writeError(w, http.StatusBadRequest, "no_name", "HardyOS doesn't manage a standby name")
+		writeError(w, http.StatusBadRequest, "no_name", "HardlineOS doesn't manage a standby name")
 		return
 	}
 	if !validTokenShape(req.Token) {
@@ -603,7 +603,7 @@ func (s *Server) handleNBStandbyHandback(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if st.Mode != nbstandby.ModeTakenOver {
-		writeError(w, http.StatusConflict, "not_taken_over", "HardyOS hasn't taken over")
+		writeError(w, http.StatusConflict, "not_taken_over", "HardlineOS hasn't taken over")
 		return
 	}
 	if strings.ToLower(strings.TrimSpace(req.Confirm)) != st.Hostname || !req.AcceptSplitBrain {
@@ -632,7 +632,7 @@ func (s *Server) handleNBStandbyForget(w http.ResponseWriter, r *http.Request, u
 		return
 	}
 	if st.Mode == nbstandby.ModeTakenOver {
-		writeError(w, http.StatusConflict, "taken_over", "HardyOS has taken over: hand back first")
+		writeError(w, http.StatusConflict, "taken_over", "HardlineOS has taken over: hand back first")
 		return
 	}
 	if st.Hostname != "" && strings.ToLower(strings.TrimSpace(req.Confirm)) != st.Hostname {
@@ -941,7 +941,7 @@ func (b *privStandby) DNSSet(ctx context.Context, typ, content string) error {
 		return err
 	}
 	if name == "" {
-		return errors.New("HardyOS doesn't manage the NetBird server's name")
+		return errors.New("HardlineOS doesn't manage the NetBird server's name")
 	}
 	return b.call(ctx, priv.OpDNSRecordSet, priv.DNSRecordSetArgs{Name: name, Type: typ, Content: content, TTL: 60}, nil)
 }

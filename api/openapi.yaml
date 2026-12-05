@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: HardyOS API
+  title: HardlineOS API
   version: 0.1.0
   description: |
     The hardyd control-plane API. The web desktop, hardyctl and apps all use it.
@@ -114,7 +114,7 @@ paths:
       operationId: login
       summary: Sign in
       description: |
-        Local HardyOS accounts sign in with their username. When this server
+        Local HardlineOS accounts sign in with their username. When this server
         has a domain, domain accounts sign in as `alice`, `HOME\alice` or
         `alice@home.example.net` (a local account wins for a bare name); the
         password is checked by Kerberos with the domain controller this
@@ -2818,7 +2818,7 @@ paths:
   # ---- files API (consumed by File Manager; owned by part C) -------------
   # docs/plans/file-sharing.md section 3.
   # Files are read and written as the signed-in person (domain accounts as
-  # themselves, HardyOS administrators as hardyos-files). HardyOS accounts
+  # themselves, HardlineOS administrators as hardyos-files). HardlineOS accounts
   # that aren't administrators get 403 no_access. Paths are inside the
   # share, "/" separated, no leading slash; "" is its top. The share id
   # "~home" is the person's home folder. Errors: 404 not_found, 403
@@ -3705,10 +3705,10 @@ paths:
       operationId: setUpDomainAdminsGroup
       summary: Create the HardyOS Admins group and record its SID (runs as a job)
       description: |
-        Members of the recorded group are HardyOS administrators, by SID, so
+        Members of the recorded group are HardlineOS administrators, by SID, so
         renaming it doesn't matter and another group given its name grants
         nothing. When a group called HardyOS Admins already exists that
-        HardyOS didn't record, the answer is 409 `admins_group_exists`
+        HardlineOS didn't record, the answer is 409 `admins_group_exists`
         (the message lists its members) unless `adopt` is true, after an
         administrator checked them. 409 `admins_group_recorded` when it's
         already set up. The job's result is a DomainAdminsGroup.
@@ -3748,7 +3748,7 @@ paths:
   /apps/catalog:
     get:
       operationId: listAppCatalog
-      summary: Apps that ship with HardyOS, ready to install
+      summary: Apps that ship with HardlineOS, ready to install
       tags: [apps]
       responses:
         "200":
@@ -3856,7 +3856,7 @@ paths:
       summary: Update an app (runs as a job; a snapshot is taken first)
       description: |
         Without a body: to the newest version in the catalog the app came from
-        (HardyOS's or an imported one). Uploaded and custom apps name the new
+        (HardlineOS's or an imported one). Uploaded and custom apps name the new
         package. The app keeps its data, ports, settings and shares. The job
         snapshots the app first; if a later step fails it ends with
         `result.snapshot` so the App Store can offer to roll back. An update
@@ -4285,7 +4285,7 @@ paths:
       summary: Control Panel › NetBird Standby status
       description: |
         The VPS connection hardyd-priv keeps (address, user, pinned host
-        key, HardyOS's public key; never the private key), the sealed
+        key, HardlineOS's public key; never the private key), the sealed
         copies of the VPS's NetBird server (time, size, hash, version; never
         their contents), sync health and history, the app, the standby
         name's DNS records, the current take-over, and the router port
@@ -4302,7 +4302,7 @@ paths:
         "503": { $ref: "#/components/responses/Unavailable" }
     delete:
       operationId: forgetNetBirdStandby
-      summary: Forget the VPS connection, HardyOS's key and every copy (a job; not while taken over)
+      summary: Forget the VPS connection, HardlineOS's key and every copy (a job; not while taken over)
       tags: [netbird-standby]
       requestBody:
         required: true
@@ -4321,7 +4321,7 @@ paths:
       operationId: setNetBirdStandbySettings
       summary: Save the VPS connection, the schedule and this server's public address (a job, audited)
       description: |
-        hardyd-priv checks and keeps the connection and makes HardyOS's own
+        hardyd-priv checks and keeps the connection and makes HardlineOS's own
         ed25519 key the first time (or with newKey); the VPS script then
         installs its public half with a forced command.
       tags: [netbird-standby]
@@ -4418,7 +4418,7 @@ paths:
         "503": { $ref: "#/components/responses/Unavailable" }
     post:
       operationId: adoptNetBirdStandbyDNS
-      summary: Let HardyOS change exactly these records of the name on a take-over (a job; the name typed)
+      summary: Let HardlineOS change exactly these records of the name on a take-over (a job; the name typed)
       tags: [netbird-standby]
       requestBody:
         required: true
@@ -4433,7 +4433,7 @@ paths:
         "503": { $ref: "#/components/responses/Unavailable" }
     delete:
       operationId: forgetNetBirdStandbyDNS
-      summary: Stop HardyOS managing the name (a job; the name typed; not while taken over)
+      summary: Stop HardlineOS managing the name (a job; the name typed; not while taken over)
       tags: [netbird-standby]
       requestBody:
         required: true
@@ -4681,9 +4681,9 @@ paths:
       summary: Publish an app NetBird-only or publicly, or not at all (job remote.service)
       description: |
         Two-factor sign-in (decision 441): an app is published only with
-        HardyOS sign-in in front (`hardyosSignIn`), since its own sign-in
+        HardlineOS sign-in in front (`hardyosSignIn`), since its own sign-in
         can't ask for a code (400 `signin_required`), except an app whose
-        sign-in is HardyOS's own (Photos with "Sign in with HardyOS" on and
+        sign-in is HardlineOS's own (Photos with "Sign in with HardlineOS" on and
         Immich's passwords off). One published without it before is refused
         at the gateway until it is turned on.
       tags: [remote, apps]
@@ -4851,7 +4851,7 @@ paths:
   /installer/install:
     post:
       operationId: startInstall
-      summary: Erase the boot disks and install HardyOS
+      summary: Erase the boot disks and install HardlineOS
       tags: [installer]
       security: [{ installer: [] }]
       requestBody:
@@ -4902,9 +4902,9 @@ paths:
             schema:
               type: object
               properties:
-                issuer: { type: string, description: "The issuer URL; empty goes back to the one HardyOS works out. On sso.<base> it has no path" }
-                localAccounts: { type: boolean, description: "HardyOS (non-domain) accounts may sign in to apps (off by default)" }
-                publicAdmins: { type: boolean, description: "Administrators may sign in through HardyOS sign-in from the internet (off by default)" }
+                issuer: { type: string, description: "The issuer URL; empty goes back to the one HardlineOS works out. On sso.<base> it has no path" }
+                localAccounts: { type: boolean, description: "HardlineOS (non-domain) accounts may sign in to apps (off by default)" }
+                publicAdmins: { type: boolean, description: "Administrators may sign in through HardlineOS sign-in from the internet (off by default)" }
       responses:
         "200":
           description: Status
@@ -4950,7 +4950,7 @@ paths:
   /oidc/clients:
     get:
       operationId: listOidcClients
-      summary: Apps that sign people in through HardyOS (admin)
+      summary: Apps that sign people in through HardlineOS (admin)
       tags: [oidc]
       responses:
         "200":
@@ -5262,7 +5262,7 @@ paths:
         The request body is the raw file; its name (NVIDIA-Linux-x86_64-<version>-vgpu-kvm.run) goes in
         X-HardyOS-Filename. The server computes the SHA-256 while receiving it and keeps it with the
         upload ID; installing names only that ID. Nothing is installed yet. `known` says whether the
-        checksum is in HardyOS's list of checked NVIDIA installers (empty by default); `warning`
+        checksum is in HardlineOS's list of checked NVIDIA installers (empty by default); `warning`
         explains when it isn't.
       tags: [devices]
       parameters:
@@ -5810,7 +5810,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { description: HardyOS didn't set up game streaming in this VM }
+        "409": { description: HardlineOS didn't set up game streaming in this VM }
   /vms/{id}/streaming/unpair:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
@@ -5829,7 +5829,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { description: HardyOS didn't set up game streaming in this VM }
+        "409": { description: HardlineOS didn't set up game streaming in this VM }
   /vms/{id}/streaming/remote:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
@@ -5848,7 +5848,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { description: HardyOS didn't set up game streaming in this VM }
+        "409": { description: HardlineOS didn't set up game streaming in this VM }
   # ---- end of virtual machines API ----
   # ---- versioned cloud backups (Phase 6 part A, docs/backup.md) ----
   /backup:
@@ -7211,7 +7211,7 @@ paths:
       tags: [cluster]
       responses:
         "200":
-          description: Every other HardyOS member and whether its administrators are accepted here
+          description: Every other HardlineOS member and whether its administrators are accepted here
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ClusterAdminTrust" }
@@ -7621,7 +7621,7 @@ paths:
   /cluster/ha/timings:
     put:
       operationId: setClusterTimings
-      summary: Change the failover timings, within the bounds HardyOS enforces (dead >= quorum lease + watchdog + 10 s, self-stop < watchdog; a job)
+      summary: Change the failover timings, within the bounds HardlineOS enforces (dead >= quorum lease + watchdog + 10 s, self-stop < watchdog; a job)
       tags: [cluster-ha]
       requestBody:
         required: true
@@ -7715,7 +7715,7 @@ paths:
               properties:
                 kind: { type: string, enum: [vm, app] }
                 id: { type: string }
-                to: { type: string, description: "Empty: HardyOS chooses" }
+                to: { type: string, description: "Empty: HardlineOS chooses" }
                 mode: { type: string, enum: [offline, live] }
                 generation: { type: integer }
                 confirm: { type: string }
@@ -8121,7 +8121,7 @@ components:
       properties:
         addresses: { type: array, items: { type: string } }
         netbirdIp: { type: string }
-        domainDns: { type: boolean, description: "HardyOS's own domain controller runs and can hold the names" }
+        domainDns: { type: boolean, description: "HardlineOS's own domain controller runs and can hold the names" }
         domain: { type: string }
     HostnamesStatus:
       type: object
@@ -8180,7 +8180,7 @@ components:
         hostKey: { type: string, description: The VPS's pinned SSH host key }
         hostKeyFingerprint: { type: string }
         hostname: { type: string, description: The NetBird server's name }
-        publicKey: { type: string, description: HardyOS's public key for the VPS's authorized_keys }
+        publicKey: { type: string, description: HardlineOS's public key for the VPS's authorized_keys }
         keyCreated: { type: string, format: date-time }
         snapshots: { type: array, items: { $ref: "#/components/schemas/NBStandbySnapshot" } }
         lastTry: { type: string, format: date-time }
@@ -8227,7 +8227,7 @@ components:
         autoSync: { type: boolean }
         publicIPv4: { type: string, description: This server's public IPv4 address (where the router forwards the NetBird ports) }
         publicIPv6: { type: string }
-        connectFrom: { type: array, items: { type: string }, description: Addresses HardyOS reaches the VPS from (the key's from= restriction) }
+        connectFrom: { type: array, items: { type: string }, description: Addresses HardlineOS reaches the VPS from (the key's from= restriction) }
     NBStandbyHealth:
       type: object
       required: [state, stale, staleAfterMinutes]
@@ -8325,7 +8325,7 @@ components:
         fenced: { type: boolean, description: The VPS's server was stopped for the take-over }
         handedBack: { type: boolean }
         discarded: { type: boolean }
-        fenceRenewed: { type: string, format: date-time, description: "When HardyOS last made or renewed the VPS's fence (it lasts 2 hours unless renewed)" }
+        fenceRenewed: { type: string, format: date-time, description: "When HardlineOS last made or renewed the VPS's fence (it lasts 2 hours unless renewed)" }
         ipv4: { type: string }
         ipv6: { type: string }
         peersTotal: { type: integer }
@@ -8359,7 +8359,7 @@ components:
       properties:
         script: { type: string }
         fileName: { type: string }
-        fingerprint: { type: string, description: "HardyOS's key fingerprint, to compare with the VPS script's output and hardyctl netbird-standby fingerprint" }
+        fingerprint: { type: string, description: "HardlineOS's key fingerprint, to compare with the VPS script's output and hardyctl netbird-standby fingerprint" }
     NBStandbyVPSStatus:
       type: object
       required: [running, version, digest, image, hostname, restoreAllowed, restoreArmedUntil, handbackInstalled, fenced, time]
@@ -8373,7 +8373,7 @@ components:
         restoreArmedUntil: { type: string }
         handbackInstalled: { type: boolean }
         fenced: { type: boolean }
-        fencedUntil: { type: string, description: "When the fence ends unless HardyOS renews it (the VPS then starts its server again)" }
+        fencedUntil: { type: string, description: "When the fence ends unless HardlineOS renews it (the VPS then starts its server again)" }
         time: { type: string }
     NBStandbyInstallRequest:
       type: object
@@ -8464,7 +8464,7 @@ components:
         source:
           type: string
           enum: [local, domain]
-          description: A local HardyOS account, or a domain account that has signed in to the desktop
+          description: A local HardlineOS account, or a domain account that has signed in to the desktop
         principal:
           type: string
           description: How access rules name this user — `alice` for local accounts, `HOME\alice` for domain accounts
@@ -9489,14 +9489,14 @@ components:
             - { $ref: "#/components/schemas/UpdateResult" }
             - { type: "null" }
         restoreOnBoot: { type: boolean }
-        managed: { type: boolean, description: False when not installed with the HardyOS installer }
+        managed: { type: boolean, description: False when not installed with the HardlineOS installer }
     InstallerStatus:
       type: object
       required: [active, unlocked]
       properties:
         active: { type: boolean, description: This server is running the live installer }
         unlocked: { type: boolean, description: This browser entered the console code }
-        version: { type: string, description: The HardyOS version that will be installed }
+        version: { type: string, description: The HardlineOS version that will be installed }
         job: { $ref: "#/components/schemas/Job" }
     InstallerNIC:
       type: object
@@ -9830,7 +9830,7 @@ components:
       required: [kind, level]
       properties:
         kind: { type: string, enum: [user, group, everyone] }
-        name: { type: string, description: "HOME\\alice, HOME\\Family or a HardyOS account; empty for everyone" }
+        name: { type: string, description: "HOME\\alice, HOME\\Family or a HardlineOS account; empty for everyone" }
         level: { type: string, enum: [read, write, none] }
     ShareAppGrant:
       type: object
@@ -9939,7 +9939,7 @@ components:
         kind:
           type: string
           enum: [hourly, daily, weekly, monthly, manual, other]
-          description: Automatic kind, manual (taken from HardyOS) or other (made outside HardyOS)
+          description: Automatic kind, manual (taken from HardlineOS) or other (made outside HardlineOS)
         createdAt: { type: string, format: date-time }
         usedBytes: { type: integer, format: int64, description: Space only this snapshot holds (freed by deleting it) }
         referBytes: { type: integer, format: int64, description: Size of the folder as it was }
@@ -9993,7 +9993,7 @@ components:
         sftp: { type: boolean }
         webdav: { type: boolean }
         available: { type: boolean, description: Offered over SMB right now }
-        skipped: { type: array, items: { type: string }, description: "Access rules that can't apply here (a HardyOS account, another domain's name)" }
+        skipped: { type: array, items: { type: string }, description: "Access rules that can't apply here (a HardlineOS account, another domain's name)" }
     FileServicesStatus:
       type: object
       required: [available, joined, domain, localDomain, serverName, hostName, running, winbind, problem, settings, shares, addresses]
@@ -10047,7 +10047,7 @@ components:
       required: [enabled, running, users, folders, port, problem]
       properties:
         enabled: { type: boolean }
-        running: { type: boolean, description: "The SSH server runs (HardyOS doesn't start or stop it)" }
+        running: { type: boolean, description: "The SSH server runs (HardlineOS doesn't start or stop it)" }
         users: { type: integer, description: Domain accounts that have something to see over SFTP }
         folders: { type: integer, description: Folders offered in all their views together }
         port: { type: integer, example: 22 }
@@ -10073,9 +10073,9 @@ components:
         adminsGroupSid:
           type: string
           description: >-
-            objectSid of the HardyOS Admins group, recorded when HardyOS created
+            objectSid of the HardyOS Admins group, recorded when HardlineOS created
             it or an administrator adopted an existing one; its members are
-            HardyOS administrators whatever the group is called now. Absent
+            HardlineOS administrators whatever the group is called now. Absent
             until then.
         others:
           type: array
@@ -10173,7 +10173,7 @@ components:
         name: { type: string }
         sid: { type: string }
         members: { type: array, items: { type: string } }
-        created: { type: boolean, description: HardyOS created the group just now }
+        created: { type: boolean, description: HardlineOS created the group just now }
         adopted: { type: boolean, description: An existing group was recorded }
     AppsOverview:
       type: object
@@ -10400,7 +10400,7 @@ components:
     AppSource:
       type: string
       enum: [catalog, upload, imported, custom]
-      description: "Where a package came from: HardyOS's catalog, an upload, an imported catalog, or made from a Compose file"
+      description: "Where a package came from: HardlineOS's catalog, an upload, an imported catalog, or made from a Compose file"
     AppShareMount:
       type: object
       required: [name, label, access]
@@ -10434,13 +10434,13 @@ components:
         installed: { type: boolean, description: The catalog's Immich is installed }
         mayUse: { type: boolean, description: This person may open it }
         appId: { type: string }
-        sso: { type: boolean, description: Immich signs people in with HardyOS }
+        sso: { type: boolean, description: Immich signs people in with HardlineOS }
         publishedUrl: { type: string, description: "Immich's address for phones (empty when not published)" }
     PhotosLibrary:
       type: object
       required: [ownerId, share, path, name]
       properties:
-        ownerId: { type: integer, format: int64, description: The HardyOS account whose Immich library it joins }
+        ownerId: { type: integer, format: int64, description: The HardlineOS account whose Immich library it joins }
         share: { type: string, enum: [EXISTING, EXISTING_2, EXISTING_3], description: The app's existing-photos share it's in }
         path: { type: string, description: "A folder inside that shared folder (empty: all of it)" }
         name: { type: string }
@@ -10458,9 +10458,9 @@ components:
       type: object
       required: [sso, passwordLogin, autoLaunch, defaultQuotaGiB, mlAcceleration, scanHours, watch, libraries, family]
       properties:
-        sso: { type: boolean, description: "Sign in to Immich with HardyOS (needs https://sso.<base>)" }
+        sso: { type: boolean, description: "Sign in to Immich with HardlineOS (needs https://sso.<base>)" }
         passwordLogin: { type: boolean, description: "Keep Immich's own passwords while SSO is on" }
-        autoLaunch: { type: boolean, description: "Immich's sign-in page goes straight to HardyOS" }
+        autoLaunch: { type: boolean, description: "Immich's sign-in page goes straight to HardlineOS" }
         defaultQuotaGiB: { type: integer, description: "Storage limit for new people (0: none)" }
         mlAcceleration: { type: string, enum: [auto, cpu, cuda, openvino, rocm] }
         scanHours: { type: integer, minimum: 1, maximum: 168 }
@@ -10478,7 +10478,7 @@ components:
         why: { type: string, description: Why it's off while the settings ask for it }
         passwordLoginOff:
           type: boolean
-          description: "Immich itself said (its server features, at the last sync) that it offers sign-in with HardyOS and not its own passwords. Immich may be published without HardyOS sign-in in front only after a successful sync saw this (decision 441)."
+          description: "Immich itself said (its server features, at the last sync) that it offers sign-in with HardlineOS and not its own passwords. Immich may be published without HardlineOS sign-in in front only after a successful sync saw this (decision 441)."
     PhotosML:
       type: object
       required: [mode, reason, lent]
@@ -10512,8 +10512,8 @@ components:
         username: { type: string }
         email: { type: string }
         immichId: { type: string }
-        linked: { type: boolean, description: Has signed in with HardyOS }
-        flag: { type: string, description: "What HardyOS did about the account (moved aside for holding a HardyOS address, suspended, restored)" }
+        linked: { type: boolean, description: Has signed in with HardlineOS }
+        flag: { type: string, description: "What HardlineOS did about the account (moved aside for holding a HardlineOS address, suspended, restored)" }
     PhotosStatus:
       type: object
       required: [at, installed, catalog, linked, needsLink, notes, sso, phoneReady, ml, libraries, family, people]
@@ -10522,7 +10522,7 @@ components:
         installed: { type: boolean }
         catalog: { type: boolean }
         version: { type: string }
-        linked: { type: boolean, description: "HardyOS has its Immich service account's key" }
+        linked: { type: boolean, description: "HardlineOS has its Immich service account's key" }
         needsLink: { type: boolean, description: "Immich was set up before Photos: link it with an administrator's API key" }
         problem: { type: string }
         incident: { type: string, description: "Something only an attacker could have done in Immich (also sent as a critical alert)" }
@@ -10565,7 +10565,7 @@ components:
       required: [kind, name]
       properties:
         kind: { type: string, enum: [user, group, everyone] }
-        name: { type: string, description: "alice (HardyOS), HOME\\alice (domain user), HOME\\Family (domain group); empty for everyone" }
+        name: { type: string, description: "alice (HardlineOS), HOME\\alice (domain user), HOME\\Family (domain group); empty for everyone" }
     AppAccess:
       type: object
       required: [principals]
@@ -10638,7 +10638,7 @@ components:
       required: [url, proxied]
       properties:
         url: { type: string }
-        proxied: { type: boolean, description: Through HardyOS's HTTPS window proxy (can be shown in a desktop window) }
+        proxied: { type: boolean, description: Through HardlineOS's HTTPS window proxy (can be shown in a desktop window) }
         published: { type: boolean, description: "The app's own published address (https://<app>.<base>, through NetBird's reverse proxy), given when the desktop is used at its published address" }
         hostname: { type: boolean, description: "The app's own hostname under the base domain on this server (Control Panel › Hostnames), given when the desktop is used at its hostname" }
     AppCatalogApp:
@@ -10980,7 +10980,7 @@ components:
       properties:
         installed: { type: boolean }
         version: { type: string }
-        joined: { type: boolean, description: HardyOS joined this server to a NetBird network }
+        joined: { type: boolean, description: HardlineOS joined this server to a NetBird network }
         running: { type: boolean, description: netbird.service is active }
         state:
           type: string
@@ -11016,7 +11016,7 @@ components:
     PublishAuth:
       type: string
       enum: ["", sso, password, pin, none]
-      description: "Public only: sso (NetBird's sign-in, HardyOS's own provider once it's NetBird's identity provider), a shared password or PIN, or none"
+      description: "Public only: sso (NetBird's sign-in, HardlineOS's own provider once it's NetBird's identity provider), a shared password or PIN, or none"
     RemoteSettings:
       type: object
       required: [enabled, baseDomain, apiUrl, cluster, desktopName, defaultMode, publicShareLinks, instance, hasToken, tokenUnreadable]
@@ -11051,20 +11051,20 @@ components:
         mode: { type: string, enum: ["off", netbird, public] }
         auth: { type: string, enum: [sso, password, pin, none] }
         groups: { type: array, items: { type: string }, description: "NetBird group IDs: who may reach it (NetBird-only) or sign in (SSO); empty: everyone (All)" }
-        hardyosSignIn: { type: boolean, description: "Apps: the gateway asks for a HardyOS sign-in first" }
+        hardyosSignIn: { type: boolean, description: "Apps: the gateway asks for a HardlineOS sign-in first" }
         hasSecret: { type: boolean, description: A password or PIN is saved }
         default: { type: boolean, description: The app follows the default mode }
     PublishItem:
       type: object
       required: [key, label, name, domain, url, config, published]
       properties:
-        key: { type: string, description: "desktop (NetBird-only unless an admin confirms public), sso (HardyOS sign-in at sso.<base>, always public), files (share links at files.<base>) or app:<id>" }
+        key: { type: string, description: "desktop (NetBird-only unless an admin confirms public), sso (HardlineOS sign-in at sso.<base>, always public), files (share links at files.<base>) or app:<id>" }
         label: { type: string, description: Its name under the base domain }
         name: { type: string }
         domain: { type: string }
         url: { type: string }
         config: { $ref: "#/components/schemas/PublishConfig" }
-        published: { type: boolean, description: NetBird has HardyOS's service for it }
+        published: { type: boolean, description: NetBird has HardlineOS's service for it }
         serviceId: { type: string }
         status: { type: string, description: "NetBird's status: pending, certificate_pending, active, tunnel_not_created, certificate_failed, error" }
         error: { type: string }
@@ -11079,7 +11079,7 @@ components:
         hardyosSignIn: { type: boolean }
         secret: { type: string, writeOnly: true, description: "Password (8+ characters) or PIN (4-12 digits). Absent keeps the saved one" }
         confirmPublic: { type: boolean, description: "Desktop only: must be true to publish it publicly (it includes administration)" }
-        confirmOpen: { type: boolean, description: "Apps only: must be true to publish an app publicly with no sign-in in front (auth none) and HardyOS sign-in off; else 400 confirm_required" }
+        confirmOpen: { type: boolean, description: "Apps only: must be true to publish an app publicly with no sign-in in front (auth none) and HardlineOS sign-in off; else 400 confirm_required" }
     AppPublish:
       allOf:
         - $ref: "#/components/schemas/PublishItem"
@@ -11179,7 +11179,7 @@ components:
         domains: { type: array, items: { $ref: "#/components/schemas/NetBirdDomain" } }
         clusters: { type: array, items: { $ref: "#/components/schemas/NetBirdCluster" } }
         groups: { type: array, items: { $ref: "#/components/schemas/NetBirdGroup" } }
-        ssoIssuer: { type: string, description: "HardyOS's own sign-in provider's issuer, when set up" }
+        ssoIssuer: { type: string, description: "HardlineOS's own sign-in provider's issuer, when set up" }
     # ---- end of remote access schemas ----
     # ---- sign-in provider (OIDC) schemas ----
     OidcStatus:
@@ -11191,7 +11191,7 @@ components:
         derivedIssuer: { type: string, description: "https://sso.<base>, or https://<desktop>/oidc without a base domain" }
         discovery: { type: string }
         localAccounts: { type: boolean }
-        publicAdmins: { type: boolean, description: "Administrators may sign in through HardyOS sign-in from the internet (off by default)" }
+        publicAdmins: { type: boolean, description: "Administrators may sign in through HardlineOS sign-in from the internet (off by default)" }
         keys: { type: array, items: { $ref: "#/components/schemas/OidcKey" } }
     OidcKey:
       type: object
@@ -11549,7 +11549,7 @@ components:
         size: { type: integer, format: int64 }
         fileName: { type: string }
         version: { type: string }
-        known: { type: boolean, description: "The checksum is in HardyOS's list of checked NVIDIA vGPU installers" }
+        known: { type: boolean, description: "The checksum is in HardlineOS's list of checked NVIDIA vGPU installers" }
         warning: { type: string, description: Shown when the checksum isn't in that list }
         by: { type: string }
     NvidiaSkipRequest:
@@ -11639,7 +11639,7 @@ components:
         timeZone: { type: string, description: "A Windows time zone name, like W. Europe Standard Time" }
         edition: { type: string, description: "The edition to install, as the ISO names it (Windows 11 Pro)" }
         imageIndex: { type: integer, minimum: 0, maximum: 64, description: "Or its number in install.wim" }
-        hooks: { type: array, items: { type: string }, description: First-logon steps HardyOS ships (by name) }
+        hooks: { type: array, items: { type: string }, description: First-logon steps HardlineOS ships (by name) }
         pending: { type: boolean, description: "Windows isn't installed yet (set by the server); passed-through devices and USB hot-plug wait until it is" }
         started: { type: boolean, description: "The install has started (the first start happened)" }
     VMSchedule:
@@ -11788,7 +11788,7 @@ components:
         editions: { type: array, items: { type: string }, description: Usual edition names; the first is the default }
         sound: { type: boolean }
         clipboard: { type: boolean }
-        streaming: { type: boolean, description: "HardyOS can set up game streaming (Sunshine and a virtual display) during the unattended install" }
+        streaming: { type: boolean, description: "HardlineOS can set up game streaming (Sunshine and a virtual display) during the unattended install" }
     VMArch:
       type: object
       required: [arch, machine]
@@ -11952,16 +11952,16 @@ components:
       required: [remote]
       properties:
         remote: { type: boolean, description: "Sunshine's streaming ports are published to NetBird peers" }
-        sunshine: { type: boolean, description: "HardyOS installs and sets up Sunshine and a virtual display at the first sign-in (with an unattended install)" }
-        user: { type: string, description: "The Sunshine web UI account HardyOS made" }
-        certSHA256: { type: string, description: "SHA-256 of the certificate HardyOS made for the VM's Sunshine (pinned)" }
+        sunshine: { type: boolean, description: "HardlineOS installs and sets up Sunshine and a virtual display at the first sign-in (with an unattended install)" }
+        user: { type: string, description: "The Sunshine web UI account HardlineOS made" }
+        certSHA256: { type: string, description: "SHA-256 of the certificate HardlineOS made for the VM's Sunshine (pinned)" }
         peers: { type: array, items: { type: string }, description: "NetBird devices (addresses) the streaming ports are forwarded from; none until chosen" }
         webUIFrom: { type: string, description: "The server's home network address the VM's firewall lets reach Sunshine's web UI" }
     VMStreamingStatus:
       type: object
       required: [setUp, installPending, running, hasGPU, address, reachable, user, accountKept, devices, waiting, remote, forwarding, ports, peers, netbirdPeers, netbirdKernel]
       properties:
-        setUp: { type: boolean, description: HardyOS set Sunshine up in this VM }
+        setUp: { type: boolean, description: HardlineOS set Sunshine up in this VM }
         installPending: { type: boolean }
         running: { type: boolean }
         hasGPU: { type: boolean }
@@ -11969,7 +11969,7 @@ components:
         reachable: { type: boolean, description: "Sunshine answered with its pinned certificate" }
         problem: { type: string }
         user: { type: string }
-        accountKept: { type: boolean, description: HardyOS has the Sunshine password (sealed) }
+        accountKept: { type: boolean, description: HardlineOS has the Sunshine password (sealed) }
         revealedAt: { type: string }
         devices: { type: array, items: { $ref: "#/components/schemas/VMStreamingDevice" } }
         waiting: { type: array, items: { $ref: "#/components/schemas/VMStreamingPending" } }
@@ -12003,7 +12003,7 @@ components:
         id: { type: string, description: "Sunshine's pairing id (32 hex digits)" }
         name: { type: string }
         address: { type: string }
-        viaNetBird: { type: boolean, description: "It came through the NetBird forwarding, so HardyOS can't tell which device it is; pairing needs confirmRemote" }
+        viaNetBird: { type: boolean, description: "It came through the NetBird forwarding, so HardlineOS can't tell which device it is; pairing needs confirmRemote" }
     VMStreamingNetBirdPeer:
       type: object
       required: [ip, name, connected, proxy]
@@ -12016,7 +12016,7 @@ components:
       type: object
       required: [password]
       properties:
-        password: { type: string, description: "Your own HardyOS password, asked again" }
+        password: { type: string, description: "Your own HardlineOS password, asked again" }
     VMStreamingAccount:
       type: object
       required: [user, password]
@@ -12030,7 +12030,7 @@ components:
         pairingId: { type: string, pattern: "^[0-9a-f]{32}$" }
         pin: { type: string, pattern: "^[0-9]{4}$", description: "The 4 digits Moonlight shows (kept out of the job's parameters)" }
         name: { type: string, maxLength: 64 }
-        confirmRemote: { type: boolean, description: "Pair a device that came through NetBird (HardyOS can't tell it apart)" }
+        confirmRemote: { type: boolean, description: "Pair a device that came through NetBird (HardlineOS can't tell it apart)" }
     VMStreamingUnpairRequest:
       type: object
       required: [uuid]
@@ -12628,7 +12628,7 @@ components:
         tlsMode: { type: string, enum: [self, manual, acme] }
         acmeEmail: { type: string }
         acmeStaging: { type: boolean }
-        notifyFrom: { type: string, description: 'Sender of HardyOS''s notifications through this server: an address of its own, no mailbox, alias or group (empty for none)' }
+        notifyFrom: { type: string, description: 'Sender of HardlineOS''s notifications through this server: an address of its own, no mailbox, alias or group (empty for none)' }
         storageLimitMb: { type: integer, description: ZFS quota on <pool>/mail in MB; 0 works one out from the mailboxes' quotas (never over 80% of the pool) }
     MailSettingsRequest:
       type: object

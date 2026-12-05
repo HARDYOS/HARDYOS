@@ -1,4 +1,4 @@
-# Debian package for the HardyOS control plane and web desktop.
+# Debian package for the HardlineOS control plane and web desktop.
 # Built by `make deb`; VERSION and ARCH come from the environment.
 name: hardyos-core
 arch: ${ARCH}
@@ -6,9 +6,9 @@ platform: linux
 version: ${VERSION}
 section: admin
 priority: optional
-maintainer: HardyOS <noreply@hardyos.local>
+maintainer: HardlineOS <noreply@hardyos.local>
 description: |
-  HardyOS control plane: hardyd (API and web desktop), hardyd-priv
+  HardlineOS control plane: hardyd (API and web desktop), hardyd-priv
   (privileged helper), hardyctl (CLI) and the cluster witness binary.
 license: Proprietary
 depends:
@@ -44,7 +44,7 @@ contents:
   - src: ../web/apps/shell/dist/
     dst: /usr/share/hardyos/web/
     type: tree
-  # One-click apps that ship with HardyOS (built by `make build-apps`).
+  # One-click apps that ship with HardlineOS (built by `make build-apps`).
   - src: ../dist/apps/
     dst: /usr/share/hardyos/apps/
     type: tree

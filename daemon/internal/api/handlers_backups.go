@@ -150,7 +150,7 @@ func (s *Server) handleBackupRestoreCancel(w http.ResponseWriter, r *http.Reques
 }
 
 // writeBackupError: root-helper errors as usual; everything else (wrong
-// password, damaged file, made by a newer HardyOS) is the request's problem.
+// password, damaged file, made by a newer HardlineOS) is the request's problem.
 func (s *Server) writeBackupError(w http.ResponseWriter, err error) {
 	var pe *priv.Error
 	if errors.As(err, &pe) {

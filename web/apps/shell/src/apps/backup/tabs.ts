@@ -18,7 +18,7 @@ export interface BackupTab {
   component: ComponentType<BackupTabProps> | LazyExoticComponent<ComponentType<BackupTabProps>>;
 }
 
-/** Tabs other parts of HardyOS add (see above). */
+/** Tabs other parts of HardlineOS add (see above). */
 export const EXTRA_TABS: BackupTab[] = [
   { id: "replication", label: "Replication", component: lazy(() => import("./replication/ReplicationTab").then((m) => ({ default: m.ReplicationTab }))) },
 ];

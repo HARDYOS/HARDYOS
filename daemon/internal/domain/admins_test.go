@@ -50,7 +50,7 @@ func TestSetUpAdminsGroup(t *testing.T) {
 	const sid = "S-1-5-21-1-2-3-1105"
 	setGroups := func(js string) { f.On(tool+" groups", js) }
 
-	// Created by HardyOS: recorded.
+	// Created by HardlineOS: recorded.
 	setGroups(`{"groups":[{"name":"Domain Admins","sid":"S-1-5-21-1-2-3-512","members":["Administrator"],"builtin":true}]}`)
 	f.On(tool+" group.create", `{"name":"HardyOS Admins","sid":"`+sid+`","description":"","members":[],"builtin":false}`)
 	g, err := m.SetUpAdminsGroup(ctx, AdminsGroupArgs{})

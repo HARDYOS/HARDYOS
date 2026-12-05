@@ -1,7 +1,7 @@
 // Package vms runs virtual machines with QEMU/KVM through libvirt. It runs
 // inside hardyd-priv. See docs/plans/vms.md section 1 and docs/vms.md.
 //
-// HardyOS never takes libvirt XML from hardyd: a VM is a Spec, checked here,
+// HardlineOS never takes libvirt XML from hardyd: a VM is a Spec, checked here,
 // and the domain XML is built from it (xml.go). Each VM lives on one pool:
 //
 //	<pool>/vms/<id>             filesystem, root only: vm.json (the spec),
@@ -271,7 +271,7 @@ func ValidID(id string) error {
 		return fmt.Errorf("%q isn't a valid VM name: use 2-32 lowercase letters, digits and dashes, starting with a letter", id)
 	}
 	if reservedIDs[id] {
-		return fmt.Errorf("%q is a word HardyOS keeps for itself; choose another VM name", id)
+		return fmt.Errorf("%q is a word HardlineOS keeps for itself; choose another VM name", id)
 	}
 	return nil
 }

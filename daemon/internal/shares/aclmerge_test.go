@@ -34,7 +34,7 @@ func TestMergeRestoredACL(t *testing.T) {
 	if got := MergeRestoredACL(nil, nil, 0o644, false); got != nil {
 		t.Fatalf("plain file: %v", got)
 	}
-	// Only HardyOS's old entries in the backup: they go.
+	// Only HardlineOS's old entries in the backup: they go.
 	onlyApp := aclFromMode(0o644).withUser(30001, permR)
 	if got := MergeRestoredACL(onlyApp.encode(), nil, 0o644, false); got != nil {
 		t.Fatalf("an old app entry came back: %v", got)

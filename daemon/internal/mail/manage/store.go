@@ -60,7 +60,7 @@ type Settings struct {
 	TLSMode     string `json:"tlsMode"`
 	ACMEEmail   string `json:"acmeEmail"`
 	ACMEStaging bool   `json:"acmeStaging"`
-	// NotifyFrom is the address HardyOS's notifications are sent from (an
+	// NotifyFrom is the address HardlineOS's notifications are sent from (an
 	// address of its own).
 	NotifyFrom string `json:"notifyFrom"`
 	// StorageLimitMB caps <pool>/mail (0: automatic, see
@@ -84,7 +84,7 @@ const (
 	SecretDAV        = "mail.dav_key"          // derives Radicale passwords
 	SecretACME       = "mail.acme_account"     // Let's Encrypt account key
 	settingsKey      = "mail.settings"
-	notifyChannelKey = "mail.notify_channel_id" // the "HardyOS Mail" channel
+	notifyChannelKey = "mail.notify_channel_id" // the "HardlineOS Mail" channel
 )
 
 // SealPurpose is the secretbox purpose of mail's secrets.

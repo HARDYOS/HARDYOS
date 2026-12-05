@@ -31,7 +31,7 @@ const HomeShare = "~home"
 type Who struct {
 	// Principal: "HOME\\alice" for domain accounts, "admin" for local ones.
 	Principal string
-	// Local: a HardyOS account (not a domain one); only admins may use
+	// Local: a HardlineOS account (not a domain one); only admins may use
 	// files, and they act as the hardyos-files system user.
 	Local bool
 	Admin bool

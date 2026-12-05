@@ -453,7 +453,7 @@ func TestVMChecks(t *testing.T) {
 	st = "running"
 	s.checkVMs(ctx, *now)
 	rec.take()
-	// Stopped through HardyOS: expected.
+	// Stopped through HardlineOS: expected.
 	_, _ = s.DB.Exec(`INSERT INTO jobs (id, kind, title, state, params, created_at) VALUES ('j1', 'vms.stop', 'Stop', 'succeeded', '{"id":"haos"}', ?)`, store.FormatTime(*now))
 	st = "stopped"
 	s.checkVMs(ctx, *now)

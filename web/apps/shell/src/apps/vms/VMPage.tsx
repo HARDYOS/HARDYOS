@@ -254,7 +254,7 @@ function ScreenTab({ vm, onOpen, onStart }: { vm: VM; onOpen: () => void; onStar
       <div className="tip">
         <span>
           The toolbar sends Ctrl+Alt+Del and pastes text into the VM. Installing the guest tools (Windows: virtio-win-guest-tools.exe on the drivers disc; Linux:
-          qemu-guest-agent) lets HardyOS shut it down cleanly and show its address.
+          qemu-guest-agent) lets HardlineOS shut it down cleanly and show its address.
         </span>
       </div>
     </div>

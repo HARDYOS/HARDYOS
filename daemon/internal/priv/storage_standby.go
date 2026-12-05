@@ -8,7 +8,7 @@ import (
 )
 
 // The NetBird standby's dataset (<pool>/apps/netbird-standby) holds the
-// VPS's secrets while HardyOS has taken over, and its copies live sealed
+// VPS's secrets while HardlineOS has taken over, and its copies live sealed
 // elsewhere (decision 425). The generic storage operations keep it out of
 // snapshots (recursive ones too), and while it has taken over don't roll it
 // back or destroy it, its pool or a parent (security review L-b).

@@ -1,4 +1,4 @@
-// Package install puts HardyOS onto boot disks from the live ISO. It runs
+// Package install puts HardlineOS onto boot disks from the live ISO. It runs
 // inside hardyd-priv (root) and only exists on the live installer: the
 // operations are not registered on an installed system.
 //

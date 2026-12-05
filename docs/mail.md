@@ -1,6 +1,6 @@
 # Mail server
 
-HardyOS runs the family's mail at home: a mailbox for every domain account,
+HardlineOS runs the family's mail at home: a mailbox for every domain account,
 webmail in the desktop, IMAP and SMTP for phones and computers, calendars and
 contacts (with a shared family calendar and address book), spam filtering
 and optional virus scanning. Control Panel › Mail sets it up; the **Mail**
@@ -22,14 +22,14 @@ decisions 239-249.
    └──────────────┬──────────────────────────────────────────────────────┘
                   │ WireGuard (NetBird)
                   ▼
-   ┌──────────────────────────── HardyOS ────────────────────────────────┐
+   ┌──────────────────────────── HardlineOS ────────────────────────────────┐
    │ Postfix :2525 (VPS only)  :10465/:10587 (PROXY, VPS only)           │
    │         :465/:587 (LAN)  ── Rspamd (spam, DKIM) ── Dovecot LMTP     │
    │ Dovecot :993 (LAN)  :10993 (PROXY, VPS only)  ── mailboxes on       │
    │                                                  <pool>/mail        │
    │ hardyd: sign-ins (Unix socket), /dav-mail/ → Radicale,              │
    │         autoconfig/autodiscover, Control Panel › Mail               │
-   │ Roundcube (App Store) in the desktop, signed in by HardyOS          │
+   │ Roundcube (App Store) in the desktop, signed in by HardlineOS          │
    └──────────────┬──────────────────────────────────────────────────────┘
                   │ SMTP + STARTTLS (verified)
                   ▼
@@ -47,7 +47,7 @@ decisions 239-249.
 - **The VPS** (Debian or Ubuntu, root access) with TCP 25, 465, 587 and 993
   open in its provider's firewall. Many providers block port 25 for new
   accounts until you ask.
-- **Amazon SES** in a region near you, with an IAM user for HardyOS (see
+- **Amazon SES** in a region near you, with an IAM user for HardlineOS (see
   below). New SES accounts are in the *sandbox* (they only send to verified
   addresses) until you request production access in the AWS console.
 - **Cloudflare** for your domains' DNS (optional, but needed for Let's
@@ -62,16 +62,16 @@ decisions 239-249.
    it), the VPS's NetBird address and its public IPv4 address. Enter the SES
    region, access key ID and secret access key, and (for Let's Encrypt) a
    Cloudflare token. Optionally set **Notifications from** (an address at
-   your domain) so HardyOS's alerts can be sent through this server. Turn
+   your domain) so HardlineOS's alerts can be sent through this server. Turn
    **Mail server** on and press **Save and apply**.
 3. **VPS**: copy or download the script and run it on the VPS as root
-   (`sudo bash hardyos-mail-relay.sh`). Then press **Check now**: HardyOS
+   (`sudo bash hardyos-mail-relay.sh`). Then press **Check now**: HardlineOS
    connects to the VPS's public address like a sender would and confirms
    that port 25 relays home and ports 993 and 465 reach this server.
 4. **Domains & DNS**: publish the listed records (automatically with
    **Publish in Cloudflare**, or by hand at your DNS provider), then
    **Check DNS**. With SES, press **Verify with SES** first so its Easy DKIM
-   records are listed too. HardyOS checks the records every day and warns
+   records are listed too. HardlineOS checks the records every day and warns
    you when one goes missing.
 5. **Certificate**: with Let's Encrypt, press **Get a new one now**. It
    renews by itself 30 days before expiry.
@@ -97,7 +97,7 @@ and account ID):
 }
 ```
 
-HardyOS derives the SES SMTP password from the secret access key (AWS's
+HardlineOS derives the SES SMTP password from the secret access key (AWS's
 documented conversion) and uses the same key for the SES API (domain
 verification, the sandbox state). The secret key is sealed in hardyd's
 database; only the derived SMTP password reaches the root helper, which
@@ -107,7 +107,7 @@ keeps it in a root-only Postfix file.
 
 Cloudflare › My Profile › API Tokens › Create Token › *Edit zone DNS*:
 permission **Zone › DNS › Edit**, zone resources **only your mail domains'
-zones** (and the zone of the mail server's name). HardyOS checks the token
+zones** (and the zone of the mail server's name). HardlineOS checks the token
 when you save it, keeps it sealed and never shows it again. It only adds
 records and changes the ones it owns (its DKIM record, the single SPF and
 DMARC records, its MX), marks what it creates with the comment `hardyos`,
@@ -117,14 +117,14 @@ removed after use).
 
 ## DNS records
 
-For each domain HardyOS lists:
+For each domain HardlineOS lists:
 
 | Record | Why |
 | --- | --- |
 | `A mail.<base>` → VPS | The MX may not point to a CNAME; an A record also overrides NetBird's wildcard. |
 | `MX <domain>` → `mail.<base>` | Mail for the domain goes to the VPS. |
 | `TXT <domain>` `v=spf1 mx include:amazonses.com -all` | The VPS (bounces) and SES may send for the domain. |
-| `TXT <selector>._domainkey.<domain>` | HardyOS's DKIM key (made by the root helper, never leaves it). |
+| `TXT <selector>._domainkey.<domain>` | HardlineOS's DKIM key (made by the root helper, never leaves it). |
 | `TXT _dmarc.<domain>` | Policy for mail that fails SPF and DKIM; reports to postmaster@. |
 | `CNAME <token>._domainkey.<domain>` ×3 | SES Easy DKIM and domain verification. |
 | `MX` and `TXT bounce.<domain>` | SES's custom MAIL FROM (SPF aligns for DMARC). |
@@ -232,7 +232,7 @@ connection and rate limits.
   two From headers, groups and display names showing another address), and
   always need a return address. Read receipts sent with an empty return
   address aren't delivered outside.
-  HardyOS's notifications send from an address of their own that no
+  HardlineOS's notifications send from an address of their own that no
   mailbox, alias or group may use.
 - **Rspamd** talks to Postfix and Dovecot over Unix sockets only (the
   milter: Postfix only; the controller, for learning from Junk: the mail
@@ -251,7 +251,7 @@ connection and rate limits.
 - **Bounces**: nothing bounces to the internet from home (a bounce would go
   out through SES to a sender that is often forged): such a bounce fails
   and the postmaster mailbox gets a copy. Bounces to people on this server
-  are delivered. The VPS keeps mail it can't hand to HardyOS for 14 days and
+  are delivered. The VPS keeps mail it can't hand to HardlineOS for 14 days and
   then bounces it itself (from the VPS, not SES); unknown addresses are
   refused there at once, before the VPS accepts anything.
 - **The VPS** limits each client address (connections, messages,
@@ -263,7 +263,7 @@ connection and rate limits.
   sign-in and the Dovecot ↔ hardyd secret are sealed in hardyd's database.
   DKIM keys and the TLS key are made by the root helper on the mail dataset
   (DKIM `0640 root:_rspamd`, TLS `0600 root`) and never reach hardyd.
-- **Webmail** only opens through HardyOS's window proxy (Roundcube listens
+- **Webmail** only opens through HardlineOS's window proxy (Roundcube listens
   on 127.0.0.1), signed in with a token that lasts as long as the person's
   desktop session. Tokens work only from the webmail app's own address
   (172.16.253.2, never through the VPS) and no password works from it;
@@ -292,7 +292,7 @@ which a new task does for you).
 **Consistency.** Everything is copied from a ZFS snapshot of
 `<pool>/mail`, taken while mail keeps arriving: Maildir and Dovecot's
 indexes are made to survive a power cut, and that's what a snapshot looks
-like to them. Right before it, HardyOS saves Rspamd's data and the
+like to them. Right before it, HardlineOS saves Rspamd's data and the
 configuration into the dataset (`.hardyos-backup/`, root only).
 
 **Keys.** Cloud backups are encrypted on the server, DKIM keys included.
@@ -337,5 +337,5 @@ it on in Control Panel › Mail.
   address was blocked).
 - On the VPS: `journalctl -u postfix -u haproxy`, `postqueue -p` (mail held
   while home is offline), `postqueue -f` to retry.
-- On HardyOS (Terminal): `journalctl -u postfix -u dovecot -u rspamd`,
+- On HardlineOS (Terminal): `journalctl -u postfix -u dovecot -u rspamd`,
   `doveadm who`, `postqueue -p`.

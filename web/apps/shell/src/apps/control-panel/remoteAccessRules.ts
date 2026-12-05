@@ -54,7 +54,7 @@ export function managementHost(u: string): string {
 export function publishSummary(c: PublishConfig): string {
   if (c.mode === "off") return "Not published";
   if (c.mode === "netbird") return "NetBird devices only";
-  const auth = { sso: "HardyOS sign-in (SSO)", password: "password", pin: "PIN", none: "no sign-in in front" }[c.auth];
+  const auth = { sso: "HardlineOS sign-in (SSO)", password: "password", pin: "PIN", none: "no sign-in in front" }[c.auth];
   return `Public, ${auth}`;
 }
 

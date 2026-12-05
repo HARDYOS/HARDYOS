@@ -205,7 +205,7 @@ func TestCallStorageSignsForPeople(t *testing.T) {
 	if err != nil || a.Subject.Name != "alice" || !a.Subject.Admin {
 		t.Fatalf("assertion %+v: %v", a, err)
 	}
-	// HardyOS's own requests are plain node calls.
+	// HardlineOS's own requests are plain node calls.
 	if err := svc.callStorage(context.Background(), "nas", "storage/health", struct{}{}, nil, systemActor("c1")); err != nil {
 		t.Fatal(err)
 	}

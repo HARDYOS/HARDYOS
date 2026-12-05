@@ -27,7 +27,7 @@ export default function ClusterApp({ args }: AppProps) {
   if (!st.member) {
     return (
       <div className="app-pad">
-        <PageHeader title="Cluster" subtitle="Join several HardyOS servers into one: one desktop, shared storage, high availability." />
+        <PageHeader title="Cluster" subtitle="Join several HardlineOS servers into one: one desktop, shared storage, high availability." />
         <CreateOrJoin />
       </div>
     );

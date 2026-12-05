@@ -24,7 +24,7 @@ export function ImportedSections({ installed, onInstall, disabled }: { installed
               <Badge tone="warn">Third-party</Badge>
             </div>
             <p className="small muted" style={{ margin: 0 }}>
-              Not checked by HardyOS. These apps are sandboxed: anything extra they ask for has to be allowed one by one.
+              Not checked by HardlineOS. These apps are sandboxed: anything extra they ask for has to be allowed one by one.
             </p>
             <div className="app-grid">
               {c.apps.map((a) => (
@@ -89,7 +89,7 @@ export function CatalogsPage() {
       <PageHeader title="Catalogs" subtitle="Add other people's app catalogs. Their apps show in Discover, labelled Third-party." />
       <div className="stack">
         <Alert tone="warn" title="Only add catalogs you trust">
-          HardyOS doesn't check third-party apps. They run sandboxed, and each extra permission one asks for (the host network, the GPU, devices) has to be
+          HardlineOS doesn't check third-party apps. They run sandboxed, and each extra permission one asks for (the host network, the GPU, devices) has to be
           ticked by an administrator when it's installed.
         </Alert>
         <form
@@ -108,7 +108,7 @@ export function CatalogsPage() {
             <label>
               <input type="checkbox" checked={localNetwork} onChange={(e) => setLocalNetwork(e.target.checked)} />
               <span>
-                On my network: the catalog is on this server or another device at home. HardyOS won't fetch catalogs from local addresses (like 192.168.x.x)
+                On my network: the catalog is on this server or another device at home. HardlineOS won't fetch catalogs from local addresses (like 192.168.x.x)
                 unless this is ticked, so a catalog can't send it to your router or other devices.
               </span>
             </label>

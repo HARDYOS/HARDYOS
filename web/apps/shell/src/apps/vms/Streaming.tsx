@@ -8,7 +8,7 @@ import { Dialog } from "../../ui/Dialog";
 import { toast } from "../../ui/toasts";
 
 // Game streaming (decisions 400-409): Sunshine inside a gaming VM, set up
-// by HardyOS, played with Moonlight on the home network and, published to
+// by HardlineOS, played with Moonlight on the home network and, published to
 // NetBird devices only, away from home.
 
 export const streamingKey = (id: string) => ["vms", id, "streaming"] as const;
@@ -22,7 +22,7 @@ export const useStreaming = (id: string, running: boolean) =>
 
 /** A 4-digit Moonlight PIN. */
 export const pinOK = (pin: string) => /^[0-9]{4}$/.test(pin);
-/** A device name Sunshine and HardyOS accept. */
+/** A device name Sunshine and HardlineOS accept. */
 export const deviceNameOK = (name: string) => /^[\p{L}\p{N} ._'()-]{1,64}$/u.test(name.trim());
 
 /** "47984, 47989, 48010" with runs as ranges. */
@@ -70,7 +70,7 @@ export function StreamingPanel({ vm, onJob }: { vm: VM; onJob: (j: Job) => void 
       <div className="stack">
         {st.installPending && (
           <Alert tone="info" title="Windows is installing">
-            Sunshine and the virtual display are installed at the first sign-in, from the HardyOS streaming disc. Watch the VM's screen; pairing works once it's done.
+            Sunshine and the virtual display are installed at the first sign-in, from the HardlineOS streaming disc. Watch the VM's screen; pairing works once it's done.
           </Alert>
         )}
         {st.problem && !st.installPending && running && <Alert tone="warn">{st.problem}</Alert>}
@@ -214,7 +214,7 @@ function PairDialog({ vm, pending, onClose, onJob }: { vm: VM; pending: VMStream
   return (
     <Dialog
       title="Pair a Moonlight device"
-      description="Type the 4 digits Moonlight shows. HardyOS gives them to Sunshine in the VM."
+      description="Type the 4 digits Moonlight shows. HardlineOS gives them to Sunshine in the VM."
       onClose={onClose}
       onSubmit={submit}
       footer={
@@ -246,7 +246,7 @@ function PairDialog({ vm, pending, onClose, onJob }: { vm: VM; pending: VMStream
         {pending.viaNetBird && (
           <>
             <Alert tone="warn">
-              This device reached Sunshine through NetBird, so HardyOS can't tell it apart from your other NetBird devices. Pairing at home is safer.
+              This device reached Sunshine through NetBird, so HardlineOS can't tell it apart from your other NetBird devices. Pairing at home is safer.
             </Alert>
             <Toggle label="It's my device: pair it anyway" checked={confirmRemote} onChange={setConfirmRemote} />
           </>
@@ -313,7 +313,7 @@ function SunshineAccount({ vm, st }: { vm: VM; st: VMStreamingStatus }) {
         <span>
           <strong>Sunshine's own page</strong>{" "}
           <span className="small muted">
-            (https://localhost:47990 inside the VM; it answers nowhere else but HardyOS) · account{" "}
+            (https://localhost:47990 inside the VM; it answers nowhere else but HardlineOS) · account{" "}
             <span className="mono">{st.user}</span>
           </span>
         </span>
@@ -331,7 +331,7 @@ function SunshineAccount({ vm, st }: { vm: VM; st: VMStreamingStatus }) {
       {asking && (
         <Dialog
           title="Show Sunshine's password"
-          description="Type your own HardyOS password. Every time the password is shown is logged."
+          description="Type your own HardlineOS password. Every time the password is shown is logged."
           onClose={() => setAsking(false)}
           onSubmit={reveal}
           footer={
@@ -357,7 +357,7 @@ function DriverGuidance() {
   return (
     <div className="tip">
       <span>
-        Install your graphics card's own driver in Windows (from NVIDIA, AMD or Intel; the VM's screen works until then). HardyOS doesn't install, patch or unlock graphics
+        Install your graphics card's own driver in Windows (from NVIDIA, AMD or Intel; the VM's screen works until then). HardlineOS doesn't install, patch or unlock graphics
         drivers: no vGPU unlocks and no licence workarounds. Once the driver runs, Sunshine streams from the card; the virtual display gives it a screen without a monitor
         or dummy plug.
       </span>
@@ -365,7 +365,7 @@ function DriverGuidance() {
   );
 }
 
-/** A GPU VM HardyOS didn't set up: the steps by hand. */
+/** A GPU VM HardlineOS didn't set up: the steps by hand. */
 function ManualStreaming({ vm, st }: { vm: VM; st: VMStreamingStatus }) {
   const addr = st.address || vm.addresses[0];
   return (
@@ -378,7 +378,7 @@ function ManualStreaming({ vm, st }: { vm: VM; st: VMStreamingStatus }) {
     >
       <div className="stack">
         <p className="small" style={{ margin: 0 }}>
-          Play this VM's games on a TV, laptop or phone with Moonlight, streamed from Sunshine inside the VM. HardyOS sets this up by itself for new gaming VMs (Set up game
+          Play this VM's games on a TV, laptop or phone with Moonlight, streamed from Sunshine inside the VM. HardlineOS sets this up by itself for new gaming VMs (Set up game
           streaming in the wizard); for this one, by hand:
         </p>
         <ol className="small" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7 }}>

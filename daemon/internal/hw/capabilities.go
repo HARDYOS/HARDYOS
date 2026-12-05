@@ -61,7 +61,7 @@ func Profile(sys System, disks []Disk) Capabilities {
 		c.Advisories = append(c.Advisories, "The spare SSDs don't report power-loss protection. They still work as a log (SLOG) device, but drives with power-loss protection are safer for that role.")
 	}
 	if sys.Memory.ECC != nil && !*sys.Memory.ECC {
-		c.Advisories = append(c.Advisories, "ECC memory wasn't detected. HardyOS works fine without it; ECC adds protection against rare memory errors.")
+		c.Advisories = append(c.Advisories, "ECC memory wasn't detected. HardlineOS works fine without it; ECC adds protection against rare memory errors.")
 	}
 	if ram > 0 && ram < 8*GiB {
 		c.Advisories = append(c.Advisories, "Less than 8 GB of RAM: ZFS and the built-in apps will be slow. 16 GB or more is recommended.")

@@ -286,7 +286,7 @@ func (c *checked) entry(tr io.Reader, hdr *tar.Header, name string, sink Sink) e
 
 func (c *checked) finish(man *Manifest, wantHost string) error {
 	if man.Format != 1 {
-		return fmt.Errorf("snapshot format %d isn't one this HardyOS reads", man.Format)
+		return fmt.Errorf("snapshot format %d isn't one this HardlineOS reads", man.Format)
 	}
 	if strings.ToLower(man.Hostname) != wantHost {
 		return fmt.Errorf("the snapshot is of %q, not %s", clip(man.Hostname, 80), wantHost)
@@ -389,7 +389,7 @@ type yamlLine struct {
 
 // yamlKeys reads the plain "key: value" lines of a YAML block mapping with
 // their dotted paths (lists, flow values and comments are skipped). It is
-// not a YAML parser: it only finds the few keys HardyOS checks, and
+// not a YAML parser: it only finds the few keys HardlineOS checks, and
 // anything it doesn't understand is left as it is.
 func yamlKeys(b []byte) []yamlLine {
 	var out []yamlLine

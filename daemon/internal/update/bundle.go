@@ -1,4 +1,4 @@
-// Package update installs signed HardyOS updates into new ZFS boot
+// Package update installs signed HardlineOS updates into new ZFS boot
 // environments and rolls back automatically when a new version doesn't come
 // up healthy.
 //
@@ -108,11 +108,11 @@ type PublicKey struct {
 func ParsePublicKey(line string) (PublicKey, error) {
 	f := strings.Fields(strings.TrimSpace(line))
 	if len(f) < 2 || f[0] != pubPrefix {
-		return PublicKey{}, errors.New("not a HardyOS public key")
+		return PublicKey{}, errors.New("not a HardlineOS public key")
 	}
 	raw, err := base64.StdEncoding.DecodeString(f[1])
 	if err != nil || len(raw) != ed25519.PublicKeySize {
-		return PublicKey{}, errors.New("malformed HardyOS public key")
+		return PublicKey{}, errors.New("malformed HardlineOS public key")
 	}
 	return PublicKey{Key: raw, Comment: strings.Join(f[2:], " ")}, nil
 }
@@ -126,11 +126,11 @@ func FormatPublicKey(k ed25519.PublicKey, comment string) string {
 func ParsePrivateKey(data []byte) (ed25519.PrivateKey, error) {
 	f := strings.Fields(strings.TrimSpace(string(data)))
 	if len(f) < 2 || f[0] != privPrefix {
-		return nil, errors.New("not a HardyOS private key")
+		return nil, errors.New("not a HardlineOS private key")
 	}
 	seed, err := base64.StdEncoding.DecodeString(f[1])
 	if err != nil || len(seed) != ed25519.SeedSize {
-		return nil, errors.New("malformed HardyOS private key")
+		return nil, errors.New("malformed HardlineOS private key")
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
 }
@@ -228,7 +228,7 @@ func CreateBundle(w io.Writer, priv ed25519.PrivateKey, version, arch, notes, ro
 // Reading -------------------------------------------------------------------
 
 // ErrUntrusted means the bundle isn't signed by a trusted key.
-var ErrUntrusted = errors.New("this update isn't signed by a trusted HardyOS release key")
+var ErrUntrusted = errors.New("this update isn't signed by a trusted HardlineOS release key")
 
 // ReadManifest reads and verifies a bundle's manifest without extracting the
 // image.
@@ -291,10 +291,10 @@ func readHead(tr *tar.Reader, keys []PublicKey) (*Manifest, *tar.Header, error) 
 	next := func(want string, limit int64) (*tar.Header, []byte, error) {
 		hdr, err := tr.Next()
 		if err != nil {
-			return nil, nil, fmt.Errorf("not a HardyOS update file (%v)", err)
+			return nil, nil, fmt.Errorf("not a HardlineOS update file (%v)", err)
 		}
 		if hdr.Name != want || hdr.Typeflag != tar.TypeReg {
-			return nil, nil, fmt.Errorf("not a HardyOS update file (found %q, expected %q)", hdr.Name, want)
+			return nil, nil, fmt.Errorf("not a HardlineOS update file (found %q, expected %q)", hdr.Name, want)
 		}
 		if limit == 0 {
 			return hdr, nil, nil

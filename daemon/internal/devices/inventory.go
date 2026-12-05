@@ -155,7 +155,7 @@ type GPUOwner struct {
 type DeviceUser struct {
 	PID     int    `json:"pid"`
 	Process string `json:"process"`
-	// App is the HardyOS app it belongs to ("" if none).
+	// App is the HardlineOS app it belongs to ("" if none).
 	App string `json:"app,omitempty"`
 	// Container: it runs in a Docker container.
 	Container bool `json:"container"`

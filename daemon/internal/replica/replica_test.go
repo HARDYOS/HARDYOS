@@ -396,7 +396,7 @@ func TestEnsureLayoutRefusesForeignDatasets(t *testing.T) {
 	f.On("zfs get -H -p -o value org.hardyos:role tank/replicas", "-\n")
 	m := &Manager{Runner: f, Starter: &fakeStarter{}}
 	_, _, err := m.Recv(context.Background(), RecvArgs{Target: Target{Pool: "tank", Source: "a1b2c3d4", Kind: KindShare, Item: "media"}, Limits: Limits{QuotaBytes: 1 << 30}, Task: "abc123", Snapshot: label})
-	if err == nil || !strings.Contains(err.Error(), "isn't HardyOS's replicas") {
+	if err == nil || !strings.Contains(err.Error(), "isn't HardlineOS's replicas") {
 		t.Fatal(err)
 	}
 	// A new layout: created never mounted, read only, with the source's quota.

@@ -1,4 +1,4 @@
-// HardyOS sign-in: passkeys (decisions 540-549). The page's form carries
+// HardlineOS sign-in: passkeys (decisions 540-549). The page's form carries
 // the options in data-options; this asks the browser for the passkey and
 // posts its answer in the hidden "credential" field. Nothing is fetched.
 (function () {

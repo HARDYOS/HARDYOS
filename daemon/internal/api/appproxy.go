@@ -15,7 +15,7 @@ package api
 //   - Cookies: every Set-Cookie from an app is renamed a_<app id>_<name>
 //     (after a __Host-/__Secure- prefix), loses any Domain attribute, and is
 //     dropped if it is named hardyos_*. Requests to an app's proxy carry only
-//     that app's cookies, renamed back; HardyOS's own cookies and other
+//     that app's cookies, renamed back; HardlineOS's own cookies and other
 //     apps' never reach it. Cookies an app's page sets from JavaScript can't
 //     be renamed: they stay shared by every port on the host (docs/apps.md).
 //   - Cross-app requests: non-GET/HEAD requests and every WebSocket upgrade
@@ -151,7 +151,7 @@ type proxySession struct {
 	expires      time.Time
 	checked      time.Time
 	// gateway: a published app host's session (appgateway.go), signed in
-	// through HardyOS's sign-in provider (sso: no desktop session behind it).
+	// through HardlineOS's sign-in provider (sso: no desktop session behind it).
 	gateway bool
 	sso     bool
 	// host: an app hostname's session (hostnames.go), bound through the
@@ -164,7 +164,7 @@ type proxySession struct {
 	remote cluster.NodeID
 	// grant is the provider's access token id (jti) the sign-in got: the
 	// session lasts while its grant does (revoked by an administrator,
-	// signing out of HardyOS sign-in, a new password, the account replaced).
+	// signing out of HardlineOS sign-in, a new password, the account replaced).
 	grant string
 	// conns are the session's hijacked connections (WebSockets).
 	conns map[*trackedConn]struct{}
@@ -548,7 +548,7 @@ func (p *appProxy) handler(l *proxyListener) http.Handler {
 			pr.SetXForwarded()
 			appRequestCookies(pr.Out.Header, l.appID)
 			if l.webmail.Load() {
-				// Only HardyOS signs people in to webmail.
+				// Only HardlineOS signs people in to webmail.
 				pr.Out.Header.Del("Authorization")
 				if c, ok := pr.In.Context().Value(webmailKey{}).(webmailCreds); ok {
 					pr.Out.SetBasicAuth(c.address, c.token)
@@ -588,14 +588,14 @@ func (p *appProxy) handler(l *proxyListener) http.Handler {
 		}
 		ss, key := p.session(r, l)
 		if ss == nil {
-			proxyPage(w, http.StatusUnauthorized, "Sign in to HardyOS first",
-				"Open this app from the HardyOS desktop to use it here.")
+			proxyPage(w, http.StatusUnauthorized, "Sign in to HardlineOS first",
+				"Open this app from the HardlineOS desktop to use it here.")
 			return
 		}
 		if !p.recheck(r, ss) {
 			p.end(key, ss)
 			proxyPage(w, http.StatusForbidden, "You can't use this app right now",
-				"Your HardyOS sign-in ended or an administrator changed who may use it. Open it again from the desktop.")
+				"Your HardlineOS sign-in ended or an administrator changed who may use it. Open it again from the desktop.")
 			return
 		}
 		filterID := l.appID
@@ -675,7 +675,7 @@ func crossSiteRequest(r *http.Request, own string) string {
 	}
 	site := strings.ToLower(r.Header.Get("Sec-Fetch-Site"))
 	if (site == "same-site" || site == "cross-site") && !strings.EqualFold(r.Header.Get("Sec-Fetch-Mode"), "navigate") {
-		return "Another page can't load this app's content. Open the app from the HardyOS desktop."
+		return "Another page can't load this app's content. Open the app from the HardlineOS desktop."
 	}
 	return ""
 }
@@ -708,13 +708,13 @@ func sameSecret(a, b string) bool {
 // send no Sec-Fetch headers (plain http) rely on the session binding.
 func (p *appProxy) signIn(w http.ResponseWriter, r *http.Request, l *proxyListener) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		proxyPage(w, http.StatusMethodNotAllowed, "This link has expired", "Open the app again from the HardyOS desktop.")
+		proxyPage(w, http.StatusMethodNotAllowed, "This link has expired", "Open the app again from the HardlineOS desktop.")
 		return
 	}
 	dest := strings.ToLower(r.Header.Get("Sec-Fetch-Dest"))
 	site := strings.ToLower(r.Header.Get("Sec-Fetch-Site"))
 	if (dest != "" && dest != "iframe" && dest != "document") || (site != "" && site != "same-site" && site != "none") {
-		proxyPage(w, http.StatusForbidden, "Open this app from the HardyOS desktop",
+		proxyPage(w, http.StatusForbidden, "Open this app from the HardlineOS desktop",
 			"This sign-in link only works when the desktop opens it.")
 		return
 	}
@@ -726,11 +726,11 @@ func (p *appProxy) signIn(w http.ResponseWriter, r *http.Request, l *proxyListen
 	p.mu.Unlock()
 	if !ok || t.gateway || now.After(t.expires) || t.appID != l.appID {
 		proxyPage(w, http.StatusForbidden, "This link has expired",
-			"Open the app again from the HardyOS desktop.")
+			"Open the app again from the HardlineOS desktop.")
 		return
 	}
 	if !sameSecret(desktopCookie(r), t.desktopToken) {
-		proxyPage(w, http.StatusForbidden, "Open this app from your HardyOS desktop",
+		proxyPage(w, http.StatusForbidden, "Open this app from your HardlineOS desktop",
 			"This link was made for another sign-in. Open the app from the desktop in this browser.")
 		return
 	}
@@ -798,7 +798,7 @@ func (p *appProxy) verify(r *http.Request, ss *proxySession) bool {
 			return false
 		}
 		// The provider's rules still hold: local accounts only while they
-		// may use HardyOS sign-in, and the sign-in itself not revoked.
+		// may use HardlineOS sign-in, and the sign-in itself not revoked.
 		if s.oidc == nil || (u.IdentitySource() != auth.SourceDomain && !s.oidc.LocalAccounts(ctx)) ||
 			ss.grant == "" || !s.oidc.GrantActive(ctx, ss.grant) {
 			return false
@@ -933,7 +933,7 @@ func rewriteSetCookie(line, appID string) (string, bool) {
 }
 
 // appRequestCookies keeps only an app's own cookies on a request to it,
-// under the names the app gave them. HardyOS's cookies (the desktop session,
+// under the names the app gave them. HardlineOS's cookies (the desktop session,
 // every app's proxy cookie) and other apps' cookies never reach it.
 func appRequestCookies(h http.Header, appID string) {
 	lines := h.Values("Cookie")

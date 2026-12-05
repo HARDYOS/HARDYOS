@@ -1,6 +1,6 @@
 // Package ups watches an uninterruptible power supply through NUT
 // (Network UPS Tools): a UPS on USB (usbhid-ups and friends) monitored by
-// this server, optionally shared with other HardyOS servers over the
+// this server, optionally shared with other HardlineOS servers over the
 // network (this server is then their NUT server), or a UPS on another
 // server watched over the network (netclient). NUT's own upsmon does the
 // shutting down, so a clean shutdown never depends on hardyd being up;
@@ -27,7 +27,7 @@ const (
 	ModeNetClient = "netclient" // a UPS on another server (its NUT server)
 )
 
-// Drivers HardyOS lets an administrator choose. dummy-ups replays a file
+// Drivers HardlineOS lets an administrator choose. dummy-ups replays a file
 // of values (for testing without a UPS).
 var Drivers = map[string]bool{
 	"usbhid-ups": true, "nutdrv_qx": true, "blazer_usb": true, "blazer_ser": true, "apcsmart": true,
@@ -57,7 +57,7 @@ type Config struct {
 	ShutdownRuntime int `json:"shutdownRuntime"`
 
 	// ServeNetwork makes this server a NUT server: other servers (other
-	// HardyOS servers in netclient mode) watch the UPS and shut down when
+	// HardlineOS servers in netclient mode) watch the UPS and shut down when
 	// it runs low, before this one does. They sign in as ClientUser.
 	ServeNetwork bool   `json:"serveNetwork"`
 	ClientUser   string `json:"clientUser"`
@@ -135,7 +135,7 @@ func (c Config) Normalize(s Secrets) (Config, error) {
 			return c, invalid("the UPS name must be lower-case letters, digits, - or _")
 		}
 		if !Drivers[out.Driver] {
-			return c, invalid("driver %q isn't one HardyOS offers", c.Driver)
+			return c, invalid("driver %q isn't one HardlineOS offers", c.Driver)
 		}
 		switch {
 		case out.Driver == "dummy-ups":
@@ -267,7 +267,7 @@ func Files(c Config, s Secrets, monitorPassword string) (map[string]string, erro
 				fmt.Fprintf(&ups, "\tserial = \"%s\"\n", c.Serial)
 			}
 			ups.WriteString("\tpollinterval = 5\n")
-			// The driver raises "low battery" at HardyOS's thresholds
+			// The driver raises "low battery" at HardlineOS's thresholds
 			// instead of the UPS's own; upsmon shuts down on it.
 			if c.ShutdownCharge > 0 || c.ShutdownRuntime > 0 {
 				ups.WriteString("\tignorelb\n")

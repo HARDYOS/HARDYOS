@@ -250,7 +250,7 @@ func TestEnableIOMMU(t *testing.T) {
 	if err != nil || len(res.Added) != 0 || res.RestartNeeded {
 		t.Fatalf("arm64: %+v %v", res, err)
 	}
-	// No boot configuration (not installed by HardyOS).
+	// No boot configuration (not installed by HardlineOS).
 	f2 := server(t)
 	_ = os.Remove(filepath.Join(f2.root, "var/lib/hardyos/boot.json"))
 	if _, err := f2.host().EnableIOMMU(ctx); err == nil {

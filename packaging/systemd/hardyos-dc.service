@@ -1,5 +1,5 @@
 [Unit]
-Description=HardyOS domain controller (Samba AD DC)
+Description=HardlineOS domain controller (Samba AD DC)
 Documentation=https://github.com/HARDYOS/HARDYOS
 # Started and kept running by hardyd-priv once a domain exists; never enabled
 # directly. It runs in its own network namespace (its own address on the LAN)

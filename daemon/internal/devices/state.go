@@ -28,7 +28,7 @@ const (
 type vmState struct {
 	Phase   string     `json:"phase"`
 	Devices []Device   `json:"devices"`
-	Bound   []boundDev `json:"bound"`   // PCI functions HardyOS moved to vfio-pci
+	Bound   []boundDev `json:"bound"`   // PCI functions HardlineOS moved to vfio-pci
 	GPUs    []string   `json:"gpus"`    // whole GPUs (first function)
 	Mdevs   []mdevInst `json:"mdevs"`   // vGPU instances created
 	VFTypes []string   `json:"vfTypes"` // NVIDIA virtual functions given a vGPU type

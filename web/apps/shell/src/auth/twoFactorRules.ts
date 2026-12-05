@@ -9,7 +9,7 @@ export function routerTrustText(t: RouterTrust, when: (iso: string) => string): 
   if (t.lapsed) {
     return `Lapsed: it was turned on for ${t.ip ?? "another router"}, and the router changed. Requests from the router count as outside.`;
   }
-  return "Off: requests from the router's own address count as outside. Turn on only if devices at home reach HardyOS through the router (for example a separate network behind it) and nothing from the internet does.";
+  return "Off: requests from the router's own address count as outside. Turn on only if devices at home reach HardlineOS through the router (for example a separate network behind it) and nothing from the internet does.";
 }
 
 
@@ -74,7 +74,7 @@ export function twoFactorLabel(st: TwoFactorStatus | undefined): { text: string;
 /** Recovery codes as a text file to save. */
 export function recoveryCodesText(codes: string[], who: string, host: string): string {
   return [
-    `HardyOS recovery codes for ${who}${host ? ` on ${host}` : ""}`,
+    `HardlineOS recovery codes for ${who}${host ? ` on ${host}` : ""}`,
     "Each code signs you in once if you lose your authenticator app or passkey.",
     "",
     ...codes.map((c, i) => `${String(i + 1).padStart(2, " ")}. ${c}`),
@@ -152,7 +152,7 @@ export function secondStepText(ch: Pick<LoginChallenge, "factors" | "passkey">):
   }
   return {
     heading: "Enter your code",
-    lead: "Open your authenticator app and enter the 6-digit code for HardyOS.",
+    lead: "Open your authenticator app and enter the 6-digit code for HardlineOS.",
     codeLabel: "Code",
     codeHint: "Lost your phone? Enter one of your recovery codes instead.",
   };

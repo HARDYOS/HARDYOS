@@ -67,7 +67,7 @@ func (s *Server) handleInstallAvailable(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusConflict, "nothing_available", err.Error())
 		return
 	}
-	s.submit(w, r, u, updates.JobDownload, "Download and install HardyOS "+ver, map[string]string{"url": url}, "system.update", url, nil)
+	s.submit(w, r, u, updates.JobDownload, "Download and install HardlineOS "+ver, map[string]string{"url": url}, "system.update", url, nil)
 }
 
 func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request, _ *auth.User) {

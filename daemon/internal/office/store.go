@@ -32,7 +32,7 @@ const (
 
 // Participant kinds.
 const (
-	KindUser = "user" // a signed-in HardyOS account
+	KindUser = "user" // a signed-in HardlineOS account
 	KindLink = "link" // someone with a share link
 )
 
@@ -86,7 +86,7 @@ func (s *Session) isActive(id string) bool {
 }
 
 // Participant is one opening of a session: who the Document Server knows
-// as user ID, and who that is for HardyOS.
+// as user ID, and who that is for HardlineOS.
 type Participant struct {
 	ID      string    `json:"id"`
 	Key     string    `json:"key"`

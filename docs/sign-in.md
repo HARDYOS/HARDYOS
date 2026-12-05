@@ -1,6 +1,6 @@
-# Signing in to other apps with HardyOS (OIDC)
+# Signing in to other apps with HardlineOS (OIDC)
 
-HardyOS is an OpenID Connect provider: apps that support "Sign in with
+HardlineOS is an OpenID Connect provider: apps that support "Sign in with
 OpenID Connect" (or "generic OIDC") can let your family sign in with the
 same domain accounts they use for the desktop, Windows and the shared
 folders. The first such app is NetBird: its dashboard, the NetBird app on
@@ -17,23 +17,23 @@ Everything is set up in **Control Panel > Sign-in (OIDC)** (administrators).
   address and per account), the same messages for turned-off, locked or
   expired accounts, and administrators decided by group SID (Domain Admins
   or HardyOS Admins).
-- **HardyOS accounts** (local ones such as the recovery administrator) only
-  when *HardyOS accounts may sign in to apps* is on. It's off by default:
+- **HardlineOS accounts** (local ones such as the recovery administrator) only
+  when *HardlineOS accounts may sign in to apps* is on. It's off by default:
   the local administrator is for repairs, not for everyday apps.
 - An app can be limited to **groups** (`HOME\Family`). People outside them
   see "You can't use …" and the app is told `access_denied`.
-- An account turned off (in HardyOS or in the domain), deleted, or whose
+- An account turned off (in HardlineOS or in the domain), deleted, or whose
   password was changed or reset is signed out of every app: its tokens stop
   working and refreshing them fails.
 
-If you're already signed in in that browser (to an app through HardyOS in
+If you're already signed in in that browser (to an app through HardlineOS in
 the last 12 hours, or to the desktop when the sign-in page is on the
-desktop's own address), HardyOS doesn't ask for the password again (unless
+desktop's own address), HardlineOS doesn't ask for the password again (unless
 two-factor sign-in needs a code there and that sign-in didn't use one).
 
 ## Two-factor sign-in
 
-After the password, HardyOS can ask for a 6-digit code from an
+After the password, HardlineOS can ask for a 6-digit code from an
 authenticator app (Google Authenticator, Microsoft Authenticator,
 1Password, Bitwarden, Aegis…).
 
@@ -44,13 +44,13 @@ authenticator app (Google Authenticator, Microsoft Authenticator,
 - **Everyone else may**, from the account menu › *Two-factor sign-in*.
 - **Everyone needs it from outside**: the published desktop, `sso.<base>`
   reached through Remote Access (and so every app that signs in with
-  HardyOS from outside, Immich's phone app included) and published apps. A
+  HardlineOS from outside, Immich's phone app included) and published apps. A
   desktop session made at home without a code doesn't work through the
   published address. The per-app addresses (Control Panel › Hostnames) are
   reached at home or over NetBird; opening an app there needs a desktop
   session that meets the same rule, and its app session ends with the
   desktop's (two-factor set up, reset, sign-out).
-- An app's sign-in through HardyOS (an OIDC app) counts by where the
+- An app's sign-in through HardlineOS (an OIDC app) counts by where the
   browser was when signing in. An app's server refreshing its tokens from a
   container proves nothing about the person, so only an app on the person's
   own device (a public client) is checked by where the refresh comes from.
@@ -86,17 +86,17 @@ that isn't this server's own private network (10.x, 172.16-31.x, 192.168.x,
 IPv6 unique-local, or a global IPv6 prefix on an interface that isn't the way
 to the internet) or NetBird while it's connected. That includes apps' Docker
 networks, apps running with the host's network (their connections to the
-server's own addresses count as home only when they're HardyOS's own, so an
+server's own addresses count as home only when they're HardlineOS's own, so an
 SSH tunnel to the server counts as outside too), and a server whose own
 network is public (a VPS).
 
 **The router's own address counts as outside.** Hairpin NAT (a phone at home
 using the public address), a port forward the router masquerades, a VPN or
 tunnel on the router, and a server running in a VM behind NAT all make
-visitors look like the router, and HardyOS can't tell those apart from the
+visitors look like the router, and HardlineOS can't tell those apart from the
 internet. Control Panel › Security warns when it sees such a request, and
 administrators get a notification once. At home, use the server's local
-address, and don't forward ports to HardyOS (Remote Access publishes through
+address, and don't forward ports to HardlineOS (Remote Access publishes through
 NetBird instead).
 
 If the server really is behind NAT and the people at home reach it through
@@ -151,7 +151,7 @@ second factor (a passkey alone is enough).
   apps) needs no username or password. It only works if the passkey checks
   your PIN, fingerprint or face, every time; a security key without a PIN
   can't do it. Password and code keep working. A domain account that
-  hasn't signed in with its password since HardyOS started remembering
+  hasn't signed in with its password since HardlineOS started remembering
   which directory account a name belongs to is asked to sign in with its
   password once; after that the passkey works on its own. Passkeys made
   before that (by such an account, on an older release) are removed at
@@ -159,7 +159,7 @@ second factor (a passkey alone is enough).
 - **A name given to someone else**: passkeys belong to the directory
   account they were made for. If an administrator deletes `alice` and
   makes a new `alice`, the old passkeys never sign in the new one; at the
-  new alice's first password sign-in HardyOS removes the old alice's
+  new alice's first password sign-in HardlineOS removes the old alice's
   passkeys, authenticator app, recovery codes and app passwords, and the new alice sets
   up two-factor sign-in like anyone (administrators must).
 - **Where they work**: passkeys belong to your base domain (Control Panel ›
@@ -193,7 +193,7 @@ second factor (a passkey alone is enough).
   desktop you sign in once on one server, so its passkey is enough. See
   [cluster.md](cluster.md#passkeys).
 - **A copied passkey**: if a passkey signs in with a counter lower than
-  before, it may have been copied. HardyOS turns it off, tells you and the
+  before, it may have been copied. HardlineOS turns it off, tells you and the
   administrators; remove it and add it again.
 - **Lost phone or key**: remove it in Security from another device, use a
   recovery code, or ask an administrator: Users & Groups › the key button
@@ -225,22 +225,22 @@ records who revoked which one. Use it when someone loses a phone and can't
 get to the desktop.
 
 **Not covered**: shared folders over SMB, Windows sign-in, Kerberos and
-LDAP check the domain password in Samba itself, and keep doing so. HardyOS
+LDAP check the domain password in Samba itself, and keep doing so. HardlineOS
 doesn't publish them outside.
 
-**Published apps**: an app with its own sign-in is published only with HardyOS
+**Published apps**: an app with its own sign-in is published only with HardlineOS
 sign-in in front, which asks for the code from outside. That includes apps
 published **NetBird-only**: being a NetBird device used to be enough, and now
-HardyOS sign-in is in front of them too (a change in this release). Photos is
-the exception, because Immich signs in through HardyOS: only once a Photos sync
-has seen, from Immich itself, that sign-in with HardyOS works and Immich's own
+HardlineOS sign-in is in front of them too (a change in this release). Photos is
+the exception, because Immich signs in through HardlineOS: only once a Photos sync
+has seen, from Immich itself, that sign-in with HardlineOS works and Immich's own
 passwords are off (Control Panel › Photos, *Sync now*). An app published
-without HardyOS sign-in before two-factor sign-in isn't served from outside
+without HardlineOS sign-in before two-factor sign-in isn't served from outside
 until you turn it on in Remote Access.
 
 
 An app's own session (its cookie, a phone app's token) is the app's. Once
-someone signed in through HardyOS, HardyOS can end it only by ending the app
+someone signed in through HardlineOS, HardlineOS can end it only by ending the app
 sign-in. It does that when you reset two-factor sign-in, set up a new phone, or
 change the password. Phones signed in to Immich before two-factor sign-in
 existed sign in once more.
@@ -255,7 +255,7 @@ existed sign in once more.
 | `email`, `email_verified` | `alice@example.net`, `true` | `email` (without an address in Domain > Users: `alice@home.example.net`, unverified) |
 | `groups` | `["HOME\\Domain Users", "HOME\\Family"]` | `groups` or `profile` |
 | `hardyos_admin` | `true` | `groups` or `profile` |
-| `hardyos_photos_role`, `hardyos_storage_label` | `admin`, `alice` | `hardyos_photos`, which only the Photos client (Immich, [photos.md](photos.md)) may ask for; with it HardyOS's own accounts without an address get `alice@local.hardyos.invalid` (domain accounts never get a made-up address) |
+| `hardyos_photos_role`, `hardyos_storage_label` | `admin`, `alice` | `hardyos_photos`, which only the Photos client (Immich, [photos.md](photos.md)) may ask for; with it HardlineOS's own accounts without an address get `alice@local.hardyos.invalid` (domain accounts never get a made-up address) |
 
 Apps an administrator adds as "set up by me for this server" (NetBird's
 presets) don't ask; any other app shows a consent screen once per person,
@@ -263,7 +263,7 @@ and again when it asks for more.
 
 ## The issuer address
 
-Apps are configured with HardyOS's **issuer**, shown at the top of the page
+Apps are configured with HardlineOS's **issuer**, shown at the top of the page
 with its discovery address (`<issuer>/.well-known/openid-configuration`):
 
 - Once Remote Access has a base domain (for example `home.hardynetworks.net`),
@@ -279,37 +279,37 @@ with its discovery address (`<issuer>/.well-known/openid-configuration`):
 ## Setting up NetBird
 
 NetBird (self-hosted, with its built-in identity provider, the default for
-new installations) adds HardyOS as a **Generic OIDC** identity provider.
+new installations) adds HardlineOS as a **Generic OIDC** identity provider.
 
-1. In HardyOS: **Control Panel > Sign-in (OIDC) > Add app**, choose
+1. In HardlineOS: **Control Panel > Sign-in (OIDC) > Add app**, choose
    **NetBird**, check NetBird's address (`https://vpn.hardynetworks.net`),
    optionally limit it to groups, and click **Add**.
-2. HardyOS shows the **Client ID**, the **Client secret** (only now: copy it)
+2. HardlineOS shows the **Client ID**, the **Client secret** (only now: copy it)
    and the **Issuer**, and what to paste where in NetBird.
 3. In the NetBird dashboard: **Settings > Identity Providers > Add Identity
    Provider > Generic OIDC**:
-   - Name: `HardyOS`
+   - Name: `HardlineOS`
    - Client ID: the client ID from step 2
    - Client Secret: the secret from step 2
    - Issuer: the issuer from step 2
 4. Click **Save** and keep the window open: NetBird shows a **Redirect URL**
    (`https://vpn.hardynetworks.net/oauth2/callback/…`). Paste it into
-   HardyOS's *Redirect URL NetBird shows* field and click **Save the
-   redirect URL**. HardyOS accepts only that exact address.
-5. To use HardyOS groups in NetBird: **Settings > Groups**, turn on **JWT
+   HardlineOS's *Redirect URL NetBird shows* field and click **Save the
+   redirect URL**. HardlineOS accepts only that exact address.
+5. To use HardlineOS groups in NetBird: **Settings > Groups**, turn on **JWT
    group sync** and set **JWT claim** to `groups`. Groups arrive as
    `HOME\Family`.
-6. Sign out of the dashboard and choose **HardyOS** on its sign-in page.
+6. Sign out of the dashboard and choose **HardlineOS** on its sign-in page.
 
 **Public apps on NetBird's reverse proxy**: a service with **SSO** turned on
 in its Authentication tab sends people to NetBird's identity provider, where
-they choose HardyOS. Nothing else is needed in HardyOS; *distribution groups*
-on the service limit it to NetBird groups (synced from HardyOS's in step 5).
+they choose HardlineOS. Nothing else is needed in HardlineOS; *distribution groups*
+on the service limit it to NetBird groups (synced from HardlineOS's in step 5).
 
-### NetBird with HardyOS as its only identity provider
+### NetBird with HardlineOS as its only identity provider
 
 Only if NetBird runs without its built-in identity provider: choose the
-preset **NetBird reverse proxy SSO (HardyOS as NetBird's only identity
+preset **NetBird reverse proxy SSO (HardlineOS as NetBird's only identity
 provider)**. It makes one public client (PKCE, no secret) with NetBird's
 dashboard (`/auth`, `/silent-auth`), the NetBird app (`http://localhost:53000`
 and `54000`) and the reverse proxy's callback
@@ -317,7 +317,7 @@ and `54000`) and the reverse proxy's callback
 (`NETBIRD_AUTH_OIDC_CONFIGURATION_ENDPOINT`, `NETBIRD_AUTH_CLIENT_ID`,
 `NETBIRD_AUTH_AUDIENCE`, scopes `openid profile email offline_access
 groups`, …) and the `management.json` `HttpConfig` values (`AuthClientID`,
-`AuthCallbackURL`) to set. HardyOS issues JWT access tokens with the client
+`AuthCallbackURL`) to set. HardlineOS issues JWT access tokens with the client
 ID as audience and the groups in them, as NetBird's management expects. It
 has no device-code flow and no user-management API, so NetBird can't list
 accounts before they first sign in.
@@ -344,7 +344,7 @@ day before it signs, signs for 30 days, and stays published two days after;
 only the root helper has. Settings backups always hold the apps (with their
 secrets as hashes) and the encrypted keys; the key that opens them is only
 in backups made *with encryption keys* (password-protected). Restored
-without it, HardyOS makes new signing keys by itself and apps pick them up
+without it, HardlineOS makes new signing keys by itself and apps pick them up
 from the key list (`<issuer>/keys`); nobody has to set anything up again.
 
 ## Audit

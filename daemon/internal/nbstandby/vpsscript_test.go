@@ -186,7 +186,7 @@ func TestVPSRootScript(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &vs); err != nil || !vs.Running || !vs.HandbackInstalled || vs.RestoreAllowed || vs.Fenced || vs.Version != "0.83.1" {
 		t.Fatalf("%v %s", err, out)
 	}
-	// Snapshot: passes HardyOS's checks; only this name's certificate,
+	// Snapshot: passes HardlineOS's checks; only this name's certificate,
 	// never the account; a generation recorded.
 	snap, errs, err := b.run(nil, nil, "snapshot")
 	if err != nil {
@@ -205,13 +205,13 @@ func TestVPSRootScript(t *testing.T) {
 	}
 	gen := info.Generation
 
-	// Restore needs the arm, made by a person (not HardyOS's key), once.
+	// Restore needs the arm, made by a person (not HardlineOS's key), once.
 	up := b.upload(gen, StandbyVersion, "INSERT INTO setup_keys VALUES('k2');")
 	if _, errs, err := b.run(up, nil, "restore"); err == nil || !strings.Contains(errs, "isn't armed") {
 		t.Fatalf("unarmed restore: %v %s", err, errs)
 	}
 	if _, _, err := b.run(nil, []string{"SUDO_USER=hardyos-standby"}, "arm-restore", "2h"); err == nil {
-		t.Fatal("HardyOS's key armed the hand-back")
+		t.Fatal("HardlineOS's key armed the hand-back")
 	}
 	if _, _, err := b.run(nil, nil, "arm-restore", "99h"); err == nil {
 		t.Fatal("armed for 99 hours")
@@ -351,12 +351,12 @@ func TestVPSRootScript(t *testing.T) {
 	if until, err := time.Parse(time.RFC3339, vs.FencedUntil); err != nil || until.Sub(time.Now()) > 2*time.Hour+time.Minute || until.Sub(time.Now()) < 110*time.Minute {
 		t.Fatalf("fenced until %s", vs.FencedUntil)
 	}
-	// Not expired: fence-expire leaves it; HardyOS's key can't run it.
+	// Not expired: fence-expire leaves it; HardlineOS's key can't run it.
 	if _, _, err := b.run(nil, nil, "fence-expire"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := b.run(nil, []string{"SUDO_USER=hardyos-standby"}, "fence-expire"); err == nil {
-		t.Fatal("HardyOS's key ran fence-expire")
+		t.Fatal("HardlineOS's key ran fence-expire")
 	}
 	out, _, _ = b.run(nil, nil, "status")
 	json.Unmarshal([]byte(out), &vs)
@@ -367,7 +367,7 @@ func TestVPSRootScript(t *testing.T) {
 	if _, err := Check(strings.NewReader(snap), testHost, nil); err == nil || !strings.Contains(err.Error(), "fenced") {
 		t.Fatalf("fenced snapshot: %v", err)
 	}
-	// Expired (HardyOS didn't renew it): the timer starts the server.
+	// Expired (HardlineOS didn't renew it): the timer starts the server.
 	fenceFile := filepath.Join(b.root, "etc/hardyos-standby/fenced")
 	os.WriteFile(fenceFile, []byte(strconv.FormatInt(time.Now().Add(-time.Minute).Unix(), 10)+"\n"), 0o600)
 	out, _, _ = b.run(nil, nil, "status")

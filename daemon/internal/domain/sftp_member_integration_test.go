@@ -32,8 +32,8 @@ import (
 // TestSFTPMemberIntegration creates a domain (like TestSMBMemberIntegration),
 // joins the host's Samba to it, turns SFTP on for a shared folder and signs
 // in over SFTP as domain users through a private sshd (port 2222, its own
-// config including HardyOS's drop-in, in a mount namespace of its own where
-// /etc/pam.d/sshd is HardyOS's edit of a copy of the system's). It checks: the views
+// config including HardlineOS's drop-in, in a mount namespace of its own where
+// /etc/pam.d/sshd is HardlineOS's edit of a copy of the system's). It checks: the views
 // (a folder by its rules, read-only binds for read access), writing as the
 // person, a wrong password and an account with nothing to see refused, no
 // TTY, no port forwarding, a command forced into SFTP. It needs root, the
@@ -122,11 +122,11 @@ func TestSFTPMemberIntegration(t *testing.T) {
 		}
 	})
 	// The test's sshd sees a copy of the system's /etc/pam.d over the real
-	// one, in a mount namespace of its own; HardyOS edits the copy's sshd
+	// one, in a mount namespace of its own; HardlineOS edits the copy's sshd
 	// file, and the session check reads the system's real common-session
 	// (with its pam_systemd, if any). winbind is taken out of the copy's
-	// common-* stacks, as on HardyOS's image (diverted pam-auth-update
-	// profile), so domain passwords work only through HardyOS's block.
+	// common-* stacks, as on HardlineOS's image (diverted pam-auth-update
+	// profile), so domain passwords work only through HardlineOS's block.
 	pamDir := sub("pam.d")
 	_ = os.Mkdir(pamDir, 0o755)
 	pamPath := filepath.Join(pamDir, "sshd")
@@ -397,7 +397,7 @@ func TestSFTPMemberIntegration(t *testing.T) {
 		c.Close()
 	}
 
-	// Something that overrides HardyOS's settings (an earlier drop-in):
+	// Something that overrides HardlineOS's settings (an earlier drop-in):
 	// the effective-config check fails, PAM stops taking domain passwords
 	// and File Services says why; fixed, it works again.
 	override := sub("sshd_config.d", "00-it-override.conf")
@@ -482,7 +482,7 @@ type sshdRunner struct {
 }
 
 // start runs sshd in a mount namespace of its own (a private copy of this
-// one, with a copy of /etc/pam.d holding HardyOS's sshd file). The views' binds are
+// one, with a copy of /etc/pam.d holding HardlineOS's sshd file). The views' binds are
 // private, so they never propagate into it: the namespace is a snapshot,
 // and reload starts sshd again in a fresh one.
 func (r *sshdRunner) start() error {

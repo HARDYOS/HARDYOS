@@ -94,7 +94,7 @@ type Service struct {
 	SessionAlive func(key string) bool
 	// Submit queues a job (jobs.Manager.Submit without a user).
 	Submit func(ctx context.Context, kind, title string, params any) error
-	// Channels gets the "HardyOS Mail" notification channel (nil: none).
+	// Channels gets the "HardlineOS Mail" notification channel (nil: none).
 	Channels *notify.Channels
 
 	mu       sync.Mutex
@@ -401,14 +401,14 @@ func (s *Service) Apply(ctx context.Context, progress func(float64, string)) (*m
 	s.certTime = time.Time{}
 	s.mu.Unlock()
 	if err := s.ensureNotifyChannel(ctx); err != nil {
-		res.Warnings = append(res.Warnings, "the HardyOS Mail notification channel: "+err.Error())
+		res.Warnings = append(res.Warnings, "the HardlineOS Mail notification channel: "+err.Error())
 	}
 	return &res, nil
 }
 
 // NotifyChannelName is the notification channel that sends through this
 // server.
-const NotifyChannelName = "HardyOS Mail"
+const NotifyChannelName = "HardlineOS Mail"
 
 // ensureNotifyChannel keeps an SMTP notification channel that sends
 // through this server (127.0.0.1:587, signed in as NotifyLogin) while a
@@ -579,7 +579,7 @@ func (s *Service) SyncAccounts(ctx context.Context) (*AccountSync, error) {
 			// old one deleted and made again), or a mailbox whose account
 			// can't be told apart any more: the mailbox stays, detached,
 			// and the new account gets one of its own. A mailbox made
-			// before HardyOS knew its account's GUID takes the GUID of the
+			// before HardlineOS knew its account's GUID takes the GUID of the
 			// account it still serves.
 			if m.AccountGUID == "" && m.AccountState != "deleted" {
 				if err := s.Store.SetAnchor(ctx, m.ID, u.GUID, u.SID); err != nil {
@@ -684,7 +684,7 @@ func (s *Service) CheckDomain(ctx context.Context, name string) (*DNSState, erro
 
 // ---- TLS on this server ----
 
-// LoopbackTLS is notify's TLS configuration for the "HardyOS Mail"
+// LoopbackTLS is notify's TLS configuration for the "HardlineOS Mail"
 // channel (127.0.0.1:587): the mail server's own leaf certificate, pinned.
 func (s *Service) LoopbackTLS(ctx context.Context) *tls.Config {
 	s.mu.Lock()
@@ -711,7 +711,7 @@ func (s *Service) LoopbackTLS(ctx context.Context) *tls.Config {
 		InsecureSkipVerify: true, //nolint:gosec // pinned below
 		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
 			if len(raw) == 0 || subtle.ConstantTimeCompare(raw[0], want) != 1 {
-				return errors.New("the mail server's certificate isn't the one HardyOS installed")
+				return errors.New("the mail server's certificate isn't the one HardlineOS installed")
 			}
 			return nil
 		},
@@ -836,7 +836,7 @@ func (s *Service) CheckHealth(ctx context.Context) {
 	if authErr != nil {
 		s.raise(ctx, "signin-socket", "mail.service", notify.SeverityCritical, "Nobody can sign in to mail",
 			"hardyd can't answer the mail server's sign-in questions: "+mail.ClipText(authErr.Error(), 300)+
-				". Restart HardyOS's services (or the server); if this stays, the mail sign-in socket (hardyd-mail-auth.socket) is missing.")
+				". Restart HardlineOS's services (or the server); if this stays, the mail sign-in socket (hardyd-mail-auth.socket) is missing.")
 	} else {
 		s.clear(ctx, "signin-socket", "mail.service", "Mail sign-in works again")
 	}
@@ -885,7 +885,7 @@ func (s *Service) CheckHealth(ctx context.Context) {
 				"Mail apps refuse to connect. Renew it in Control Panel > Mail > Certificate.")
 		case left < 14*24*time.Hour && !c.SelfSigned:
 			s.raise(ctx, "cert", "mail.certificate", notify.SeverityWarning, "The mail server's certificate expires soon",
-				fmt.Sprintf("It expires on %s. HardyOS renews Let's Encrypt certificates by itself; an uploaded one must be replaced.", c.NotAfter.Format("2 Jan 2006")))
+				fmt.Sprintf("It expires on %s. HardlineOS renews Let's Encrypt certificates by itself; an uploaded one must be replaced.", c.NotAfter.Format("2 Jan 2006")))
 		default:
 			s.clear(ctx, "cert", "mail.certificate", "The mail server's certificate is valid")
 		}

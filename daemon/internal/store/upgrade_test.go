@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// v040LastMigration is the newest migration in HardyOS v0.4.0, the last
+// v040LastMigration is the newest migration in HardlineOS v0.4.0, the last
 // release (migrations 0001-0010, unchanged since).
 const v040LastMigration = 10
 

@@ -1,6 +1,6 @@
 # Architecture
 
-HardyOS is a Debian 13 system with a small set of HardyOS services on top.
+HardlineOS is a Debian 13 system with a small set of HardlineOS services on top.
 Every change to the system flows through one daemon, and every workload keeps
 its data on one ZFS pool.
 
@@ -84,7 +84,7 @@ undo only writes the network files).
   for outside browsers, for public clients refreshing from outside and while
   enrollment is due. Per-app hosts' bind flow and host sessions
   (`__Host-hardyos_host`) go through the same session gate. Apps are
-  published only with HardyOS sign-in in front (`signsInWithHardyOS` names
+  published only with HardlineOS sign-in in front (`signsInWithHardyOS` names
   the exception, Photos).
 - Desktop: `POST /auth/login` answers 202 with a challenge; `/auth/login/2fa`,
   `/auth/login/enroll` and `/auth/login/enroll/confirm` finish it. The session
@@ -322,7 +322,7 @@ default).
 
 ## Domain controller
 
-HardyOS can run an Active Directory domain (Samba 4) so every family member
+HardlineOS can run an Active Directory domain (Samba 4) so every family member
 has one account for Windows PCs, the NAS's shares and, later, every app. It
 is set up from Control Panel > Domain, which asks for the domain name (a
 subdomain of a domain the owner has, never `.local`), suggests a free address
@@ -351,7 +351,7 @@ for the domain controller and sets the domain Administrator's password.
   one answer when they look the NAS up.
 - **Its data.** Everything is in `/var/lib/hardyos-dc` (the dataset
   `rpool/hardyos-dc`, shared by all boot environments): Samba's databases,
-  the `smb.conf` HardyOS writes, logs, and the run folder that the unit binds
+  the `smb.conf` HardlineOS writes, logs, and the run folder that the unit binds
   over `/run/samba` so the DC's winbind socket is its own.
 - **Keeping it running.** hardyd-priv checks every 30 seconds that the
   namespace, `hdc0`, the shim and the service are in place and repairs what
@@ -365,7 +365,7 @@ for the domain controller and sets the domain Administrator's password.
   in-memory reference, never its stored parameters. Built-in accounts and
   groups can't be deleted, and passwords don't expire by default.
 
-- **More than one DC.** A second HardyOS server joins the domain from its
+- **More than one DC.** A second HardlineOS server joins the domain from its
   own Domain page (`samba-tool domain join`, run inside its namespace with
   the existing DC as its DNS) and becomes dc2; accounts, groups and DNS
   replicate both ways. Each DC lists its partners from the domain's DNS
@@ -386,7 +386,7 @@ for the domain controller and sets the domain Administrator's password.
   already on the server is kept, and a DC that had partners isn't restored
   (it rejoins instead).
 
-The local HardyOS accounts (Control Panel > Users & Groups) stay alongside
+The local HardlineOS accounts (Control Panel > Users & Groups) stay alongside
 the domain's; the local admin remains the break-glass account. Shares
 (Phase 2) use the domain's users and groups, and Authentik (Phase 3) signs
 apps in with them.
@@ -398,7 +398,7 @@ When the server has a domain, its accounts sign in to the web desktop too
 
 - **Names.** `alice`, `HOME\alice` and `alice@home.example.net` all mean
   the domain's alice; `DNS-domain\alice` and `alice@REALM` work as well. A
-  local HardyOS account wins for a bare name, so the break-glass admin can't
+  local HardlineOS account wins for a bare name, so the break-glass admin can't
   be shadowed by a domain account. A prefix or suffix that isn't this
   server's domain is refused (`unknown_domain`).
 - **Password check.** hardyd (not root) asks this server's own DC for a
@@ -412,7 +412,7 @@ When the server has a domain, its accounts sign in to the web desktop too
   key for the password typed, which anyone answering for a partner's
   address can make up. If the local DC doesn't accept a connection within
   2 seconds, sign-in answers 503 `domain_unavailable` ("the domain
-  controller on this server isn't answering; sign in with a HardyOS
+  controller on this server isn't answering; sign in with a HardlineOS
   account"); the whole check is bounded at 10 seconds. A server without a
   DC of its own (member mode, later) refuses domain sign-in with 503
   `no_local_dc` until a service-ticket check with a machine keytab exists.
@@ -439,7 +439,7 @@ When the server has a domain, its accounts sign in to the web desktop too
   A renamed HardyOS Admins keeps working. It isn't created automatically:
   the Domain page's button runs `POST /domain/admins-group` (a job,
   audited), whose root op `domain.admins_group.create` creates the group
-  and records its SID. If a group of that name already exists, HardyOS
+  and records its SID. If a group of that name already exists, HardlineOS
   didn't make it: the page shows its members and records it only when an
   administrator adopts it (`adopt: true`); built-in groups are never
   adopted. A DC that joined a domain records the group again the same way.
@@ -456,10 +456,10 @@ When the server has a domain, its accounts sign in to the web desktop too
   account is a user (written to its row) and `/auth/me` says why in
   `roleNote`, until a lookup works again.
 - **What a domain account can't do here.** Change its password through
-  HardyOS (`/auth/password` and the admin reset answer `domain_account`,
+  HardlineOS (`/auth/password` and the admin reset answer `domain_account`,
   pointing to Domain > Users), have its name, email or role edited, be a
   break-glass account, or count as the last administrator. An admin can turn
-  it off in HardyOS (a local switch) or forget it (delete the row). A domain
+  it off in HardlineOS (a local switch) or forget it (delete the row). A domain
   admin can open the terminal: the password is checked by Kerberos again.
 - **For access checks.** `auth.Identity` (implemented by `*auth.User`)
   gives `IdentitySource()`, `IdentityPrincipal()` (`alice` or `HOME\alice`),
@@ -531,7 +531,7 @@ the desktop:
   consent screen, others ask once per person (`oidc_consents`). Presets for
   NetBird (embedded IdP connector) and NetBird as the only IdP (dashboard,
   CLI and reverse proxy callback). `Clients.Ensure(ctx, key, name,
-  redirectURIs, groups)` keeps a client for another part of HardyOS (Remote
+  redirectURIs, groups)` keeps a client for another part of HardlineOS (Remote
   Access): created once with a secret it returns then, updated in place
   later, read-only in Control Panel; `EnsuredSecret` and `Forget` complete it.
 - **Keys.** RS256 (2048-bit). States `next` (published a day ahead),
@@ -702,7 +702,7 @@ section 1; user guide in [file-sharing.md](file-sharing.md)).
   deletes the computer account when given the password, then disables the
   units and wipes the machine secrets and ID map here.
 - **ID mapping.** `* : tdb 3000-7999`, `<NETBIOS> : rid 100000-999999`, so
-  `HOME\alice` (RID 1103) is uid 101103 on every HardyOS server, clear of
+  `HOME\alice` (RID 1103) is uid 101103 on every HardlineOS server, clear of
   local users, app UIDs (30000-30999), NFS (31000-31999) and hardyos-files
   (29999). `winbind use default domain = no`; template shell nologin.
 - **Shares.** One `[<Name>]` per shared folder with SMB on, mounted:
@@ -851,10 +851,10 @@ section 3; decisions 65-69, security review 80-82):
   owns them next to the package store.
 - **Access.** `GET /apps` shows non-admins only the apps they may use;
   `POST /apps/{id}/open` and the window proxy check the same list.
-  Principals are HardyOS users, `NETBIOS\user`, `NETBIOS\group` and
+  Principals are HardlineOS users, `NETBIOS\user`, `NETBIOS\group` and
   everyone; a signed-in person's principal and groups come from
   `api.AppPrincipals` / the account's `auth.Identity` methods (domain
-  sign-in), else the HardyOS username.
+  sign-in), else the HardlineOS username.
 - **Jobs.** `apps.install` and `apps.update` call `apps.prepare` with the
   package's source (catalog, upload, imported + catalog name, custom),
   shares, grants and limits; `apps.update` takes `apps.snapshot
@@ -942,11 +942,11 @@ browser ── /api/v1/files/* ──▶ hardyd (files.Client) ── files.open
   rest of hardyd-priv is built without cgo, and Go's pure lookup never
   reaches winbind). Only IDs in winbind's ranges (3000-7999,
   100000-999999) are accepted; other groups (root, disk, ...) are dropped.
-  HardyOS administrators (local accounts) act as the `hardyos-files` system
+  HardlineOS administrators (local accounts) act as the `hardyos-files` system
   user (UID 29999, made by the package's postinst), which hardyd-priv gives
   `rwX` on every shared folder with the same no-follow ACL walker as app
   grants (at start-up, every 10 minutes and before an administrator's
-  folders are listed). Family members with HardyOS accounts get no files.
+  folders are listed). Family members with HardlineOS accounts get no files.
   Root is never acted as. A person's home folder is only looked for on the
   pool File Services keeps homes on, as `<pool>/homes/<netbios>.<user>`
   whose `org.hardyos:home` (set when hardyd-priv made it) names that very
@@ -1041,7 +1041,7 @@ hardyd is unprivileged and treated as possibly compromised, yet today the
 `Who` of a `files.*` call (principal, Local, Admin, groups) is hardyd's
 word: hardyd-priv works out the Linux identity from it and never runs as
 root for the person, but a compromised hardyd could still claim to be any
-domain account, or a HardyOS administrator (and so hardyos-files). What
+domain account, or a HardlineOS administrator (and so hardyos-files). What
 holds today: no operation ever runs as root or outside a verified shared
 folder or home, the folder rules and disk permissions still apply to the
 identity claimed, workers are capped, and every operation is logged with
@@ -1166,7 +1166,7 @@ them on (`settings.json`: `sftpEnabled`, `webdavEnabled`) and per folder
   `smb.Manager.applySFTP` on every apply: shared folder changes, settings,
   the 10-minute watch) writes `/etc/ssh/sshd_config.d/hardyos-sftp.conf`,
   checks the whole config with `sshd -t` (the previous file is put back if
-  sshd refuses it) and reloads `ssh.service` only if it runs (HardyOS
+  sshd refuses it) and reloads `ssh.service` only if it runs (HardlineOS
   never starts or stops sshd). Domain accounts are matched two ways, by
   their groups (`Match Group *\*`: winbind names every domain group
   `HOME\...`, local groups never contain a backslash) and by the name typed
@@ -1286,7 +1286,7 @@ them on (`settings.json`: `sftpEnabled`, `webdavEnabled`) and per folder
   Windows) in `api/handlers_dav.go`: HTTPS only (403 on plain HTTP unless
   the dev `Insecure` flag), WebDAV and the folders' switches from
   `files.status` (cached 15 s), Basic sign-in with
-  `auth.SignIn.AuthenticateDomain` (a local HardyOS account's name is
+  `auth.SignIn.AuthenticateDomain` (a local HardlineOS account's name is
   refused without its password being checked, answered 401 like a wrong
   password and counted against the address and `dav-local:<key>`, never
   the account's own key), the desktop's limiter keys
@@ -1389,7 +1389,7 @@ User guide: [remote-access.md](remote-access.md); contract:
   without it, a 0600 key file outside the database, for development). The sync lists NetBird's services and only ever
   touches those named `hardyos-<instance>-…`: one per published thing
   (the desktop, NetBird-only unless an administrator confirms public;
-  `sso.<base>` for HardyOS's sign-in provider, always public with nothing
+  `sso.<base>` for HardlineOS's sign-in provider, always public with nothing
   in front; `files.<base>` for share links while one is active or public
   share links are on, its targets blocking everything but `/s/`; and each
   app),
@@ -1405,8 +1405,8 @@ User guide: [remote-access.md](remote-access.md); contract:
   nothing. The setup check lists domains, clusters and groups, resolves
   `hardyos-check-<random>.<base>` to verify the wildcard CNAME (following
   the cluster's own CNAME chain) and compares NetBird's identity providers
-  with HardyOS's own OIDC issuer (`Config.SSOIssuer`, part B).
-- **Jobs.** `remote.join`, `remote.leave` (removes HardyOS's services
+  with HardlineOS's own OIDC issuer (`Config.SSOIssuer`, part B).
+- **Jobs.** `remote.join`, `remote.leave` (removes HardlineOS's services
   first), `remote.settings`, `remote.service`, `remote.sync`,
   `remote.domain`, all locked on "remote"; secrets reach them through the
   in-memory secret box. `RunRemote` syncs at start, every 10 minutes and two
@@ -1417,7 +1417,7 @@ User guide: [remote-access.md](remote-access.md); contract:
   only while something is published. It accepts a request only from the
   NetBird network with the shared secret (NetBird's API doesn't say which
   peers are its proxies; the secret proves the request came through a
-  service HardyOS made), drops the secret and `X-Netbird-*`, takes the
+  service HardlineOS made), drops the secret and `X-Netbird-*`, takes the
   client from the right-most `X-Forwarded-For` and routes by Host. The
   desktop gets hardyd's own handler with `RemoteAddr` set to the client, so
   sign-in limits and the audit log see real addresses. Apps get the window
@@ -1425,7 +1425,7 @@ User guide: [remote-access.md](remote-access.md); contract:
   WebSocket tracking and closing, frame headers allowing the desktop's
   published origin) without cookie renaming: cookies lose `Domain` (no app
   can set them for its siblings) and `hardyos_*` ones are dropped both
-  ways. Sign-in goes through HardyOS's own provider (`appgateway_signin.go`):
+  ways. Sign-in goes through HardlineOS's own provider (`appgateway_signin.go`):
   every app host is a redirect URI of one managed client
   (`Clients.Ensure("remote-gateway")`, its secret sealed in
   `remote.gateway_client`); the app host sets `__Host-hardyos_gw_state`
@@ -1437,7 +1437,7 @@ User guide: [remote-access.md](remote-access.md); contract:
   Gateway sessions live with the window proxy's (account and access
   revocation every 30 s, app jobs drop them). `files.<base>` routes only
   `/s/...` to hardyd's share link pages. Per
-  app, "HardyOS sign-in" can be off for apps with native clients.
+  app, "HardlineOS sign-in" can be off for apps with native clients.
 - **Opening.** `POST /apps/{id}/open` from the desktop's published host
   answers `https://<app>.<base>/` (`published: true`); elsewhere the
   window proxy as before. `GET /apps` lists published addresses. The
@@ -1745,7 +1745,7 @@ B2, with restic doing the storage.
   written with `O_EXCL` on the zvol), settings through
   `backup.Root.StageContents` (applied at the next start). Staging has a
   quota (the version's size plus headroom); links never come back into
-  apps' or VMs' own files; HardyOS's own ACL entries come from the
+  apps' or VMs' own files; HardlineOS's own ACL entries come from the
   destination as it is now; an app's source, grants and user ID come from
   the live install (or its package bytes); a VM's spec is checked before
   anything changes and no disk is destroyed; people restore chosen files
@@ -1780,7 +1780,7 @@ B2, with restic doing the storage.
 Phase 6 part B (decisions 180-199; guide `docs/replication.md`, which has
 the threat model). Scheduled
 incremental ZFS replication of chosen shared folders, apps, VMs and the mail server (decisions 460-469) to
-another HardyOS server, over the LAN or NetBird. One way, no promotion yet
+another HardlineOS server, over the LAN or NetBird. One way, no promotion yet
 (phase 8).
 
 ```
@@ -1825,7 +1825,7 @@ another HardyOS server, over the LAN or NetBird. One way, no promotion yet
 - **Confinement on B.** `<pool>/replicas` (role `replicas`, never mounted,
   read only), `<pool>/replicas/<source>` (quota), `/<kind>/<item>[/<child>]`;
   every component validated (`replica.Target`), existing datasets checked
-  for HardyOS's role/replica properties before use. The receiving
+  for HardlineOS's role/replica properties before use. The receiving
   administrator's rules per source (`repl_sources`): a required quota,
   minimum kept snapshots and minimum age (received snapshots are stamped
   `org.hardyos:received`; younger ones are never pruned), an optional
@@ -1834,7 +1834,7 @@ another HardyOS server, over the LAN or NetBird. One way, no promotion yet
   replicas keeps a 2 GiB reservation on `<pool>/system`. Receive options:
   `-u -s`, file systems `canmount=off`, a mountpoint under
   `/mnt/<pool>/replicas`, `readonly=on`, `exec/setuid/devices=off`,
-  `-x sharenfs/sharesmb` and every HardyOS service property; volumes
+  `-x sharenfs/sharesmb` and every HardlineOS service property; volumes
   `readonly=on`, `volmode=none`, `refreservation=none`; all
   `org.hardyos:replica=<source>`. Stream policy: single-dataset
   substreams only, known features, no dedup/redacted/holds/clone/raw, the
@@ -1897,7 +1897,7 @@ Details: [monitoring.md](monitoring.md).
   due dates spread over the interval, one long test at a time, none on a
   scrubbing pool, scrubs one pool at a time.
 - **UPS.** NUT does the shutting down (`upsmon`, from the driver's low
-  battery at HardyOS's thresholds), so a clean shutdown doesn't depend on
+  battery at HardlineOS's thresholds), so a clean shutdown doesn't depend on
   hardyd. hardyd-priv writes /etc/nut and starts the units (`ups.apply`);
   hardyd reads upsd over TCP.
 - **Secrets** of channels and the UPS are sealed with secretbox (purposes
@@ -1912,7 +1912,7 @@ Details: [monitoring.md](monitoring.md).
 
 ## Mail server
 
-User guide: [mail.md](mail.md); decisions 239-249, security reviews 303-319 and 360-364 (the port registry, 303, is HardyOS-wide).
+User guide: [mail.md](mail.md); decisions 239-249, security reviews 303-319 and 360-364 (the port registry, 303, is HardlineOS-wide).
 
 ```
  internet ─25─► VPS Postfix (relay, verify, queue 14 d) ─NetBird─► Postfix :2525 ─► Rspamd milter ─► Dovecot LMTP ─► <pool>/mail/vmail
@@ -1991,7 +1991,7 @@ User guide: [mail.md](mail.md); decisions 239-249, security reviews 303-319 and 
   (daily) raise `mail.service`, `mail.queue`, `mail.ses`,
   `mail.certificate`, `mail.dns`; the sign-in listener raises `mail.signin`.
 - **Notifications through it.** With a sender set, hardyd keeps an SMTP
-  channel "HardyOS Mail" (127.0.0.1:587, user `hardyos-notify`, sealed
+  channel "HardlineOS Mail" (127.0.0.1:587, user `hardyos-notify`, sealed
   random password, may only send as that sender); notify's dispatcher pins
   the server's own leaf certificate for loopback hosts (`LoopbackTLS`).
 - **API and jobs.** `/api/v1/mail/*` (admin) and `/api/v1/mail/me` (anyone
@@ -2066,7 +2066,7 @@ hardyd ── /s/-/ds/* ──▶ Document Server  <container address>:80  (cata
   id or `~home:<principal>` because every person's home is their own; the
   version on disk it expects; who the Document Server last listed and when),
   `office_participants` (each opening: a random id the Document
-  Server reports back as the user id, the HardyOS account or share link, the
+  Server reports back as the user id, the HardlineOS account or share link, the
   display name, edit or view, the client address, when last listed and when
   they left), `office_callbacks` (callbacks acted on), and
   `share_links.access`.
@@ -2096,7 +2096,7 @@ hardyd ── /s/-/ds/* ──▶ Document Server  <container address>:80  (cata
   exactly as checked, with the prefix stripped and `X-Forwarded-Host:
   <host>/s/-/ds` (OnlyOffice's virtual-path setup), only with a valid gate
   cookie (HMAC over host and expiry, 12 h, per-process key), never with
-  HardyOS's cookies or Authorization, and with Set-Cookie and framing
+  HardlineOS's cookies or Authorization, and with Set-Cookie and framing
   headers replaced (`frame-ancestors 'self'`). Files from the cache and
   uploads are attachments with a `sandbox` CSP when opened as a page. It's served on the
   office origin and, through the app gateway, on `files.<base>`; on the
@@ -2142,7 +2142,7 @@ hardyd ── /s/-/ds/* ──▶ Document Server  <container address>:80  (cata
   visitor's name, then serves the editor on the office origin (a redirect
   from the desktop's address) or on `files.<base>`; participants of kind
   `link` read and write as the link's creator.
-- **Ports.** 44250 and 44251, like every fixed port of HardyOS's own
+- **Ports.** 44250 and 44251, like every fixed port of HardlineOS's own
   listeners (app gateway 44200, replication 44400), are in `internal/ports`,
   with the registered ranges (`ports.Ranges`: app windows 44300-44399, live
   migration 49152-49215); its tests refuse duplicates and any overlap
@@ -2162,7 +2162,7 @@ cloud backups).
 
 ```
  phone / browser ──https──► immich.<base> (NetBird proxy, public, nothing in front)
-        │                        └─► app gateway (HardyOS sign-in off) ─► 127.0.0.1:<web port> immich-server
+        │                        └─► app gateway (HardlineOS sign-in off) ─► 127.0.0.1:<web port> immich-server
         │ OAuth (code + PKCE)                                                │  ▲
         └────────► sso.<base> ── hardyd's OIDC provider ◄── discovery/token ─┘  │ API key (x-api-key)
                                      │ client "photos-immich" (Clients.Ensure)    │
@@ -2189,7 +2189,7 @@ cloud backups).
   `backup.dump` runs `pg_dump` into `db-dump/` before a cloud backup.
 - **`internal/photos`** (hardyd, unprivileged): `Settings` (Normalize),
   `ChooseML` (GPUs from the devices inventory, `runtime.GOARCH`),
-  `RedirectURIs`, `Apply` (merges HardyOS's part of Immich's system config
+  `RedirectURIs`, `Apply` (merges HardlineOS's part of Immich's system config
   into the current one: OAuth, password login, storage template, ML
   URLs, library scan, DB dumps, external domain; everything else is left
   as Immich's administrators set it; `user.deleteDelay` at least 30 days),
@@ -2208,26 +2208,26 @@ cloud backups).
   the row's name). `immichfake` is a test double of Immich's API.
 - **Jobs** (`api/handlers_photos.go`): `photos.sync`, `photos.settings`,
   `photos.link`, locked `app:immich` with the app's own jobs. Changes are
-  audited as HardyOS's (`photos.sync`, `photos.account.*`,
+  audited as HardlineOS's (`photos.sync`, `photos.account.*`,
   `photos.family.*`, `photos.incident`, `oidc.client.*`). `RunPhotos`
   starts a sync (a system job) after hardyd starts, after Immich's app
   jobs, `remote.*`, `vms.*`, `domain.*` and OIDC settings jobs, right
   after a user is changed or deleted or Immich's access list changes
-  (`photosNudge`), every 6 hours, and when its 5-minute check finds HardyOS
+  (`photosNudge`), every 6 hours, and when its 5-minute check finds HardlineOS
   not yet Immich's administrator, a change in accounts/roles/groups/access
   (`photosAccessPrint`), an accelerated ML service down while its GPU is
   back with the server, or a new OAuth-linked Immich account.
 - **Accounts** (`photos/accounts.go`, decision 285): accounts are only
   ever found by sign-in subject. Every person who may use Immich gets an
   account made ahead (`photos_accounts.made`) holding their address;
-  other unlinked accounts holding a HardyOS address are renamed
+  other unlinked accounts holding a HardlineOS address are renamed
   `unlinked-<id>@hardyos.invalid`; linked accounts' addresses and
-  administrator flags are put back to HardyOS's and their passwords
+  administrator flags are put back to HardlineOS's and their passwords
   rotated while Immich's passwords are off; accounts of people who may no
   longer use Photos are suspended (address `suspended-<id>@…`, random
   password, not admin, soft-deleted) and restored when they may again.
   Service accounts use `@service.hardyos.invalid`, placeholders
-  `@local.hardyos.invalid` (HardyOS accounts only).
+  `@local.hardyos.invalid` (HardlineOS accounts only).
 - **Request filter** (`api/appfilter.go`): for `immich`, the window proxy
   and the app gateway answer 403 to `PUT /api/users/me` setting `email` or
   `password` (or a body they can't read), `POST /api/oauth/unlink` and
@@ -2246,7 +2246,7 @@ cloud backups).
   override; the provider takes https only, exact matches). Scope
   `hardyos_photos`, allowed only for the `photos-immich` client, adds
   `hardyos_photos_role`, `hardyos_storage_label` (reserved names prefixed
-  `u-`) and, for HardyOS's own accounts only, a placeholder `email`
+  `u-`) and, for HardlineOS's own accounts only, a placeholder `email`
   (`<label>@local.hardyos.invalid`) to the ID token and userinfo.
   `oidc.Config.ManagedAccess` lets the client's owner refuse a person at
   sign-in and refresh: Photos allows the app's access list.
@@ -2258,7 +2258,7 @@ cloud backups).
   (after `apps.pull` of the chosen service), then `apps.up`; Immich's ML
   URLs list the accelerated service first and the CPU one as fallback.
 - **Publishing.** Phones need Immich published without a sign-in in front
-  (gateway HardyOS sign-in off; NetBird SSO off): the Control Panel button
+  (gateway HardlineOS sign-in off; NetBird SSO off): the Control Panel button
   uses the existing `PUT /apps/immich/publish` (public, auth none,
   `confirmOpen`), audited as before.
 - **Web.** `apps/photos/PhotosApp` (the dock's Photos: `GET /photos`, then
@@ -2266,14 +2266,14 @@ cloud backups).
   and Control Panel › Photos (`control-panel/Photos.tsx`).
 - **Tests.** `internal/photos` (settings, ML choice, redirect URIs, config
   merge, sealing, reconciliation against `immichfake`: address takeover,
-  access following HardyOS, rehoming, link exclusions, family account by
+  access following HardlineOS, rehoming, link exclusions, family account by
   id, incidents), `internal/apps` (`immich_test.go`: digests, idle
   services, 127.0.0.1 port, read-only mounts, managed settings, rocm,
   backup dump), `internal/shares` (link scan), `internal/oidc`
   (`photos_test.go`: claims, scope only for Photos, ManagedAccess,
   confirmation), `internal/api` (`photos_test.go`, `appfilter_test.go`),
   `internal/cloudbackup` (the dump before the snapshot) and CI's
-  **Photos (Immich)** job: the real Immich 3.3.5 with HardyOS's provider
+  **Photos (Immich)** job: the real Immich 3.3.5 with HardlineOS's provider
   (`TestImmichIntegration`: links followed and excluded, suspension ends
   sessions, restore, the package's `pg_dump`).
 
@@ -2336,8 +2336,8 @@ its join answer listed). ALPN:
 | Protocol | Use | Who |
 | --- | --- | --- |
 | `hardyos-raft/1` | Raft's stream layer | members (any state) |
-| `hardyos-peer/1` | HTTP/2 peer API: ping, propose, heartbeat, health, status, join; parts B/C register theirs | per path: `Handle` = unfenced HardyOS members, `AllowFenced`, the witness only where part A allows it, non-members only `POST /join` |
-| `hardyos-relay/1` | HTTP/1.1: forwarded desktop requests, WebSockets, app windows | unfenced HardyOS members |
+| `hardyos-peer/1` | HTTP/2 peer API: ping, propose, heartbeat, health, status, join; parts B/C register theirs | per path: `Handle` = unfenced HardlineOS members, `AllowFenced`, the witness only where part A allows it, non-members only `POST /join` |
+| `hardyos-relay/1` | HTTP/1.1: forwarded desktop requests, WebSockets, app windows | unfenced HardlineOS members |
 | `hardyos-migrate/1` | part C's live migration relay | compute members |
 | `http/1.1` (no certificate) | `GET /cluster/v1/witness/binary` only, only while a witness code is open | the install script's curl, which pins the member's key |
 
@@ -2356,7 +2356,7 @@ heard each node; a node is quorate until send time + Q of its last answered
 heartbeat. A new leader starts every node's clock at its election. The
 leader reconciles Raft's configuration with the state: new members join as
 non-voters, removed ones leave, and voter changes (promotion after
-`member.ready`, maintenance, the witness when the HardyOS voter count is
+`member.ready`, maintenance, the witness when the HardlineOS voter count is
 even) happen only when every current voter has been heard since the
 election and within the suspect time. Nothing is removed because it is
 unreachable. A witness that leads transfers leadership at once.
@@ -2399,7 +2399,7 @@ the state directory's owner). Raft's files are hardyd's.
 
 The storage role and the compute nodes' storage clients
 (`docs/plans/cluster.md` sections 5 and 6.1; decisions 323, 340-349). One
-HardyOS server holds the pool; compute servers use its zvols over iSCSI (VM
+HardlineOS server holds the pool; compute servers use its zvols over iSCSI (VM
 disks, and apps in block mode) and its datasets over NFSv4.2 (VM state, apps
 in NFS mode, cluster shared folders). Snapshots, backups and replication stay
 on the storage server.
@@ -2419,7 +2419,7 @@ attaches only a grant that names it at its generation and is acknowledged
 - **LIO through configfs** (`/sys/kernel/config/target`), reconciled from
   root's own state file `/var/lib/hardyos/root/cluster/san.json` at boot and on
   every change; `targetcli` is only for diagnostics, there is no
-  `saveconfig.json`. HardyOS's backstores live in their own HBA
+  `saveconfig.json`. HardlineOS's backstores live in their own HBA
   (`core/iblock_77`) and its targets start with its IQN prefix, so objects made
   by hand are never touched.
 - **One target per compute node** (`iqn.2026-11.net.hardynetworks:hardyos.<cluster8>.<node>`),
@@ -2703,7 +2703,7 @@ decisions 450-459.
   request cookies another app host set (and this one never did) and names
   sent twice are dropped (cookie tossing, decision 450).
 - **LAN DNS**: `domain.dns.hostnames` (root) keeps A records in the DC's DNS
-  for the names root allows (HardyOS's, the desktop's, apps with a web
+  for the names root allows (HardlineOS's, the desktop's, apps with a web
   page in root's apps state; not wpad, isatap or directory computer/SPN
   names, checked with the directory helper's `names.taken`), its own list
   of records and zones in `hardyos-hostnames.json` in the DC's data folder.
@@ -2714,7 +2714,7 @@ User guide: [netbird-standby.md](netbird-standby.md); plan
 `docs/plans/netbird-standby.md`; decisions 420-429.
 
 ```
- VPS (vpn.<domain>)                          HardyOS
+ VPS (vpn.<domain>)                          HardlineOS
  netbird-server + dashboard + traefik        hardyd-priv ── ssh (pinned host key, root's ed25519 key)
    ▲ forced command, user hardyos-standby  ◄──┘  verbs: status | snapshot | fence | unfence | restore (opt-in; restore armed on the VPS)
    │ sudo <root script> <verb> only               ▼
@@ -2785,4 +2785,4 @@ User guide: [netbird-standby.md](netbird-standby.md); plan
 | `hardyos-core_<ver>_amd64.deb` | `make deb` (nfpm) | the three binaries, web desktop, systemd units |
 | `hardyos-<ver>-amd64.iso` | `make iso` (live-build in Docker) | Debian 13 live system with OpenZFS and `hardyos-core` |
 
-See the full plan in the "HardyOS Core Plan" doc for phases and gates.
+See the full plan in the "HardlineOS Core Plan" doc for phases and gates.

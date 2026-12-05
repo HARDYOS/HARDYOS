@@ -1,6 +1,6 @@
 # Trusted release keys
 
-Public keys in this directory (`*.pub`) are compiled into HardyOS. A server
+Public keys in this directory (`*.pub`) are compiled into HardlineOS. A server
 installs an update only when its manifest is signed by one of them.
 
 Create the release key once, on the computer that builds releases:

@@ -47,7 +47,7 @@ function Unlock({ closed, onTicket }: { closed?: string; onTicket: (t: string) =
         </span>
         <h2 style={{ margin: 0, textAlign: "center" }}>Terminal</h2>
         <p className="small muted" style={{ margin: 0, textAlign: "center" }}>
-          A root shell on this server: anything typed here runs with full control of HardyOS and your data. Enter your password to
+          A root shell on this server: anything typed here runs with full control of HardlineOS and your data. Enter your password to
           open it. It closes after 15 minutes without typing, and every session is recorded in the security log.
         </p>
         {closed && <Alert tone="info">{closed}</Alert>}

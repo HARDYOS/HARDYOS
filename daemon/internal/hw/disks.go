@@ -1,4 +1,4 @@
-// Package hw detects the hardware HardyOS runs on: disks, CPU, memory, GPUs,
+// Package hw detects the hardware HardlineOS runs on: disks, CPU, memory, GPUs,
 // network interfaces and IOMMU support, and turns that into a capability
 // profile the rest of the system adapts to.
 package hw
@@ -67,7 +67,7 @@ type Partition struct {
 	Mountpoints []string `json:"mountpoints"`
 }
 
-// Boot pool names created by the HardyOS installer.
+// Boot pool names created by the HardlineOS installer.
 var bootPools = map[string]bool{"rpool": true, "bpool": true, "hardyos-boot": true}
 
 // systemMounts mark a disk as holding the running OS.

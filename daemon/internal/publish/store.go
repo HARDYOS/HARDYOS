@@ -1,10 +1,10 @@
-// Package publish puts the HardyOS desktop and its apps on the internet
+// Package publish puts the HardlineOS desktop and its apps on the internet
 // (or only on the NetBird network) through NetBird's reverse proxy: the
-// publishing settings, the services HardyOS keeps in NetBird (and only
+// publishing settings, the services HardlineOS keeps in NetBird (and only
 // those), the setup check, and the sync that creates, changes and removes
 // them.
 //
-// Every service points at this server's NetBird peer, at the HardyOS app
+// Every service points at this server's NetBird peer, at the HardlineOS app
 // gateway (api/appgateway.go) on the NetBird interface, over HTTPS with
 // the desktop's self-signed certificate (the target skips verifying it;
 // the hop runs inside WireGuard), with the original Host passed through
@@ -43,7 +43,7 @@ const (
 // DesktopKey is the desktop's row in remote_services; apps are "app:<id>".
 const DesktopKey = "desktop"
 
-// SSOKey is HardyOS's own sign-in provider (OIDC) at sso.<base>: always
+// SSOKey is HardlineOS's own sign-in provider (OIDC) at sso.<base>: always
 // public with nothing in front, since NetBird's server and every browser
 // signing in must reach it. hardyd routes that host to the provider.
 const SSOKey = "sso"
@@ -96,7 +96,7 @@ const DefaultGatewayPort = ports.AppGateway
 
 // Settings are the publishing settings.
 type Settings struct {
-	// Enabled: HardyOS keeps its services in NetBird. Off removes them.
+	// Enabled: HardlineOS keeps its services in NetBird. Off removes them.
 	Enabled bool `json:"enabled"`
 	// BaseDomain: apps are <app id>.<base>, the desktop <desktop>.<base>.
 	BaseDomain string `json:"baseDomain"`
@@ -104,7 +104,7 @@ type Settings struct {
 	// server joined with).
 	APIURL string `json:"apiUrl"`
 	// Cluster is the proxy cluster the base domain is served by (from
-	// NetBird's domain list; used when HardyOS registers the domain).
+	// NetBird's domain list; used when HardlineOS registers the domain).
 	Cluster string `json:"cluster"`
 	// DesktopName is the desktop's name under the base domain.
 	DesktopName string `json:"desktopName"`
@@ -124,7 +124,7 @@ type ServiceConfig struct {
 	Mode   string   `json:"mode"`
 	Auth   string   `json:"auth"`
 	Groups []string `json:"groups"`
-	// HardyOSSignIn: the gateway asks for a HardyOS sign-in before the
+	// HardyOSSignIn: the gateway asks for a HardlineOS sign-in before the
 	// app (apps only; the desktop has its own sign-in page).
 	HardyOSSignIn bool `json:"hardyosSignIn"`
 	// HasSecret: a password or PIN is saved (never returned).
@@ -182,8 +182,8 @@ func (s Settings) Validate() error {
 	}
 	switch s.DesktopName {
 	case SSOLabel, FilesLabel, "office", "photos", "mail":
-		// HardyOS's own names (hostnames.Reserved, decision 456).
-		return errors.New(s.DesktopName + " is HardyOS's own name under the base domain: choose another for the desktop")
+		// HardlineOS's own names (hostnames.Reserved, decision 456).
+		return errors.New(s.DesktopName + " is HardlineOS's own name under the base domain: choose another for the desktop")
 	}
 	if s.APIURL != "" {
 		if _, err := netbird.NormalizeBaseURL(s.APIURL); err != nil {
@@ -238,7 +238,7 @@ func (st *Store) Save(ctx context.Context, s Settings) (Settings, error) {
 	if err := st.DB.SetSetting(ctx, settingPublish, string(b)); err != nil {
 		return s, err
 	}
-	// The names HardyOS's sign-in provider builds its issuer from
+	// The names HardlineOS's sign-in provider builds its issuer from
 	// (https://sso.<base>), read by internal/oidc: only while published.
 	base := ""
 	if s.Enabled {

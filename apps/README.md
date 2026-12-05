@@ -1,4 +1,4 @@
-# HardyOS app catalog
+# HardlineOS app catalog
 
 Each folder in `catalog/` is one `.hardyapp` package (`hardyapp.json`,
 `compose.yaml`, `icon.svg`) shipped in the App Store's Discover section.
@@ -34,7 +34,7 @@ shared folders, `HARDY_UID` and the `gpu`/`hostNetwork` permissions are in
 - **Secrets** (database passwords, signing keys) use `"generate": "secret"`.
   Passwords a person must know (Paperless admin, Vaultwarden admin page,
   Plex claim code) are `password` settings.
-- **Icons** are original: a rounded square in a HardyOS gradient (hue by
+- **Icons** are original: a rounded square in a HardlineOS gradient (hue by
   category) with a generic glyph. Never use a project's own logo or wordmark.
 
 ## Apps
@@ -43,7 +43,7 @@ shared folders, `HARDY_UID` and the `gpu`/`hostNetwork` permissions are in
 | --- | --- | --- | --- | --- |
 | Jellyfin | `jellyfin/jellyfin:12.3` | MEDIA read (`/media`) | gpu | Plays the library, never changes it; GPU for hardware transcoding (`/dev/dri`, NVIDIA) |
 | Plex Media Server | `plexinc/pms-docker:1.43.5.11079-b3b13e506` | MEDIA read (`/media`) | gpu | As Jellyfin. Bridge networking with `ADVERTISE_IP`, so it needs the claim code (password setting) to link to the Plex account |
-| Immich | `immich-app/immich-server` + `immich-machine-learning:v3.3.5` (and its `-cuda`, `-openvino`, `-rocm` variants), `immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0`, `valkey:9`, all by digest | PHOTOS write (`/data`), EXISTING, EXISTING_2, EXISTING_3 read (`/mnt/existing*`), FAMILY read (`/mnt/family`) | gpu | The desktop's Photos ([docs/photos.md](../docs/photos.md)): HardyOS configures sign-in, libraries and the family library through Immich's API. GPU for video transcoding; machine learning on the CPU, plus the accelerated service for the server's GPU (managed settings `ML_*_REPLICAS`, idle until Photos turns one on) |
+| Immich | `immich-app/immich-server` + `immich-machine-learning:v3.3.5` (and its `-cuda`, `-openvino`, `-rocm` variants), `immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0`, `valkey:9`, all by digest | PHOTOS write (`/data`), EXISTING, EXISTING_2, EXISTING_3 read (`/mnt/existing*`), FAMILY read (`/mnt/family`) | gpu | The desktop's Photos ([docs/photos.md](../docs/photos.md)): HardlineOS configures sign-in, libraries and the family library through Immich's API. GPU for video transcoding; machine learning on the CPU, plus the accelerated service for the server's GPU (managed settings `ML_*_REPLICAS`, idle until Photos turns one on) |
 | Home Assistant | `home-assistant/home-assistant:2026.10.4` | none | hostNetwork | Device discovery (mDNS, SSDP, broadcasts) needs the server's network; port 8123 fixed. Runs as root (the image doesn't support another user) |
 | AdGuard Home | `adguard/adguardhome:v0.107.79` | none | hostNetwork | DNS on port 53 of the server's address and real client addresses in its logs. `--web-addr` pins the admin site to the WEB port. The DC has its own address (macvlan), so no clash on 53 |
 | Vaultwarden | `vaultwarden/server:1.37.4` | none | none | Self-contained; listens on 8080 inside so it can run unprivileged. Admin page only with a password setting |

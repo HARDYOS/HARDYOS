@@ -112,7 +112,7 @@ func TestGrantRemembersOutsideBrowser(t *testing.T) {
 	e.domain.add("alice", "pw", aliceGUID)
 	_, f := confidentialClient(e, ClientSpec{})
 	f.scopes = "openid profile offline_access"
-	// No second factors yet (an older HardyOS): signed in from outside.
+	// No second factors yet (an older HardlineOS): signed in from outside.
 	e.public.Store(true)
 	cb := e.browser().login(f, "alice", "pw")
 	tok := e.exchange(f, cb.Get("code"))

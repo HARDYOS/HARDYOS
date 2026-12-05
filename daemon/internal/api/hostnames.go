@@ -7,7 +7,7 @@ package api
 // listener (every address: LAN and NetBird) routes by Host:
 //
 //	<desktop>.<base>  the desktop (and /__hardyos/bind for the hosts below)
-//	sso.<base>        HardyOS's sign-in provider, nothing else
+//	sso.<base>        HardlineOS's sign-in provider, nothing else
 //	files.<base>      share link pages (/s/...), nothing else
 //	office.<base>     the office editor's origin (was port 44250)
 //	mail.<base>       mail-app settings and calendars to hardyd, else webmail
@@ -131,7 +131,7 @@ const maxLearnedCookies = 200
 // browser forgets what an app stored there.
 func hostsOffPage(w http.ResponseWriter) {
 	w.Header().Set("Clear-Site-Data", `"storage", "cache"`)
-	proxyPage(w, http.StatusNotFound, "Hostnames are off", "Open apps from the HardyOS desktop at the server's own address.")
+	proxyPage(w, http.StatusNotFound, "Hostnames are off", "Open apps from the HardlineOS desktop at the server's own address.")
 }
 
 func (h *hostRuntime) snapshot() (active bool, base, desktop string) {
@@ -261,7 +261,7 @@ func (h *hostRuntime) refresh(ctx context.Context) {
 		active, problem = false, "Remote Access's base domain ("+remoteBase+") isn't the hostnames' ("+certBase+")"
 	}
 	if active && hostnames.Reserved(desk) {
-		active, problem = false, "the desktop's name ("+desk+") is one of HardyOS's own names; change it in Remote Access"
+		active, problem = false, "the desktop's name ("+desk+") is one of HardlineOS's own names; change it in Remote Access"
 	}
 	// The wildcard is only ever served while the names are (decision 450).
 	m.Certs.SetActive(active)
@@ -444,8 +444,8 @@ func (h *hostRuntime) serve(w http.ResponseWriter, r *http.Request) bool {
 	}
 	s := h.s
 	if strings.Contains(label, ".") {
-		// x.photos.<base>: no name of HardyOS's (decision 456).
-		proxyPage(w, http.StatusNotFound, "Nothing is here", "No HardyOS app has this address.")
+		// x.photos.<base>: no name of HardlineOS's (decision 456).
+		proxyPage(w, http.StatusNotFound, "Nothing is here", "No HardlineOS app has this address.")
 		return true
 	}
 	if !active {
@@ -483,7 +483,7 @@ func (h *hostRuntime) serve(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	case hostnames.SSOLabel:
 		if s.oidc == nil || !s.oidc.Owns(r) {
-			proxyPage(w, http.StatusNotFound, "Nothing here", "This address is HardyOS's sign-in.")
+			proxyPage(w, http.StatusNotFound, "Nothing here", "This address is HardlineOS's sign-in.")
 			return true
 		}
 		s.serveProvider(w, r, time.Now())
@@ -511,7 +511,7 @@ func (h *hostRuntime) serve(w http.ResponseWriter, r *http.Request) bool {
 		}
 	}
 	if h.memberLabel(label, base) {
-		proxyPage(w, http.StatusNotFound, "Nothing here", "This address is another HardyOS server's desktop.")
+		proxyPage(w, http.StatusNotFound, "Nothing here", "This address is another HardlineOS server's desktop.")
 		return true
 	}
 	a, ok := h.appForLabel(label)
@@ -535,11 +535,11 @@ func (h *hostRuntime) serve(w http.ResponseWriter, r *http.Request) bool {
 					names[i] = string(n)
 				}
 				proxyPage(w, http.StatusConflict, "This app runs on several servers",
-					"It is installed on "+strings.Join(names, ", ")+". Open it from the HardyOS desktop on the server you want.")
+					"It is installed on "+strings.Join(names, ", ")+". Open it from the HardlineOS desktop on the server you want.")
 				return true
 			}
 		}
-		proxyPage(w, http.StatusNotFound, "Nothing is here", "No HardyOS app has this address.")
+		proxyPage(w, http.StatusNotFound, "Nothing is here", "No HardlineOS app has this address.")
 		return true
 	}
 	if canon := labelFor(a.ID); canon != label {
@@ -564,7 +564,7 @@ func stateHash(v string) string {
 func (h *hostRuntime) startBind(w http.ResponseWriter, r *http.Request, appID string) {
 	desk := h.desktopHost()
 	if desk == "" || !isNavigation(r) {
-		proxyPage(w, http.StatusUnauthorized, "Sign in to HardyOS first", "Open this app from the HardyOS desktop.")
+		proxyPage(w, http.StatusUnauthorized, "Sign in to HardlineOS first", "Open this app from the HardlineOS desktop.")
 		return
 	}
 	state := randomToken()
@@ -592,7 +592,7 @@ func (h *hostRuntime) bind(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Frame-Options", "DENY")
 	if r.Method != http.MethodGet {
-		proxyPage(w, http.StatusMethodNotAllowed, "Open the app again", "Open it from the HardyOS desktop.")
+		proxyPage(w, http.StatusMethodNotAllowed, "Open the app again", "Open it from the HardlineOS desktop.")
 		return
 	}
 	q := r.URL.Query()
@@ -611,7 +611,7 @@ func (h *hostRuntime) bind(w http.ResponseWriter, r *http.Request) {
 	}
 	target := h.hostURL(appID)
 	if target == "" {
-		proxyPage(w, http.StatusNotFound, "No such app", "Open the app from the HardyOS desktop.")
+		proxyPage(w, http.StatusNotFound, "No such app", "Open the app from the HardlineOS desktop.")
 		return
 	}
 	tok, ok := s.sessionToken(r)
@@ -624,13 +624,13 @@ func (h *hostRuntime) bind(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		proxyPage(w, http.StatusUnauthorized, "Sign in to HardyOS first",
+		proxyPage(w, http.StatusUnauthorized, "Sign in to HardlineOS first",
 			"Sign in to the desktop at https://"+h.desktopHost()+" in this browser, then open the app again.")
 		return
 	}
 	info, err := s.peekSession(r.Context(), tok)
 	if err != nil {
-		proxyPage(w, http.StatusUnauthorized, "Sign in to HardyOS first", "Your desktop session has ended. Sign in again.")
+		proxyPage(w, http.StatusUnauthorized, "Sign in to HardlineOS first", "Your desktop session has ended. Sign in again.")
 		return
 	}
 	u, err := s.sessionUser(r, tok, info.UserID)
@@ -671,7 +671,7 @@ func (h *hostRuntime) bind(w http.ResponseWriter, r *http.Request) {
 			node, _ = s.windows.route(r.Context(), appID)
 		}
 		if node == "" {
-			proxyPage(w, http.StatusNotFound, "No such app", "Open the app from the HardyOS desktop.")
+			proxyPage(w, http.StatusNotFound, "No such app", "Open the app from the HardlineOS desktop.")
 			return
 		}
 		if _, err := s.windows.check(r.Context(), r, u, tok, node, appID); err != nil {
@@ -728,7 +728,7 @@ func hostContinuePage(w http.ResponseWriter, next string) {
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0B0F19;color:#E6EAF2;font:15px/1.5 "Plus Jakarta Sans",system-ui,sans-serif}
 main{max-width:420px;padding:28px 32px;border-radius:16px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12)}
 h1{margin:0 0 8px;font-size:18px}p{margin:0 0 16px;color:#A7B0C2}a{display:inline-block;padding:8px 16px;border-radius:10px;background:linear-gradient(90deg,#00F0FF,#8B5CFF);color:#0B0F19;font-weight:600;text-decoration:none}</style></head>
-<body><main><h1>Open the app</h1><p>This app opens with your HardyOS sign-in.</p><a href="`+html.EscapeString(next)+`">Continue</a></main></body></html>`)
+<body><main><h1>Open the app</h1><p>This app opens with your HardlineOS sign-in.</p><a href="`+html.EscapeString(next)+`">Continue</a></main></body></html>`)
 }
 
 // callback runs on an app host: a code from the desktop host plus the
@@ -790,7 +790,7 @@ func (h *hostRuntime) checkSession(w http.ResponseWriter, r *http.Request, appID
 		p.end(key, ss)
 		http.SetCookie(w, &http.Cookie{Name: hostCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 		proxyPage(w, http.StatusForbidden, "You can't use this app right now",
-			"Your HardyOS sign-in ended or an administrator changed who may use it. Open it again from the desktop.")
+			"Your HardlineOS sign-in ended or an administrator changed who may use it. Open it again from the desktop.")
 		return nil, "", false
 	}
 	return ss, key, true
@@ -906,7 +906,7 @@ func (h *hostRuntime) proxyFor(a apps.App, webmail bool) *httputil.ReverseProxy 
 			gatewayRequestCookies(pr.Out.Header)
 			h.dropTossedCookies(pr.Out.Header, appID)
 			if webmail {
-				// Only HardyOS signs people in to webmail (decision 305).
+				// Only HardlineOS signs people in to webmail (decision 305).
 				pr.Out.Header.Del("Authorization")
 				if c, ok := pr.In.Context().Value(webmailKey{}).(webmailCreds); ok {
 					pr.Out.SetBasicAuth(c.address, c.token)

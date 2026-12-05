@@ -136,7 +136,7 @@ describe("remote access rules", () => {
     expect(secretProblem("sso", "", false)).toBe("");
   });
   it("says how things are published", () => {
-    expect(publishSummary(jellyfin.config)).toBe("Public, HardyOS sign-in (SSO)");
+    expect(publishSummary(jellyfin.config)).toBe("Public, HardlineOS sign-in (SSO)");
     expect(publishSummary({ ...jellyfin.config, mode: "netbird" })).toBe("NetBird devices only");
     expect(clientState(joined.client).label).toBe("Connected");
     expect(clientState({ ...joined.client, connected: false, state: "needs_login" }).tone).toBe("bad");
@@ -219,7 +219,7 @@ describe("RemoteAccess", () => {
     serve([], joined);
     renderIn(<RemoteAccess />);
     expect(await screen.findByText("https://jellyfin.home.example.net")).toBeTruthy();
-    expect(screen.getAllByText("Public, HardyOS sign-in (SSO)").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Public, HardlineOS sign-in (SSO)").length).toBeGreaterThan(0);
   });
 });
 
@@ -289,10 +289,10 @@ describe("PublishEditor", () => {
     fireEvent.change(screen.getByLabelText("How Jellyfin is published"), { target: { value: "public" } });
     fireEvent.change(screen.getByLabelText("Sign-in in front"), { target: { value: "none" } });
     const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
-    // HardyOS sign-in still on: no warning.
+    // HardlineOS sign-in still on: no warning.
     expect(screen.queryByText("Jellyfin open to the internet")).toBeNull();
     expect(save.disabled).toBe(false);
-    fireEvent.click(screen.getByRole("switch", { name: /Ask for a HardyOS sign-in too/ }));
+    fireEvent.click(screen.getByRole("switch", { name: /Ask for a HardlineOS sign-in too/ }));
     expect(screen.getByText("Jellyfin open to the internet")).toBeTruthy();
     expect(screen.getByText(/Disabled for Local Addresses/)).toBeTruthy();
     expect(save.disabled).toBe(true);

@@ -45,7 +45,7 @@ type Service struct {
 	Jobs     *jobs.Manager
 	Notifier Notifier
 	Log      *slog.Logger
-	// Version is the running HardyOS version (recorded with the settings).
+	// Version is the running HardlineOS version (recorded with the settings).
 	Version string
 	// Dir is hardyd's work directory, where the database copy for a backup
 	// waits for hardyd-priv (default /var/lib/hardyos/backups).

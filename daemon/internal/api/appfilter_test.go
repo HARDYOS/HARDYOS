@@ -58,7 +58,7 @@ func TestImmichFilter(t *testing.T) {
 	}
 	// Answered as Immich would answer a refusal; other apps untouched.
 	w := httptest.NewRecorder()
-	if !filterAppRequest(w, req("POST", "/api/oauth/unlink", ""), "immich") || w.Code != 403 || !strings.Contains(w.Body.String(), "HardyOS") {
+	if !filterAppRequest(w, req("POST", "/api/oauth/unlink", ""), "immich") || w.Code != 403 || !strings.Contains(w.Body.String(), "HardlineOS") {
 		t.Fatalf("answer %d %s", w.Code, w.Body)
 	}
 	if filterAppRequest(httptest.NewRecorder(), req("POST", "/api/oauth/unlink", ""), "notes") {

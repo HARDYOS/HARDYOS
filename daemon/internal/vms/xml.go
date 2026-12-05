@@ -12,7 +12,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/devices"
 )
 
-// XMLNamespace marks domains HardyOS made, in their <metadata>.
+// XMLNamespace marks domains HardlineOS made, in their <metadata>.
 const XMLNamespace = "https://hardyos.dev/xmlns/vm/1"
 
 // Paths are the files a domain uses, resolved by the Manager.

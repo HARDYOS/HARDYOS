@@ -91,13 +91,13 @@ func TestTOTPMatchSkewAndReplay(t *testing.T) {
 }
 
 func TestTOTPURI(t *testing.T) {
-	uri := TOTPURI("HardyOS (nas)", `HOME\alice`, []byte("12345678901234567890"))
+	uri := TOTPURI("HardlineOS (nas)", `HOME\alice`, []byte("12345678901234567890"))
 	u, err := url.Parse(uri)
 	if err != nil || u.Scheme != "otpauth" || u.Host != "totp" {
 		t.Fatalf("bad uri %q: %v", uri, err)
 	}
 	q := u.Query()
-	if q.Get("secret") != "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ" || q.Get("digits") != "6" || q.Get("period") != "30" || q.Get("issuer") != "HardyOS (nas)" {
+	if q.Get("secret") != "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ" || q.Get("digits") != "6" || q.Get("period") != "30" || q.Get("issuer") != "HardlineOS (nas)" {
 		t.Errorf("query %v", q)
 	}
 	if !strings.Contains(u.Path, `HOME\alice`) {
@@ -158,7 +158,7 @@ func (f *mfaFixture) sawEvent(kind string) int {
 func (f *mfaFixture) enroll(t *testing.T, u *User) ([]byte, []string) {
 	t.Helper()
 	ctx := context.Background()
-	e, err := f.m.BeginEnroll(ctx, u, "HardyOS", "b1")
+	e, err := f.m.BeginEnroll(ctx, u, "HardlineOS", "b1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +379,7 @@ func TestMFAOutsideBudget(t *testing.T) {
 	}
 	// Re-enrolling doesn't lift it either.
 	f.now = f.now.Add(time.Minute)
-	e, _ := f.m.BeginEnroll(ctx, f.u, "HardyOS", "b2")
+	e, _ := f.m.BeginEnroll(ctx, f.u, "HardlineOS", "b2")
 	ns, _ := b32.DecodeString(strings.ReplaceAll(e.Secret, " ", ""))
 	if _, err := f.m.ConfirmEnroll(ctx, f.u, f.code(ns, 0), "b2", home); err != nil {
 		t.Fatal(err)
@@ -531,7 +531,7 @@ func TestMFASetupCode(t *testing.T) {
 func TestMFAPendingExpires(t *testing.T) {
 	f := newMFA(t)
 	ctx := context.Background()
-	e, _ := f.m.BeginEnroll(ctx, f.u, "HardyOS", "b1")
+	e, _ := f.m.BeginEnroll(ctx, f.u, "HardlineOS", "b1")
 	secret, _ := b32.DecodeString(strings.ReplaceAll(e.Secret, " ", ""))
 	f.now = f.now.Add(pendingTTL + time.Minute)
 	if _, err := f.m.ConfirmEnroll(ctx, f.u, f.code(secret, 0), "b1", home); !errors.Is(err, ErrNoPending) {

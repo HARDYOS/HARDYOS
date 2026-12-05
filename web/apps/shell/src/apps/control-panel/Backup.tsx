@@ -84,7 +84,7 @@ function PendingRestore({ pending, busy, onRestart, onCancelled }: { pending: Ba
         <div>
           <h3 style={{ margin: 0 }}>Settings from {dateTime(m.createdAt)} are ready to restore</h3>
           <p className="small muted" style={{ margin: "4px 0 0" }}>
-            From {m.hostname}, HardyOS {m.version}
+            From {m.hostname}, HardlineOS {m.version}
             {m.secrets ? ", with encryption keys" : ""}. They replace the current settings when the server restarts.
           </p>
         </div>
@@ -244,7 +244,7 @@ function PoolBackups({ st, onRestore }: { st: BackupStatus; onRestore: (b: PoolB
                   </td>
                   <td>
                     {b.manifest.hostname}
-                    <span className="cell-sub">HardyOS {b.manifest.version}</span>
+                    <span className="cell-sub">HardlineOS {b.manifest.version}</span>
                   </td>
                   <td>{b.manifest.users}</td>
                   <td className="mono">{b.pool}</td>
@@ -401,7 +401,7 @@ function RestoreDialog({ backup, onClose, onStaged }: { backup: PoolBackup; onCl
     >
       <div className="stack">
         <p style={{ margin: 0 }}>
-          Users, schedules, network and time settings go back to how they were on {m.hostname} (HardyOS {m.version}). Your files
+          Users, schedules, network and time settings go back to how they were on {m.hostname} (HardlineOS {m.version}). Your files
           and storage pools aren't touched.
         </p>
         <p className="small muted" style={{ margin: 0 }}>

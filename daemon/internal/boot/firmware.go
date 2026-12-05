@@ -7,11 +7,15 @@ import (
 	"strings"
 )
 
-// FirmwareLabel prefixes the UEFI boot entries HardyOS creates.
-const FirmwareLabel = "HardyOS"
+// FirmwareLabel prefixes the UEFI boot entries HardlineOS creates.
+const FirmwareLabel = "HardlineOS"
+
+// legacyFirmwareLabel prefixed the entries made before the rename to
+// HardlineOS (decision 570); they are replaced like current ones.
+const legacyFirmwareLabel = "HardyOS"
 
 // SetFirmwareEntries registers each boot disk with the UEFI firmware, first
-// disk first, replacing earlier HardyOS entries. GRUB also sits at the
+// disk first, replacing earlier HardlineOS (or HardyOS) entries. GRUB also sits at the
 // removable path that firmware falls back to, so this is best effort: some
 // firmware only boots listed entries.
 func SetFirmwareEntries(ctx context.Context, env Env, disks []string) {
@@ -36,16 +40,17 @@ func SetFirmwareEntries(ctx context.Context, env Env, disks []string) {
 	}
 }
 
-// staleEntries returns the boot entry numbers labeled HardyOS in efibootmgr output.
+// staleEntries returns the boot entry numbers labeled HardlineOS, or HardyOS
+// before the rename, in efibootmgr output.
 func staleEntries(out string) []string {
 	var nums []string
 	for _, line := range strings.Split(out, "\n") {
-		// "Boot0003* HardyOS (disk 1)\tHD(...)"
+		// "Boot0003* HardlineOS (disk 1)\tHD(...)"
 		if !strings.HasPrefix(line, "Boot") || len(line) < 10 {
 			continue
 		}
 		num, rest := line[4:8], strings.TrimLeft(line[8:], "* ")
-		if strings.HasPrefix(rest, FirmwareLabel) {
+		if strings.HasPrefix(rest, FirmwareLabel) || strings.HasPrefix(rest, legacyFirmwareLabel) {
 			nums = append(nums, num)
 		}
 	}

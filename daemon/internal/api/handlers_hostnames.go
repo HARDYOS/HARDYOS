@@ -83,7 +83,7 @@ type HostnameEntry struct {
 type HostnamesLANState struct {
 	Addresses []string `json:"addresses"`
 	NetBirdIP string   `json:"netbirdIp"`
-	// DomainDNS: HardyOS's own domain controller runs and can hold them.
+	// DomainDNS: HardlineOS's own domain controller runs and can hold them.
 	DomainDNS bool   `json:"domainDns"`
 	Domain    string `json:"domain"`
 }
@@ -178,7 +178,7 @@ func (s *Server) hostnameWhat(label, desk string) string {
 	case desk:
 		return "Desktop"
 	case hostnames.SSOLabel:
-		return "HardyOS sign-in"
+		return "HardlineOS sign-in"
 	case hostnames.FilesLabel:
 		return "Share links"
 	case hostnames.OfficeLabel:
@@ -509,7 +509,7 @@ func (s *Server) runHostnamesIssue(jc *jobs.Context) (any, error) {
 	if err != nil {
 		if p.Auto && s.cfg.Notify != nil {
 			_ = s.cfg.Notify.Send(jc, notify.Notification{Level: notify.Error, Title: "The hostnames' certificate couldn't be renewed",
-				Body:   err.Error() + " HardyOS tries again in a few hours; apps go back to their old addresses if it expires.",
+				Body:   err.Error() + " HardlineOS tries again in a few hours; apps go back to their old addresses if it expires.",
 				Source: "hostnames", AdminOnly: true, Kind: "hostnames.certificate", Link: "control/hostnames"})
 		}
 		return nil, err

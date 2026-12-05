@@ -1,4 +1,4 @@
-// Package domain runs the HardyOS Active Directory domain controller: Samba 4
+// Package domain runs the HardlineOS Active Directory domain controller: Samba 4
 // in its own network namespace with its own address on the LAN, its data in
 // one folder (a ZFS dataset shared by every boot environment), managed only
 // by hardyd-priv.
@@ -6,7 +6,7 @@
 // Layout:
 //
 //	/var/lib/hardyos-dc/            all of the DC's state (rpool/hardyos-dc)
-//	  hardyos-dc.json               HardyOS settings for the DC
+//	  hardyos-dc.json               HardlineOS settings for the DC
 //	  etc/smb.conf                  written by HardyOS
 //	  private/ state/ cache/ ...    Samba's databases
 //	  run/                          bound over /run/samba inside the DC
@@ -50,7 +50,7 @@ const (
 	configName       = "hardyos-dc.json"
 )
 
-// Config is what HardyOS knows about the domain it created.
+// Config is what HardlineOS knows about the domain it created.
 type Config struct {
 	Domain     string    `json:"domain"`  // home.hardynetworks.net
 	Realm      string    `json:"realm"`   // HOME.HARDYNETWORKS.NET
@@ -71,8 +71,8 @@ type Config struct {
 	// Others are the domain's other DCs, as their DNS lists them.
 	Others []DC `json:"others,omitempty"`
 	// AdminsGroupSID is the objectSid of the HardyOS Admins group, recorded
-	// when HardyOS created it or an administrator adopted an existing one
-	// (SetUpAdminsGroup). Its members are HardyOS administrators whatever
+	// when HardlineOS created it or an administrator adopted an existing one
+	// (SetUpAdminsGroup). Its members are HardlineOS administrators whatever
 	// the group is called now; a group that merely has the name isn't.
 	AdminsGroupSID string `json:"adminsGroupSid,omitempty"`
 }
@@ -299,7 +299,7 @@ func (m *Manager) status(ctx context.Context) (*Status, error) {
 	case !c.Enabled:
 		st.Problem = "The domain controller is stopped."
 	case !st.Running:
-		st.Problem = "The domain controller isn't running. HardyOS keeps trying to start it; in the Terminal, journalctl -u hardyos-dc shows why."
+		st.Problem = "The domain controller isn't running. HardlineOS keeps trying to start it; in the Terminal, journalctl -u hardyos-dc shows why."
 	default:
 		if p := m.networkProblem(ctx, c); p != "" {
 			st.Problem = p

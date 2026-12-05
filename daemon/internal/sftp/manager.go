@@ -20,7 +20,7 @@ import (
 // Status is how SFTP is doing (File Services shows it).
 type Status struct {
 	Enabled bool `json:"enabled"`
-	// Running: the SSH server runs (HardyOS doesn't start or stop it).
+	// Running: the SSH server runs (HardlineOS doesn't start or stop it).
 	Running bool `json:"running"`
 	// Users: domain accounts with a view; Folders: bind mounts in all views.
 	Users   int    `json:"users"`
@@ -193,7 +193,7 @@ func (m *Manager) applyOn(ctx context.Context, users []User, binds []Bind, st *S
 	return nil
 }
 
-// pamOff takes HardyOS's PAM lines out (failing closed); a failure is logged.
+// pamOff takes HardlineOS's PAM lines out (failing closed); a failure is logged.
 func (m *Manager) pamOff() {
 	if err := m.setPAM(false); err != nil {
 		m.log().Error("sftp: taking domain sign-in out of sshd's PAM stack", "err", err)
@@ -237,7 +237,7 @@ func (m *Manager) applyOff(ctx context.Context) error {
 
 // ---- views -----------------------------------------------------------------
 
-// errNotOurs: a folder in the views isn't what HardyOS made.
+// errNotOurs: a folder in the views isn't what HardlineOS made.
 var errNotOurs = errors.New("isn't a plain root-owned folder")
 
 func devOf(p string) (uint64, error) {
@@ -560,7 +560,7 @@ func (m *Manager) setGroup(ctx context.Context, names []string) error {
 
 // ---- PAM and sshd ----------------------------------------------------------
 
-// setPAM puts HardyOS's blocks in sshd's PAM file (on) or takes them out.
+// setPAM puts HardlineOS's blocks in sshd's PAM file (on) or takes them out.
 // With on, the result is checked before it's written: nothing in the
 // session stack a domain account still reaches may start pam_systemd.
 func (m *Manager) setPAM(on bool) error {

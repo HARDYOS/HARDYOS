@@ -69,5 +69,5 @@ func CheckEffective(out, root string) error {
 	if v := got["forcecommand"]; len(v) == 0 || v[0] == "none" {
 		hint = " (is " + DropIn + " included? /etc/ssh/sshd_config needs \"Include /etc/ssh/sshd_config.d/*.conf\" at its top)"
 	}
-	return fmt.Errorf("the SSH server doesn't apply HardyOS's SFTP settings to domain accounts%s: %s", hint, strings.Join(bad, "; "))
+	return fmt.Errorf("the SSH server doesn't apply HardlineOS's SFTP settings to domain accounts%s: %s", hint, strings.Join(bad, "; "))
 }

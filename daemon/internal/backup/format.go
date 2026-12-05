@@ -1,4 +1,4 @@
-// Package backup saves and restores HardyOS settings: the hardyd database
+// Package backup saves and restores HardlineOS settings: the hardyd database
 // (users, schedules, settings), network and time settings, and the HTTPS
 // certificate. Backups with secrets (encryption keys for storage, SSH host
 // keys) are always password-protected.
@@ -55,9 +55,9 @@ type File struct {
 type Manifest struct {
 	Format    int       `json:"format"`
 	CreatedAt time.Time `json:"createdAt"`
-	Version   string    `json:"version"` // HardyOS version that made it
+	Version   string    `json:"version"` // HardlineOS version that made it
 	Hostname  string    `json:"hostname"`
-	// Schema is the database migration level, so an older HardyOS refuses a
+	// Schema is the database migration level, so an older HardlineOS refuses a
 	// database it doesn't understand.
 	Schema  int         `json:"schema"`
 	Secrets bool        `json:"secrets"`
@@ -216,7 +216,7 @@ func newAEAD(password string, salt []byte) (cipher.AEAD, error) {
 
 // Errors from Unpack.
 var (
-	ErrNotBackup     = errors.New("this isn't a HardyOS settings backup")
+	ErrNotBackup     = errors.New("this isn't a HardlineOS settings backup")
 	ErrNeedPassword  = errors.New("this backup is password-protected; enter its password")
 	ErrWrongPassword = errors.New("the password is wrong, or the backup is damaged")
 )
@@ -286,7 +286,7 @@ func Unpack(b []byte, password string) (*Contents, error) {
 		return nil, ErrNotBackup
 	}
 	if c.Manifest.Format != FormatVersion {
-		return nil, fmt.Errorf("this backup was made by a newer HardyOS (format %d)", c.Manifest.Format)
+		return nil, fmt.Errorf("this backup was made by a newer HardlineOS (format %d)", c.Manifest.Format)
 	}
 	if len(members) != len(c.Manifest.Entries)+1 {
 		return nil, errors.New("the backup's contents don't match its manifest")
@@ -303,7 +303,7 @@ func Unpack(b []byte, password string) (*Contents, error) {
 		case strings.HasPrefix(e.Path, "files/"):
 			p := strings.TrimPrefix(e.Path, "files/")
 			if !AllowedPath(p) {
-				return nil, fmt.Errorf("the backup holds %s, which HardyOS never restores", p)
+				return nil, fmt.Errorf("the backup holds %s, which HardlineOS never restores", p)
 			}
 			c.Files = append(c.Files, File{Path: p, Mode: modes[e.Path] & 0o777, Data: data, Secret: IsSecret(p)})
 		default:

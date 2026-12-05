@@ -147,7 +147,7 @@ func TestAPIAgainstRecordedAnswers(t *testing.T) {
 			t.Fatalf("Authorization = %q", h)
 		}
 	}
-	// A missing service is a 404 HardyOS can tell apart.
+	// A missing service is a 404 HardlineOS can tell apart.
 	if _, err := a.Service(ctx, "gone"); !IsNotFound(err) {
 		t.Fatalf("missing service: %v", err)
 	}
@@ -273,7 +273,7 @@ func root(t *testing.T, installed bool) string {
 	return dir
 }
 
-// upLine is how HardyOS runs `netbird up`: routes and DNS that NetBird's
+// upLine is how HardlineOS runs `netbird up`: routes and DNS that NetBird's
 // management server would push are refused (flag names of NetBird 0.81.5).
 const upLine = "netbird up --management-url https://vpn.hardynetworks.net --hostname nas --disable-client-routes --disable-server-routes --disable-dns"
 

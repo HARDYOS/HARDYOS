@@ -16,7 +16,7 @@ import (
 	"strings"
 )
 
-// The packages HardyOS installs for NVIDIA cards: Debian's driver (non-free,
+// The packages HardlineOS installs for NVIDIA cards: Debian's driver (non-free,
 // built with DKMS for each kernel), the libraries Docker apps use through
 // the container toolkit (CUDA, NVENC/NVDEC video), and NVIDIA's container
 // toolkit from NVIDIA's own repository. Data, not code: a Debian release
@@ -28,7 +28,7 @@ var DriverPackages = []string{
 }
 
 // NVIDIA's container toolkit repository and its signing key, pinned: the
-// key ships inside HardyOS and its fingerprint is checked before use.
+// key ships inside HardlineOS and its fingerprint is checked before use.
 const (
 	ToolkitRepo           = "https://nvidia.github.io/libnvidia-container/stable/deb"
 	ToolkitKeyFingerprint = "C95B321B61E88C1809C4F759DDCAE044F796ECB0"
@@ -40,7 +40,7 @@ const (
 
 // ToolkitPackages are the only packages taken from NVIDIA's repository.
 // Everything else it offers is pinned away (priority -1), so the
-// repository can never replace one of Debian's packages, or HardyOS's.
+// repository can never replace one of Debian's packages, or HardlineOS's.
 var ToolkitPackages = []string{
 	"nvidia-container-toolkit", "nvidia-container-toolkit-base",
 	"libnvidia-container1", "libnvidia-container-tools",
@@ -138,10 +138,10 @@ func hasNonFree(sysRoot string) bool {
 func writeSources(sysRoot, arch string) error {
 	fp, err := keyFingerprint(toolkitKey)
 	if err != nil {
-		return fmt.Errorf("the NVIDIA repository key built into HardyOS can't be read: %w", err)
+		return fmt.Errorf("the NVIDIA repository key built into HardlineOS can't be read: %w", err)
 	}
 	if fp != ToolkitKeyFingerprint {
-		return fmt.Errorf("the NVIDIA repository key built into HardyOS has fingerprint %s, not %s", fp, ToolkitKeyFingerprint)
+		return fmt.Errorf("the NVIDIA repository key built into HardlineOS has fingerprint %s, not %s", fp, ToolkitKeyFingerprint)
 	}
 	put := func(p string, data []byte) error {
 		full := filepath.Join(sysRoot, p)

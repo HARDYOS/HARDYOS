@@ -55,7 +55,7 @@ oldest snapshots of that kind beyond it within a minute.
 - **Getting files back.** In the File Manager's "Previous versions" panel,
   and from Windows' Previous Versions tab over SMB (with Previous Versions
   on). Whole folders are never rolled back from the desktop.
-- Snapshots made outside HardyOS (by hand, by apps, by replication tools)
+- Snapshots made outside HardlineOS (by hand, by apps, by replication tools)
   are listed as "Other" and never deleted automatically.
 - Family members who may use a folder see its snapshots; only
   administrators take and delete them.
@@ -109,7 +109,7 @@ reinstalled server brings everything back:
 | `org.hardyos:recycle`, `org.hardyos:guest` | `on` / `off` |
 | `quota` | the quota, `none` for no limit |
 | `org.hardyos:nfs-uid` | the folder's NFS identity (31000-31999), set when NFS is first turned on |
-| `org.hardyos:snapshot` (on snapshots) | `manual` for snapshots taken from HardyOS |
+| `org.hardyos:snapshot` (on snapshots) | `manual` for snapshots taken from HardlineOS |
 
 Datasets are created with `acltype=posixacl`, `xattr=sa`,
 `aclinherit=passthrough`, `devices=off`, `setuid=off`, and `compression=lz4`
@@ -118,7 +118,7 @@ unless the pool sets its own.
 ### Pools from elsewhere
 
 Because the settings travel with the pool, a pool imported from another
-machine (or a disk someone prepared) can say anything, so HardyOS checks
+machine (or a disk someone prepared) can say anything, so HardlineOS checks
 what it reads as if a person had typed it:
 
 - A value with a tab or a line break can't pose as another shared folder:
@@ -139,10 +139,10 @@ what it reads as if a person had typed it:
 ### Recycle bins
 
 With the recycle bin on, the folder has a hidden `.recycle` at its top:
-root's, mode 1777, without ACL entries (HardyOS puts it back that way if
+root's, mode 1777, without ACL entries (HardlineOS puts it back that way if
 it changes; a link or a file there is refused). Inside it every person has
 their own bin, owned by them, mode 0700, named `<domain>.<name>` in lower
-case (`home.alice`), or `hardyos-files` for HardyOS administrators using
+case (`home.alice`), or `hardyos-files` for HardlineOS administrators using
 the File Manager. Samba and the File Manager use the same bins. A bin
 someone else made under another person's name is moved aside
 (`.hardyos-quarantine-...`) and locked; the File Manager refuses to use it

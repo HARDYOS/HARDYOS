@@ -118,7 +118,7 @@ export const INSTALL_STEPS = [
   "Checking the boot disks",
   "Erasing and partitioning the boot disks",
   "Creating the boot pool",
-  "Copying HardyOS onto the boot disks",
+  "Copying HardlineOS onto the boot disks",
   "Applying your settings and preparing the first boot",
   "Installing the boot loader",
   "Finishing up",

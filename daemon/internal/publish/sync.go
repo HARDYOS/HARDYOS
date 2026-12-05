@@ -72,7 +72,7 @@ type Item struct {
 	Domain string        `json:"domain"`
 	URL    string        `json:"url"`
 	Config ServiceConfig `json:"config"`
-	// Published: NetBird has HardyOS's service for it.
+	// Published: NetBird has HardlineOS's service for it.
 	Published bool   `json:"published"`
 	ServiceID string `json:"serviceId,omitempty"`
 	// Status is NetBird's (pending, certificate_pending, active, ...).
@@ -92,7 +92,7 @@ type Result struct {
 	Problem string `json:"problem,omitempty"`
 }
 
-// Publisher keeps HardyOS's services in NetBird in line with the settings.
+// Publisher keeps HardlineOS's services in NetBird in line with the settings.
 type Publisher struct {
 	Store *Store
 	// NewAPI makes the API client for an address and token (nil: the real
@@ -103,7 +103,7 @@ type Publisher struct {
 	// OnNamesChanged runs after the settings are saved (the sign-in
 	// provider's NamesChanged: its issuer follows the base domain).
 	OnNamesChanged func()
-	// Issuer is HardyOS's sign-in provider's issuer (nil: no provider).
+	// Issuer is HardlineOS's sign-in provider's issuer (nil: no provider).
 	// sso.<base> is published only while it is exactly https://sso.<base>:
 	// any other issuer means the provider doesn't answer there, and the
 	// gateway would have nothing to serve on a public host.
@@ -202,7 +202,7 @@ func (p *Publisher) ssoReady(ctx context.Context, s Settings) bool {
 }
 
 // ssoNotReady is why sso.<base> isn't published while its issuer is another.
-const ssoNotReady = "HardyOS sign-in's issuer isn't https://sso.<base domain> (Control Panel › Sign-in), so this address isn't published"
+const ssoNotReady = "HardlineOS sign-in's issuer isn't https://sso.<base domain> (Control Panel › Sign-in), so this address isn't published"
 
 // plan lists the desktop and every app with what the settings ask for
 // (without the NetBird-side parts of the requests).
@@ -224,7 +224,7 @@ func (p *Publisher) plan(s Settings, rows map[string]*row, apps []App, shareLink
 	if !s.PublicShareLinks && !shareLinks {
 		files.item.Config.Mode = ModeOff
 	}
-	sso := mk(SSOKey, SSOLabel, "HardyOS sign-in")
+	sso := mk(SSOKey, SSOLabel, "HardlineOS sign-in")
 	if !ssoReady {
 		sso.item.Config.Mode = ModeOff
 	}
@@ -241,7 +241,7 @@ func (p *Publisher) plan(s Settings, rows map[string]*row, apps []App, shareLink
 }
 
 // Sync makes NetBird's services match the settings: creates and changes
-// HardyOS's services and removes the ones nothing asks for any more. It
+// HardlineOS's services and removes the ones nothing asks for any more. It
 // only ever touches services named with this server's prefix.
 func (p *Publisher) Sync(ctx context.Context, in Inputs) (*Result, error) {
 	p.mu.Lock()
@@ -280,7 +280,7 @@ func (p *Publisher) Sync(ctx context.Context, in Inputs) (*Result, error) {
 	}
 	prefix := ServicePrefix(s)
 	ours := map[string]netbird.Service{}
-	others := map[string]string{} // domain -> name of a service HardyOS doesn't own
+	others := map[string]string{} // domain -> name of a service HardlineOS doesn't own
 	// Cluster apps placed here use the cluster's service names.
 	clusterKeys := map[string]bool{}
 	cprefix := ""
@@ -369,7 +369,7 @@ func (p *Publisher) Sync(ctx context.Context, in Inputs) (*Result, error) {
 			return finish(problem)
 		}
 	}
-	// label -> key; HardyOS's own names (the desktop's too) are never an
+	// label -> key; HardlineOS's own names (the desktop's too) are never an
 	// app's, even while they aren't published: an app must not take the
 	// desktop's address while the desktop is off.
 	taken := map[string]string{SSOLabel: SSOKey, FilesLabel: FilesKey, s.DesktopName: DesktopKey}
@@ -392,7 +392,7 @@ func (p *Publisher) Sync(ctx context.Context, in Inputs) (*Result, error) {
 		}
 		taken[w.item.Label] = w.item.Key
 		if n, ok := others[strings.ToLower(w.item.Domain)]; ok {
-			w.item.Error = w.item.Domain + " is used by another NetBird service (" + n + "); HardyOS leaves it alone"
+			w.item.Error = w.item.Domain + " is used by another NetBird service (" + n + "); HardlineOS leaves it alone"
 			continue
 		}
 		req, why := p.request(s, w.item, rows[w.item.Key], peer, in.NetBirdIP, dom, groups, gatewaySecret)
@@ -558,7 +558,7 @@ func (p *Publisher) request(s Settings, it Item, r *row, peer *netbird.Peer, ip 
 			}
 		}
 		if it.Key == DesktopKey && c.Auth != AuthNone {
-			// Share links and HardyOS's own sign-in provider (OIDC, which
+			// Share links and HardlineOS's own sign-in provider (OIDC, which
 			// NetBird's server and SSO themselves use) must open without
 			// NetBird's sign-in in front.
 			for _, path := range []string{"/s/", "/oidc"} {
@@ -582,7 +582,7 @@ func (p *Publisher) request(s Settings, it Item, r *row, peer *netbird.Peer, ip 
 	return req, ""
 }
 
-// hashRequest identifies what HardyOS last sent, with a password or PIN
+// hashRequest identifies what HardlineOS last sent, with a password or PIN
 // counted by its sealed form (never hashed in the clear).
 func (p *Publisher) hashRequest(req netbird.ServiceRequest, r *row) string {
 	if req.Auth != nil {
@@ -606,7 +606,7 @@ func (p *Publisher) hashRequest(req netbird.ServiceRequest, r *row) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// matches reports whether NetBird's service still is what HardyOS asked
+// matches reports whether NetBird's service still is what HardlineOS asked
 // for, as far as NetBird shows it (secrets aren't given back).
 func matches(cur netbird.Service, w netbird.ServiceRequest) bool {
 	if !strings.EqualFold(cur.Domain, w.Domain) || cur.Enabled != w.Enabled || cur.PassHostHeader != w.PassHostHeader ||

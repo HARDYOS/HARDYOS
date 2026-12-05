@@ -47,7 +47,7 @@ func (m *Manager) store(ctx context.Context, pool string, create bool) (*catalog
 			return nil, os.ErrNotExist
 		}
 		if err == nil {
-			return nil, fmt.Errorf("%s exists but isn't HardyOS's catalog store", ds)
+			return nil, fmt.Errorf("%s exists but isn't HardlineOS's catalog store", ds)
 		}
 		if _, err := m.zfs(ctx, "create", "-o", PropCatalog+"=yes", "-o", "canmount=on", "-o", "devices=off", "-o", "setuid=off", "-o", "exec=off", ds); err != nil {
 			return nil, fmt.Errorf("creating %s: %w", ds, err)

@@ -16,7 +16,7 @@ import (
 )
 
 // TestDCIntegration runs two real Samba AD domain controllers on this
-// machine's LAN port, each in its own namespace like on two HardyOS
+// machine's LAN port, each in its own namespace like on two HardlineOS
 // servers: create, manage users, join a second DC, sign in through it alone,
 // leave, back up and restore, and take over from a dead DC. It changes the
 // machine (/var/lib/hardyos-dc*, namespaces, macvlans), so it only runs as

@@ -34,7 +34,7 @@ import {
 import "./replication.css";
 
 /**
- * Replication to another HardyOS server: paired servers, scheduled tasks
+ * Replication to another HardlineOS server: paired servers, scheduled tasks
  * (shared folders, apps and VMs), and restoring from what a server keeps.
  * Self-contained: the Backup app mounts it as a tab, the Control Panel's
  * Replication page hosts it meanwhile.
@@ -80,7 +80,7 @@ function ServersCard({ targets, tasks, onChanged }: { targets: ReplicationTarget
     >
       {targets.length === 0 ? (
         <EmptyState icon={<NetworkIcon size={28} />} title="No server paired yet">
-          On the other HardyOS server, open Control Panel › Replication › Accept from another server and make a pairing code. Then pair with it here.
+          On the other HardlineOS server, open Control Panel › Replication › Accept from another server and make a pairing code. Then pair with it here.
         </EmptyState>
       ) : (
         <div className="table-wrap">

@@ -6,7 +6,7 @@ import { Spinner } from ".";
  * Full-screen "restarting" state. Waits for the server to go away and come
  * back, then reloads the page (which shows the sign-in screen).
  */
-export function RestartOverlay({ message = "Restarting HardyOS…" }: { message?: string }) {
+export function RestartOverlay({ message = "Restarting HardlineOS…" }: { message?: string }) {
   const [phase, setPhase] = useState<"going" | "down" | "slow">("going");
   useEffect(() => {
     let down = false;

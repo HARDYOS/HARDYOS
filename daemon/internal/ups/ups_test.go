@@ -261,7 +261,7 @@ func TestQuery(t *testing.T) {
 }
 
 // TestDummyUPS runs NUT's own dummy-ups driver and upsd (set
-// HARDYOS_NUT_TEST=1; needs nut-server installed): HardyOS reads the UPS
+// HARDYOS_NUT_TEST=1; needs nut-server installed): HardlineOS reads the UPS
 // and sees it go on battery and low.
 func TestDummyUPS(t *testing.T) {
 	if os.Getenv("HARDYOS_NUT_TEST") != "1" {
@@ -283,7 +283,7 @@ func TestDummyUPS(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// HardyOS's own renderer for ups.conf (with the dummy driver).
+	// HardlineOS's own renderer for ups.conf (with the dummy driver).
 	files, err := Files(Config{Mode: ModeLocal, Name: "dummy", Driver: "dummy-ups", Port: "dummy.dev", Description: "test"}, Secrets{}, "MonitorPassw0rd")
 	if err != nil {
 		t.Fatal(err)

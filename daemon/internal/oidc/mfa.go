@@ -96,7 +96,7 @@ func (p *Provider) totpIssuer() string {
 			return s
 		}
 	}
-	return "HardyOS"
+	return "HardlineOS"
 }
 
 // askSecondFactor starts a challenge for a right password and shows the
@@ -117,7 +117,7 @@ func (p *Provider) askSecondFactor(w http.ResponseWriter, r *http.Request, base 
 func (p *Provider) codePage(w http.ResponseWriter, r *http.Request, status int, base string, a *authRequest, c *Client, b, tok string, u *auth.User, msg string) {
 	box := p.secondFactorBox(r, u, tok)
 	pg := &page{Kind: "code", Base: base, Title: "Two-factor sign-in", Heading: "Enter your code",
-		Lead:   "Open your authenticator app and enter the 6-digit code for HardyOS, or one of your recovery codes.",
+		Lead:   "Open your authenticator app and enter the 6-digit code for HardlineOS, or one of your recovery codes.",
 		Client: c.Name, AppHost: appHost(a.RedirectURI), ID: a.ID, Challenge: tok, CSRF: p.mac("code", a.ID, b, tok), Error: msg,
 		PasskeyCSRF: p.mac("passkey", a.ID, b, tok)}
 	box.apply(pg, "/login/passkey")
@@ -137,7 +137,7 @@ func (p *Provider) setupPage(w http.ResponseWriter, r *http.Request, status int,
 	lead := "Administrators must use two-factor sign-in. Set up an authenticator app now to continue."
 	if setupCode {
 		lead = "Signing in from outside your home network needs two-factor sign-in, and this account hasn't set it up. " +
-			"Set it up at home (Settings > Two-factor sign-in on the HardyOS desktop), or enter the one-time setup code an administrator gave you."
+			"Set it up at home (Settings > Two-factor sign-in on the HardlineOS desktop), or enter the one-time setup code an administrator gave you."
 	}
 	p.render(w, status, &page{Kind: "setup", Base: base, Title: "Set up two-factor sign-in", Heading: "Set up two-factor sign-in",
 		Lead: lead, Client: c.Name, ID: a.ID, Challenge: tok, CSRF: p.mac("setup", a.ID, b, tok), SetupCode: setupCode, Error: msg,

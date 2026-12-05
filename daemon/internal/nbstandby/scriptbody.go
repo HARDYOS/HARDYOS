@@ -17,14 +17,14 @@ package nbstandby
 // place. After the swap it watches the server and rolls back to its own copy
 // (as it was: stopped while fenced) on any failure.
 //
-// Fencing (decision 426) lasts two hours unless HardyOS renews it while it
+// Fencing (decision 426) lasts two hours unless HardlineOS renews it while it
 // has taken over; a systemd timer on the VPS starts the server again once a
 // fence expires.
 const scriptTemplate = `#!/bin/bash
-# HardyOS NetBird standby, VPS side, for @@HOSTNAME@@.
+# HardlineOS NetBird standby, VPS side, for @@HOSTNAME@@.
 #
-# Run once as root on the VPS (and again after HardyOS makes a new key):
-#   bash hardyos-standby.sh                   # sync only (HardyOS reads)
+# Run once as root on the VPS (and again after HardlineOS makes a new key):
+#   bash hardyos-standby.sh                   # sync only (HardlineOS reads)
 #   bash hardyos-standby.sh --allow-handback  # also fence and hand-back
 #   bash hardyos-standby.sh --uninstall
 #
@@ -76,7 +76,7 @@ fi
 # The hand-back checks need sqlite3's -safe mode (3.37 or newer).
 sv=$(sqlite3 -version | cut -d' ' -f1)
 if [ "$(printf '%s\n3.37.0\n' "$sv" | sort -V | head -1)" != 3.37.0 ]; then
-  echo "sqlite3 $sv is too old: HardyOS needs 3.37 or newer (for -safe)." >&2; exit 1
+  echo "sqlite3 $sv is too old: HardlineOS needs 3.37 or newer (for -safe)." >&2; exit 1
 fi
 
 # NetBird's combined server (the current self-hosted layout).
@@ -117,10 +117,10 @@ chmod 0600 /etc/hardyos-standby/standby.conf
 # The old always-on marker is gone: a hand-back is armed each time.
 rm -f /etc/hardyos-standby/allow-restore /etc/hardyos-standby/restore-armed
 
-# The forced command: the only thing HardyOS's key can run.
+# The forced command: the only thing HardlineOS's key can run.
 cat > /usr/local/sbin/hardyos-netbird-standby <<'FORCED'
 #!/bin/sh
-# HardyOS NetBird standby: the forced command of hardyos-standby's key.
+# HardlineOS NetBird standby: the forced command of hardyos-standby's key.
 case "${SSH_ORIGINAL_COMMAND:-}" in
   status|snapshot|restore|fence|unfence) exec sudo -n /usr/local/sbin/hardyos-netbird-standby-root "$SSH_ORIGINAL_COMMAND" ;;
   *) echo "hardyos-standby: refused" >&2; exit 2 ;;
@@ -130,13 +130,13 @@ chmod 0755 /usr/local/sbin/hardyos-netbird-standby
 
 cat > /usr/local/sbin/hardyos-netbird-standby-root <<'ROOT'
 #!/bin/bash
-# HardyOS NetBird standby, root side.
-#   status | snapshot | fence | unfence | restore   (HardyOS, through sudo)
+# HardlineOS NetBird standby, root side.
+#   status | snapshot | fence | unfence | restore   (HardlineOS, through sudo)
 #   arm-restore <30m|2h|...> [--allow-new-admins]    (you, on the VPS)
 #   fence-expire                                     (the systemd timer)
 set -euo pipefail
 umask 077
-# R is for HardyOS's own tests only (sudo's env_reset never passes it on).
+# R is for HardlineOS's own tests only (sudo's env_reset never passes it on).
 R="${HARDYOS_STANDBY_TEST_ROOT:-}"
 export LC_ALL=C PATH="${R:+$R/bin:}/usr/sbin:/usr/bin:/sbin:/bin"
 . "$R/etc/hardyos-standby/standby.conf"
@@ -211,7 +211,7 @@ status)
 snapshot)
   cfg=$(config_file); data=$(data_dir)
   if grep -Eq '^[[:space:]]*engine:[[:space:]]*"?postgres' "$cfg" || docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$SERVER" | grep -q '^NETBIRD_STORE_ENGINE_POSTGRES_DSN='; then
-    echo "the NetBird store is PostgreSQL: HardyOS's standby supports SQLite only" >&2; exit 3
+    echo "the NetBird store is PostgreSQL: HardlineOS's standby supports SQLite only" >&2; exit 3
   fi
   [ -f "$data/store.db" ] || fail "no store.db in $data"
   install -d -m 0700 "$STATE"
@@ -259,13 +259,13 @@ snapshot)
   tar -C "$tmp" --owner=0 --group=0 --numeric-owner -cf - manifest.json $list
   ;;
 fence)
-  [ "$HANDBACK" = 1 ] || fail "fencing isn't allowed on this VPS (run HardyOS's script with --allow-handback)"
-  # Two hours, renewed by HardyOS while it has taken over; then the timer
+  [ "$HANDBACK" = 1 ] || fail "fencing isn't allowed on this VPS (run HardlineOS's script with --allow-handback)"
+  # Two hours, renewed by HardlineOS while it has taken over; then the timer
   # starts the server again.
   exp=$(( $(date +%s) + FENCE_TTL ))
   printf '%s\n' "$exp" > "$FENCED.new" && mv -f "$FENCED.new" "$FENCED"
   docker stop -t 30 "$SERVER" >/dev/null
-  logger -p daemon.warning -t hardyos-standby "FENCED: netbird-server stopped for HardyOS's take-over until $(date -u -d "@$exp" +%Y-%m-%dT%H:%M:%SZ) unless renewed" || true
+  logger -p daemon.warning -t hardyos-standby "FENCED: netbird-server stopped for HardlineOS's take-over until $(date -u -d "@$exp" +%Y-%m-%dT%H:%M:%SZ) unless renewed" || true
   echo "fenced until $(date -u -d "@$exp" +%Y-%m-%dT%H:%M:%SZ)"
   ;;
 fence-expire)
@@ -273,7 +273,7 @@ fence-expire)
   if [ -e "$FENCED" ] && ! fenced_until >/dev/null; then
     rm -f "$FENCED"
     docker start "$SERVER" >/dev/null
-    logger -p daemon.warning -t hardyos-standby "the fence expired (HardyOS didn't renew it): netbird-server started" || true
+    logger -p daemon.warning -t hardyos-standby "the fence expired (HardlineOS didn't renew it): netbird-server started" || true
     echo "the fence expired: started"
   fi
   ;;
@@ -285,9 +285,9 @@ unfence)
   echo "started"
   ;;
 arm-restore)
-  # A person on the VPS, never HardyOS's key.
+  # A person on the VPS, never HardlineOS's key.
   [ "${SUDO_USER:-}" != hardyos-standby ] || fail "refused"
-  [ "$HANDBACK" = 1 ] || fail "hand-back isn't installed (run HardyOS's script with --allow-handback)"
+  [ "$HANDBACK" = 1 ] || fail "hand-back isn't installed (run HardlineOS's script with --allow-handback)"
   dur="${2:-}"; allow=0
   echo "$dur" | grep -Eq '^[0-9]{1,4}[mh]$' || fail "usage: $0 arm-restore <30m|2h> [--allow-new-admins]"
   [ "${3:-}" = "--allow-new-admins" ] && allow=1
@@ -303,7 +303,7 @@ arm-restore)
   echo "hand-back armed once until $(date -u -d "@$exp" +%Y-%m-%dT%H:%M:%SZ)"
   ;;
 restore)
-  [ "$HANDBACK" = 1 ] || fail "hand-back isn't installed on this VPS (run HardyOS's script with --allow-handback)"
+  [ "$HANDBACK" = 1 ] || fail "hand-back isn't installed on this VPS (run HardlineOS's script with --allow-handback)"
   [ -f "$ARM" ] || fail "hand-back isn't armed: on the VPS run: hardyos-netbird-standby-root arm-restore 2h"
   read -r exp allow < "$ARM" || fail "the hand-back arm is damaged: arm it again"
   rm -f "$ARM" # one use, whatever happens next
@@ -332,7 +332,7 @@ restore)
       rm -f "$data/$db.db-wal" "$data/$db.db-shm"
     done
     if [ -e "$FENCED" ]; then
-      echo "the server stays stopped: the VPS is fenced (HardyOS's standby serves)" >&2
+      echo "the server stays stopped: the VPS is fenced (HardlineOS's standby serves)" >&2
     elif [ "$was_running" = true ]; then
       docker start "$SERVER" >/dev/null 2>&1 || true
     fi
@@ -400,7 +400,7 @@ restore)
   for db in store idp events; do
     f="$in/x/data/$db.db"
     [ -f "$f" ] || continue
-    sq "$f" 'PRAGMA wal_checkpoint(TRUNCATE);' >/dev/null || fail "SQLite couldn't read $db.db from HardyOS: refused"
+    sq "$f" 'PRAGMA wal_checkpoint(TRUNCATE);' >/dev/null || fail "SQLite couldn't read $db.db from HardlineOS: refused"
   done
   # What the checks read and what goes in place is the same: hashed here.
   take_back
@@ -424,8 +424,8 @@ restore)
   for db in store idp events; do
     f="$in/x/data/$db.db"
     [ -f "$f" ] || continue
-    sq "$f" 'PRAGMA integrity_check;' > "$in/q/ic" || fail "SQLite couldn't check $db.db from HardyOS: refused"
-    [ "$(cat "$in/q/ic")" = ok ] || fail "$db.db from HardyOS failed SQLite's integrity check"
+    sq "$f" 'PRAGMA integrity_check;' > "$in/q/ic" || fail "SQLite couldn't check $db.db from HardlineOS: refused"
+    [ "$(cat "$in/q/ic")" = ok ] || fail "$db.db from HardlineOS failed SQLite's integrity check"
   done
   # Compare with what the VPS has, row by row (security review N3).
   old="$in/cmp/old.db"; new="$in/x/data/store.db"
@@ -485,7 +485,7 @@ restore)
       cmp -s "$in/q/idp-$t.old" "$in/q/idp-$t.new" || idp="$idp $t"
     done
   fi
-  echo "changes from HardyOS's standby:$summary owners/admins changed:$admins tokens changed:$pats sign-in tables changed:${idp:- none}"
+  echo "changes from HardlineOS's standby:$summary owners/admins changed:$admins tokens changed:$pats sign-in tables changed:${idp:- none}"
   logger -p daemon.warning -t hardyos-standby "restore:$summary owners/admins changed:$admins tokens changed:$pats sign-in tables changed:${idp:- none}" || true
   if { [ "$admins" != 0 ] || [ "$pats" != 0 ] || [ -n "$idp" ]; } && [ "$allow" != 1 ]; then
     fail "the standby added or changed $admins owner/admin users and $pats access tokens, and these sign-in tables:${idp:- none}: check them, then on the VPS run arm-restore 2h --allow-new-admins and hand back again"
@@ -537,11 +537,11 @@ visudo -cf "$tmp_sudo" >/dev/null
 install -m 0440 -o root -g root "$tmp_sudo" /etc/sudoers.d/hardyos-standby
 rm -f "$tmp_sudo"
 
-# A fence ends two hours after HardyOS last renewed it.
+# A fence ends two hours after HardlineOS last renewed it.
 if command -v systemctl >/dev/null && [ -d /run/systemd/system ]; then
   cat > /etc/systemd/system/hardyos-standby-fence.service <<'UNIT'
 [Unit]
-Description=HardyOS NetBird standby: start netbird-server when a fence expires
+Description=HardlineOS NetBird standby: start netbird-server when a fence expires
 
 [Service]
 Type=oneshot
@@ -549,7 +549,7 @@ ExecStart=/usr/local/sbin/hardyos-netbird-standby-root fence-expire
 UNIT
   cat > /etc/systemd/system/hardyos-standby-fence.timer <<'UNIT'
 [Unit]
-Description=HardyOS NetBird standby: check the fence's expiry
+Description=HardlineOS NetBird standby: check the fence's expiry
 
 [Timer]
 OnBootSec=2min
@@ -565,13 +565,13 @@ else
 fi
 
 if grep -Eiq '^[[:space:]]*(AllowUsers|AllowGroups)' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null; then
-  echo "Note: sshd has AllowUsers/AllowGroups; add hardyos-standby there, or HardyOS can't connect."
+  echo "Note: sshd has AllowUsers/AllowGroups; add hardyos-standby there, or HardlineOS can't connect."
 fi
 echo
-echo "HardyOS's key installed. Compare its fingerprint with the one HardyOS shows"
+echo "HardlineOS's key installed. Compare its fingerprint with the one HardlineOS shows"
 echo "(Control Panel > NetBird Standby, or 'sudo hardyctl netbird-standby fingerprint' on its console):"
 ssh-keygen -lf /var/lib/hardyos-standby/.ssh/authorized_keys || true
 echo
-echo "Paste this host key into Control Panel > NetBird Standby on HardyOS:"
+echo "Paste this host key into Control Panel > NetBird Standby on HardlineOS:"
 cat /etc/ssh/ssh_host_ed25519_key.pub
 `

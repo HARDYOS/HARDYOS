@@ -22,7 +22,7 @@ var (
 	ssoRefreshRE = regexp.MustCompile(`http-equiv="refresh" content="0;url=([^"]+)"`)
 )
 
-// openApp opens a published app in b, signing in at HardyOS's sign-in
+// openApp opens a published app in b, signing in at HardlineOS's sign-in
 // provider (sso.<base>) when it asks; it returns the app's last answer.
 func (b *gwBrowser) openApp(t *testing.T, u, user, pw string) (int, string) {
 	t.Helper()
@@ -113,7 +113,7 @@ func TestGatewaySignInThroughSSOAndCookieIsolation(t *testing.T) {
 	if code, _, _ := b.nav(t, "GET", "https://board.home.example.net/api", map[string]string{"Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty", "Sec-Fetch-Site": "same-origin"}); code != 401 {
 		t.Fatalf("fetch without session = %d", code)
 	}
-	// A page load goes to HardyOS's sign-in on sso.<base>.
+	// A page load goes to HardlineOS's sign-in on sso.<base>.
 	b.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	_, _, hdr := b.nav(t, "GET", "https://board.home.example.net/page?x=1", nil)
 	loc, _ := url.Parse(hdr.Get("Location"))
@@ -328,13 +328,13 @@ func TestPublishedAppsOpenAtTheirAddress(t *testing.T) {
 		t.Fatalf("desktop public = %v", j)
 	}
 
-	// An app without HardyOS sign-in (its own sign-in only).
+	// An app without HardlineOS sign-in (its own sign-in only).
 	var pv AppPublishView
 	e.admin.do("GET", "/api/v1/apps/board/publish", nil, &pv)
 	if !pv.Enabled || pv.URL != "https://board.home.example.net" || !pv.Config.HardyOSSignIn || !pv.Published {
 		t.Fatalf("publish view = %+v", pv)
 	}
-	// An app with its own sign-in can't be published without HardyOS
+	// An app with its own sign-in can't be published without HardlineOS
 	// sign-in in front (from outside a second factor is required, which
 	// its own sign-in can't ask for): public, by default or NetBird-only,
 	// confirmed or not.
@@ -342,7 +342,7 @@ func TestPublishedAppsOpenAtTheirAddress(t *testing.T) {
 	for _, req := range []PublishRequest{{Mode: publish.ModePublic, Auth: publish.AuthNone}, {Auth: publish.AuthNone},
 		{Mode: publish.ModeNetBird, Auth: publish.AuthNone}, {Mode: publish.ModePublic, Auth: publish.AuthNone, ConfirmOpen: true}} {
 		if code := e.admin.do("PUT", "/api/v1/apps/board/publish", req, &er); code != 400 || er.Code != "signin_required" {
-			t.Fatalf("%+v without HardyOS sign-in = %d %+v", req, code, er)
+			t.Fatalf("%+v without HardlineOS sign-in = %d %+v", req, code, er)
 		}
 	}
 	// One published that way before is refused at the gateway.
@@ -354,11 +354,11 @@ func TestPublishedAppsOpenAtTheirAddress(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		code, body, _ := anon.nav(t, "GET", "https://board.home.example.net/", nil)
-		if code == 403 && strings.Contains(body, "needs HardyOS sign-in") {
+		if code == 403 && strings.Contains(body, "needs HardlineOS sign-in") {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("legacy board without HardyOS sign-in = %d", code)
+			t.Fatalf("legacy board without HardlineOS sign-in = %d", code)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

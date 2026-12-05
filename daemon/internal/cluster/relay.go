@@ -337,7 +337,7 @@ type Relayed struct {
 var ErrRelayDenied = errors.New("relayed request refused")
 
 // VerifyRelay checks a request that arrived on ALPNRelay: the mTLS peer is
-// a current, unfenced HardyOS member, the assertion is its, for this
+// a current, unfenced HardlineOS member, the assertion is its, for this
 // node, fresh, unseen and bound to this very request. The body is
 // replaced by a rereadable copy.
 func (n *Core) VerifyRelay(r *http.Request) (*Relayed, func(), error) {

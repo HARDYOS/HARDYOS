@@ -566,7 +566,7 @@ func (st *storageOps) importPool(ctx context.Context, a PoolImportArgs) (any, er
 
 // safeMount puts every file system of an imported pool whose mount point
 // is outside /mnt/<pool> back under it (the pool's own folder), then
-// mounts them. HardyOS pools always live at /mnt/<pool>.
+// mounts them. HardlineOS pools always live at /mnt/<pool>.
 func (st *storageOps) safeMount(ctx context.Context, pool string) error {
 	if err := zfs.ValidPoolName(pool); err != nil {
 		return Errorf(CodeBadArgs, "%v", err)

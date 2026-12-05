@@ -463,7 +463,7 @@ function TimingsCard({ timings, onJob }: { timings: Timings; onJob: (j: Job) => 
     >
       <p className="muted">
         A server is declared dead after F; by then it has either heard the cluster, stopped its HA workloads (Q + S) or been reset by its watchdog (Q + W).
-        HardyOS refuses timings that break F ≥ Q + W + 10 s or S &lt; W.
+        HardlineOS refuses timings that break F ≥ Q + W + 10 s or S &lt; W.
       </p>
       <div className="form-grid">
         {TIMING_FIELDS.map(([k, label]) => (

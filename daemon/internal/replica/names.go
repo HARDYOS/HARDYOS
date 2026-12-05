@@ -1,4 +1,4 @@
-// Package replica is the root side of replication between HardyOS servers
+// Package replica is the root side of replication between HardlineOS servers
 // (it runs inside hardyd-priv): replication snapshots of shared folders,
 // apps and VMs, `zfs send` streams handed to hardyd, `zfs receive` of
 // another server's streams into a confined part of a pool, pruning,
@@ -46,7 +46,7 @@ const snapTimeFormat = "20060102T150405Z"
 // replicas on a pool: <pool>/replicas/<source>/<kind>/<id>[/<child>].
 const ReplicasDataset = "replicas"
 
-// Properties HardyOS sets on what it receives.
+// Properties HardlineOS sets on what it receives.
 const (
 	PropReplica  = "org.hardyos:replica"  // the source id, on every received dataset
 	PropRole     = "org.hardyos:role"     // "replicas" on <pool>/replicas, "replica-source" below it

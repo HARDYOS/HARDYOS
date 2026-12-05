@@ -147,7 +147,7 @@ function VMList({
             </Button>
           }
         >
-          Run Windows, a Linux server, Home Assistant or a firewall on this server. HardyOS sets up the disks, network and drivers.
+          Run Windows, a Linux server, Home Assistant or a firewall on this server. HardlineOS sets up the disks, network and drivers.
         </EmptyState>
       ) : (
         <div className="vm-grid">

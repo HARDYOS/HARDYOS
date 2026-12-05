@@ -126,7 +126,7 @@ func (m *fakeMember) Propose(ctx context.Context, t cluster.CommandType, body an
 	return idx, nil
 }
 
-// server is one HardyOS server: its own database, accounts and passkeys.
+// server is one HardlineOS server: its own database, accounts and passkeys.
 type server struct {
 	m      *fakeMember
 	db     *store.DB
@@ -156,7 +156,7 @@ func (a *anchors) set(uid int64, v string) {
 }
 
 func (s *server) rp() auth.RP {
-	return auth.RP{ID: s.own, Origin: "https://" + s.desk + "." + s.own, Name: "HardyOS (" + s.desk + ")"}
+	return auth.RP{ID: s.own, Origin: "https://" + s.desk + "." + s.own, Name: "HardlineOS (" + s.desk + ")"}
 }
 
 type world struct {

@@ -1,4 +1,4 @@
-// Package smb runs HardyOS's SMB file server: the host's own Samba (smbd
+// Package smb runs HardlineOS's SMB file server: the host's own Samba (smbd
 // and winbindd) as a member of the domain, separate from the domain
 // controller's Samba (which lives in its own network namespace). It
 // generates /etc/samba/smb.conf from the shared folders and their sharing
@@ -104,7 +104,7 @@ type ShareStatus struct {
 	WebDAV bool `json:"webdav"`
 	// Available: SMB on and the folder mounted.
 	Available bool `json:"available"`
-	// Skipped names rules that can't apply (another domain, a HardyOS account).
+	// Skipped names rules that can't apply (another domain, a HardlineOS account).
 	Skipped []string `json:"skipped"`
 }
 

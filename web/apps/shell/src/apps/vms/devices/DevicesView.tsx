@@ -270,7 +270,7 @@ export function NvidiaSetup({ onRestart, onChanged }: { onRestart: () => void; o
           </p>
           {s.consent && (
             <p className="small muted" style={{ margin: 0 }}>
-              Licence agreed to by {s.consent.by} on {dateTime(s.consent.at)} (driver {s.consent.version}). HardyOS rebuilds it for every new version before installing an update.
+              Licence agreed to by {s.consent.by} on {dateTime(s.consent.at)} (driver {s.consent.version}). HardlineOS rebuilds it for every new version before installing an update.
             </p>
           )}
           <div className="row">
@@ -292,7 +292,7 @@ export function NvidiaSetup({ onRestart, onChanged }: { onRestart: () => void; o
       ) : (
         <>
           <p className="small" style={{ margin: 0 }}>
-            HardyOS can install NVIDIA's driver so Docker apps can use your NVIDIA card for video transcoding and AI. It comes from Debian's non-free packages and NVIDIA's
+            HardlineOS can install NVIDIA's driver so Docker apps can use your NVIDIA card for video transcoding and AI. It comes from Debian's non-free packages and NVIDIA's
             container toolkit, and is built for this server's kernel. You'll see NVIDIA's licence before anything is installed.
           </p>
           <div className="row">
@@ -525,9 +525,9 @@ export function VGPUDriverCard({ onChanged }: { onChanged: () => void }) {
                 </span>
               </p>
               {up.known ? (
-                <Alert tone="good">This checksum is in HardyOS's list of NVIDIA vGPU drivers checked against NVIDIA's.</Alert>
+                <Alert tone="good">This checksum is in HardlineOS's list of NVIDIA vGPU drivers checked against NVIDIA's.</Alert>
               ) : (
-                <Alert tone="warn" title="Not a driver HardyOS knows">
+                <Alert tone="warn" title="Not a driver HardlineOS knows">
                   {up.warning}
                 </Alert>
               )}

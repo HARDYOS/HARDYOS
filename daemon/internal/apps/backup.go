@@ -187,7 +187,7 @@ func (m *Manager) RestoreNew(ctx context.Context, id, pool string, fill Fill) er
 		return err
 	}
 	if !m.Available() {
-		return errors.New("this HardyOS build doesn't include Docker")
+		return errors.New("this HardlineOS build doesn't include Docker")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

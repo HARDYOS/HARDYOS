@@ -152,7 +152,7 @@ func (c *opClient) LoginURL(id string) string {
 }
 
 // AccessTokenType: JWTs, so a relying party that checks access tokens
-// itself (NetBird's management, when HardyOS is its only identity
+// itself (NetBird's management, when HardlineOS is its only identity
 // provider) can, with the JWKS.
 func (c *opClient) AccessTokenType() op.AccessTokenType  { return op.AccessTokenTypeJWT }
 func (c *opClient) IDTokenLifetime() time.Duration       { return idTokenTTL }
@@ -637,7 +637,7 @@ func (s *storage) TerminateSession(ctx context.Context, userID, clientID string)
 
 // TerminateSessionFromRequest ends an app's sign-in (RP-initiated logout):
 // with a valid id_token_hint the grants of that person at that client are
-// revoked. The browser's own HardyOS sign-in ends on the sign-out page this
+// revoked. The browser's own HardlineOS sign-in ends on the sign-out page this
 // returns (only a handler with the browser can clear its cookie), which
 // then goes on to the app's post-logout redirect URI (already checked
 // against the client's list by the op package).

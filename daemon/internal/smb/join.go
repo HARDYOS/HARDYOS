@@ -45,7 +45,7 @@ func (m *Manager) Join(ctx context.Context, a JoinArgs) (*Status, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.installed() {
-		return nil, invalid("this HardyOS build doesn't include the SMB file server")
+		return nil, invalid("this HardlineOS build doesn't include the SMB file server")
 	}
 	if st := m.loadState(); st.Joined {
 		return nil, invalid("this server is already a member of %s; leave it first", st.Domain.Domain)

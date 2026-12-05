@@ -373,7 +373,7 @@ func (s *UPSService) Poll(ctx context.Context) {
 		s.mu.Unlock()
 		if raise {
 			s.notify(ctx, "ups.comm", notify.SeverityWarning, "Lost contact with "+where,
-				"HardyOS can't read the UPS ("+err.Error()+"). If the power fails now, this server may not shut down cleanly. Check the USB cable or the UPS server.")
+				"HardlineOS can't read the UPS ("+err.Error()+"). If the power fails now, this server may not shut down cleanly. Check the USB cable or the UPS server.")
 		}
 		return
 	}
@@ -398,7 +398,7 @@ func (s *UPSService) Poll(ctx context.Context) {
 	switch {
 	case st.OnBattery && !prev.OnBattery:
 		s.notify(ctx, "ups.power", notify.SeverityWarning, "UPS on battery", "The power went out. "+describe(st)+
-			" HardyOS shuts down cleanly when the battery runs low.")
+			" HardlineOS shuts down cleanly when the battery runs low.")
 	case st.OnLine && prev.OnBattery:
 		s.notify(ctx, "ups.power", notify.SeverityInfo, "Power is back", "The UPS is on mains power again. "+describe(st))
 	}

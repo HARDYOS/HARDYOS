@@ -19,7 +19,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/cluster/state"
 )
 
-// An in-process cluster: three HardyOS cores and a witness on a fake
+// An in-process cluster: three HardlineOS cores and a witness on a fake
 // network with three networks (LAN, storage, NetBird), real TLS, real Raft
 // (bolt stores in temp dirs), short timings.
 
@@ -466,7 +466,7 @@ func TestPathSwitchKeepsPeerRequestsInFlight(t *testing.T) {
 
 func TestWitnessVotesWhenEvenAndItsLoss(t *testing.T) {
 	h, nas, c1, c2, w := build4(t)
-	// c2 goes into maintenance: two HardyOS voters, so the witness votes.
+	// c2 goes into maintenance: two HardlineOS voters, so the witness votes.
 	if _, err := c1.core.Propose(ctx(t), cluster.CmdMaintenance, state.MaintenanceBody{Node: "c2", Enter: true}, admin); err != nil {
 		t.Fatal(err)
 	}

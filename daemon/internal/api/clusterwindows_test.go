@@ -221,7 +221,7 @@ func TestAppWindowAcrossMembers(t *testing.T) {
 	if code, body := get(t, b, win+"/hello", nil); code != 200 || !strings.HasPrefix(body, "board:/hello host=127.0.0.1:") {
 		t.Fatalf("GET = %d %q", code, body)
 	}
-	// Only the app's own cookies reach it, never HardyOS's.
+	// Only the app's own cookies reach it, never HardlineOS's.
 	for len(seen) > 1 {
 		<-seen
 	}

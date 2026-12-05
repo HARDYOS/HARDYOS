@@ -35,7 +35,7 @@ func TestReviewSmallFixes(t *testing.T) {
 		t.Fatalf("settings restore without typing settings: %v", err)
 	}
 
-	// L15: a snapshot whose path isn't the item's own folder isn't HardyOS's.
+	// L15: a snapshot whose path isn't the item's own folder isn't HardlineOS's.
 	repo, err := e.root.repo(tg.ID)
 	if err != nil {
 		t.Fatal(err)

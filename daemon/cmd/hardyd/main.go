@@ -1,4 +1,4 @@
-// Command hardyd is the HardyOS control-plane API server. It runs as the
+// Command hardyd is the HardlineOS control-plane API server. It runs as the
 // unprivileged "hardyd" user and asks hardyd-priv for anything that needs root.
 package main
 
@@ -223,7 +223,7 @@ func run(log *slog.Logger, httpsAddr, httpAddr, tlsDir, dbPath, privSocket, webR
 		fileAccess = &files.Client{Priv: pc, Lookup: files.UserLookup(&auth.Users{DB: db})}
 		api.RegisterFileJobs(manager, fileAccess)
 	}
-	// Replication to and from other HardyOS servers. Its events (kinds
+	// Replication to and from other HardlineOS servers. Its events (kinds
 	// "replication.*", so they route as the replication category) go to
 	// the alert dispatcher.
 	var repl *replication.Service

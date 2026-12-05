@@ -157,7 +157,7 @@ func withProxyTimes(t *testing.T, recheck, sweep time.Duration) {
 
 // Two apps on two ports share the browser's cookie jar (cookies aren't
 // isolated by port): each app only ever sees its own cookies, under its own
-// names, and never HardyOS's.
+// names, and never HardlineOS's.
 func TestAppProxyCookieIsolation(t *testing.T) {
 	withProxyTimes(t, 0, time.Hour)
 	bport := secBackend(t)
@@ -196,10 +196,10 @@ func TestAppProxyCookieIsolation(t *testing.T) {
 		t.Fatalf("cookies after notes set them: %v", names)
 	}
 	if names[LegacySessionCookie] != desktopBefore || names["hardyos_app_board"] == "evil" {
-		t.Fatalf("an app overwrote a HardyOS cookie: %v", names)
+		t.Fatalf("an app overwrote a HardlineOS cookie: %v", names)
 	}
 
-	// Board sees none of notes' cookies, and no HardyOS cookie.
+	// Board sees none of notes' cookies, and no HardlineOS cookie.
 	if code, body := get(t, b, board+"/", nil); code != 200 || body != "cookies=" {
 		t.Fatalf("board sees %d %q", code, body)
 	}

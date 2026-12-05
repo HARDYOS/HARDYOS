@@ -26,7 +26,7 @@ const backupMagic = 0x2F5bacbac
 
 // Header types.
 const (
-	hdrSubstream = 1 // one dataset: what HardyOS sends
+	hdrSubstream = 1 // one dataset: what HardlineOS sends
 	hdrCompound  = 2 // a "package" (-R, -I, -p, -h, -b): properties and several datasets
 )
 
@@ -59,7 +59,7 @@ const (
 	featureNamesUnknownTag = "unknown"
 )
 
-// Begin is what HardyOS reads from a stream's first record.
+// Begin is what HardlineOS reads from a stream's first record.
 type Begin struct {
 	Header   int    // 1 substream, 2 compound
 	Features uint32 // feature flags
@@ -147,7 +147,7 @@ type Policy struct {
 	Incremental bool
 }
 
-// Check refuses streams HardyOS never sends: packages (-R/-I/-p/-h: they
+// Check refuses streams HardlineOS never sends: packages (-R/-I/-p/-h: they
 // carry properties and other datasets), dedup and redacted streams,
 // holds, clones, raw streams unless allowed, unknown features, and
 // anything not for the snapshot asked for.

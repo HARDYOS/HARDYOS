@@ -124,7 +124,7 @@ func dbOf(pub *publish.Publisher) *store.DB {
 	return pub.Store.DB
 }
 
-var errSecretLost = errors.New("the secret was lost (HardyOS restarted); try again")
+var errSecretLost = errors.New("the secret was lost (HardlineOS restarted); try again")
 
 // RegisterRemoteJobs adds the remote access job kinds. pub may be nil
 // (publishing unavailable).
@@ -165,11 +165,11 @@ func RegisterRemoteJobs(m *jobs.Manager, pc *priv.Client, pub *publish.Publisher
 		}
 		var notes []string
 		if pub != nil {
-			jc.Progress(20, "Removing HardyOS's services from NetBird")
+			jc.Progress(20, "Removing HardlineOS's services from NetBird")
 			in, _, _ := remoteInputs(jc, pc, dbOf(pub))
 			if s, _ := pub.Store.Load(jc); s.Instance != "" && pub.Store.HasToken(jc) {
 				if n, err := pub.RemoveAll(jc, in); err != nil {
-					notes = append(notes, "couldn't remove HardyOS's services from NetBird ("+err.Error()+"): remove the services named "+publish.ServicePrefix(s)+"… in NetBird's dashboard")
+					notes = append(notes, "couldn't remove HardlineOS's services from NetBird ("+err.Error()+"): remove the services named "+publish.ServicePrefix(s)+"… in NetBird's dashboard")
 				} else if n > 0 {
 					notes = append(notes, "removed "+strconv.Itoa(n)+" services from NetBird")
 				}
@@ -607,7 +607,7 @@ type PublishRequest struct {
 	// administration in it.
 	ConfirmPublic bool `json:"confirmPublic,omitempty"`
 	// ConfirmOpen must be true to publish an app publicly with nothing in
-	// front and HardyOS sign-in off: anyone on the internet reaches the
+	// front and HardlineOS sign-in off: anyone on the internet reaches the
 	// app's own page.
 	ConfirmOpen bool `json:"confirmOpen,omitempty"`
 }
@@ -645,13 +645,13 @@ func (s *Server) handleRemoteService(w http.ResponseWriter, r *http.Request, u *
 		return
 	}
 	// From outside everyone needs a second factor (decision 441), so an
-	// app with its own sign-in is published only behind HardyOS's gateway
-	// sign-in, unless its sign-in is HardyOS's own (Immich with "Sign in
-	// with HardyOS" on and its passwords off): its sessions then start at
+	// app with its own sign-in is published only behind HardlineOS's gateway
+	// sign-in, unless its sign-in is HardlineOS's own (Immich with "Sign in
+	// with HardlineOS" on and its passwords off): its sessions then start at
 	// sso.<base> with a code.
 	if key != publish.DesktopKey && req.Mode != publish.ModeOff && !req.HardyOSSignIn && !s.signsInWithHardyOS(r.Context(), r.PathValue("id")) {
 		writeError(w, http.StatusBadRequest, "signin_required",
-			what+" has its own sign-in, which can't ask for a two-factor code: publish it with HardyOS sign-in in front (hardyosSignIn)")
+			what+" has its own sign-in, which can't ask for a two-factor code: publish it with HardlineOS sign-in in front (hardyosSignIn)")
 		return
 	}
 	if key != publish.DesktopKey && req.Auth == publish.AuthNone && !req.HardyOSSignIn && !req.ConfirmOpen {
@@ -663,7 +663,7 @@ func (s *Server) handleRemoteService(w http.ResponseWriter, r *http.Request, u *
 		}
 		if mode == publish.ModePublic {
 			writeError(w, http.StatusBadRequest, "confirm_required",
-				what+" would be on the internet with no sign-in in front and HardyOS sign-in off: confirm (confirmOpen) that its own sign-in is enough")
+				what+" would be on the internet with no sign-in in front and HardlineOS sign-in off: confirm (confirmOpen) that its own sign-in is enough")
 			return
 		}
 	}
