@@ -21,7 +21,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/hardyos/hardyos/daemon/internal/apps"
 	"github.com/hardyos/hardyos/daemon/internal/store"
@@ -149,20 +148,26 @@ func (s *Store) fetch(ctx context.Context, u *url.URL, limit int64, allowLocal b
 	return b, nil
 }
 
-// ParseIndex reads and checks an index.json. Apps with problems are left
-// out and described in skipped; a broken index is an error.
+// ParseIndex reads and checks a new catalog's index.json, its name
+// included (checkCatalogName). Apps with problems are left out and
+// described in skipped; a broken index is an error.
 func ParseIndex(b []byte, base *url.URL) (idx *CatalogIndex, skipped []string, err error) {
+	return parseIndex(b, base, true)
+}
+
+// parseIndex is ParseIndex; checkName false skips the name's checks, for a
+// refresh, which keeps the name the catalog was imported under (decision
+// 571): a catalog imported before a rule existed keeps refreshing.
+func parseIndex(b []byte, base *url.URL, checkName bool) (idx *CatalogIndex, skipped []string, err error) {
 	var raw CatalogIndex
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return nil, nil, apps.Problems{"the catalog isn't a HardlineOS index.json: " + err.Error()}
 	}
 	name := strings.TrimSpace(raw.Name)
-	if name == "" || len(name) > 60 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
-		return nil, nil, apps.Problems{"the catalog needs a name of 1-60 characters"}
-	}
-	if strings.EqualFold(name, "HardlineOS") || strings.EqualFold(name, "HardyOS") {
-		// The built-in catalog's names, now and before the rename (decision 570).
-		return nil, nil, apps.Problems{`a third-party catalog can't be called "HardlineOS" (or "HardyOS")`}
+	if checkName {
+		if err := checkCatalogName(name); err != nil {
+			return nil, nil, err
+		}
 	}
 	if len(raw.Apps) > MaxCatalogApps {
 		return nil, nil, apps.Problems{fmt.Sprintf("the catalog lists %d apps; at most %d are allowed", len(raw.Apps), MaxCatalogApps)}
@@ -350,7 +355,7 @@ func (s *Store) RefreshCatalog(ctx context.Context, id int64) (*Catalog, error) 
 	var idx *CatalogIndex
 	var skipped []string
 	if err == nil {
-		idx, skipped, err = ParseIndex(b, u)
+		idx, skipped, err = parseIndex(b, u, false)
 	}
 	if err != nil {
 		_, _ = db.ExecContext(ctx, `UPDATE app_catalogs SET last_error = ? WHERE id = ?`, err.Error(), id)
