@@ -466,34 +466,37 @@ func lookupUser(passwd, name string) (int, int, error) {
 }
 
 // InstallBootloader writes the boot configuration and installs GRUB and the
-// kernel on every boot disk.
-func (in *Installer) InstallBootloader(ctx context.Context, p Plan) error {
+// kernel on every boot disk. The warnings are problems that leave the
+// system bootable: the firmware's boot entries (GRUB is also at the
+// removable path firmware falls back to).
+func (in *Installer) InstallBootloader(ctx context.Context, p Plan) ([]string, error) {
 	if err := p.Validate(); err != nil {
-		return err
+		return nil, err
 	}
 	cfg := &boot.Config{Pool: in.pool()}
 	for _, d := range p.Disks {
 		out, err := in.run(ctx, "blkid", "-s", "PARTUUID", "-o", "value", Partition(d, 2))
 		if err != nil {
-			return fmt.Errorf("read EFI partition ID: %w", err)
+			return nil, fmt.Errorf("read EFI partition ID: %w", err)
 		}
 		cfg.Disks = append(cfg.Disks, boot.Disk{ByID: d, ESPPartUUID: strings.TrimSpace(string(out))})
 	}
 	if err := cfg.Save(in.path(in.T(boot.ConfigPath))); err != nil {
-		return err
+		return nil, err
 	}
 	env := boot.Env{Runner: in.Runner, Root: in.Root}
 	if _, err := boot.Sync(ctx, env, cfg, boot.SyncOptions{
 		InstallGRUB: true,
 		Mounted:     map[string]string{in.BEDataset(): in.target()},
 	}); err != nil {
-		return err
+		return nil, err
 	}
+	warnings := []string{}
 	if err := boot.SetFirmwareEntries(ctx, env, cfg.Disks, nil); err != nil {
-		// GRUB is also at the removable path firmware falls back to.
 		slog.Warn("install: UEFI boot entries", "err", err)
+		warnings = append(warnings, "UEFI boot entries: "+err.Error())
 	}
-	return nil
+	return warnings, nil
 }
 
 // Finish unmounts the target and exports the pool so the new system imports

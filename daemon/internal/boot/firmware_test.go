@@ -33,6 +33,8 @@ var listing = "BootCurrent: 0004\nBootNext: 0006\nTimeout: 1 seconds\nBootOrder:
 	entry("000B", "*", "HardlineOS (disk 1)", espOther) + // our label on another disk
 	entry("000C", "*", "hardlineos", espA) + // not our exact label
 	entry("000D", "*", "HardlineOS (disk 1) old", espA) +
+	// "HD(" inside a file name isn't a device path node.
+	"Boot000E* HardlineOS\tPciRoot(0x0)/File(\\HD(2,GPT," + espA + ",0x1,0x1)\\x.efi)\n" +
 	"Boot00G1* HardlineOS\tHD(2,GPT," + espA + ",0x800,0x200000)\n" + // not a boot number
 	"Boot0007* HardlineOS\n" // no device path: can't be checked, so not ours
 
@@ -42,7 +44,7 @@ func ours() map[string]bool {
 
 func TestStaleEntriesExactLabelsOnOurDisks(t *testing.T) {
 	got := staleEntries(listing, ours())
-	if want := []string{"0004", "0005", "0006"}; !reflect.DeepEqual(got, want) {
+	if want := []fwEntry{{"0004", espA}, {"0005", espB}, {"0006", espOld}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("staleEntries = %v, want %v", got, want)
 	}
 }
@@ -102,17 +104,51 @@ func TestSetFirmwareEntriesKeepsOldWhenNoneCanBeMade(t *testing.T) {
 	}
 }
 
-func TestSetFirmwareEntriesPartialCreateStillCleansUp(t *testing.T) {
+// Make before break per partition (review of #60, Low 3): disk 2's create
+// fails, so its old entry stays; disk 1's is replaced, and a former disk's
+// entry goes because another entry was made.
+func TestSetFirmwareEntriesPartialCreateKeepsThatDisksEntry(t *testing.T) {
 	f := &sysexec.Fake{}
 	f.On("efibootmgr -v", listing)
 	f.OnResult(`efibootmgr -q -c -d /dev/disk/by-id/nvme-b -p 2 -L HardlineOS (disk 2) -l \EFI\BOOT\BOOTX64.EFI`, sysexec.Result{ExitCode: 1})
 	f.OnPrefix("efibootmgr -q ", sysexec.Result{})
-	err := SetFirmwareEntries(context.Background(), efiEnv(t, f), twoDisks, nil)
+	err := SetFirmwareEntries(context.Background(), efiEnv(t, f), twoDisks, []string{espOld})
 	if err == nil || !strings.Contains(err.Error(), "nvme-b") {
 		t.Fatalf("err = %v, want the failed disk named", err)
 	}
-	if !strings.Contains(strings.Join(f.Lines(), "\n"), "efibootmgr -q -b 0004 -B") {
-		t.Fatal("old entries stay although disk 1 got a new one")
+	lines := strings.Join(f.Lines(), "\n")
+	if !strings.Contains(lines, "efibootmgr -q -b 0004 -B") || !strings.Contains(lines, "efibootmgr -q -b 0006 -B") {
+		t.Fatalf("disk 1's and the former disk's old entries must go:\n%s", lines)
+	}
+	if strings.Contains(lines, "efibootmgr -q -b 0005 -B") {
+		t.Fatal("removed disk 2's old entry although its new one failed")
+	}
+}
+
+// Review of #60, Low 4: an empty disk list removes nothing.
+func TestSetFirmwareEntriesNoDisks(t *testing.T) {
+	f := &sysexec.Fake{}
+	f.On("efibootmgr -v", listing)
+	f.OnPrefix("efibootmgr -q ", sysexec.Result{})
+	if err := SetFirmwareEntries(context.Background(), efiEnv(t, f), nil, []string{espA, espB, espOld}); err == nil {
+		t.Fatal("want an error")
+	}
+	if got := f.Lines(); len(got) != 0 {
+		t.Fatalf("ran %v with no disks", got)
+	}
+}
+
+// A disk without a recorded partition UUID still gets its entry, but its
+// success proves nothing about other partitions.
+func TestSetFirmwareEntriesDiskWithoutUUID(t *testing.T) {
+	f := &sysexec.Fake{}
+	f.On("efibootmgr -v", listing)
+	f.OnPrefix("efibootmgr -q ", sysexec.Result{})
+	disks := []Disk{{ByID: "/dev/disk/by-id/nvme-a", ESPPartUUID: espA}, {ByID: "/dev/disk/by-id/nvme-x"}}
+	f.OnResult(`efibootmgr -q -c -d /dev/disk/by-id/nvme-a -p 2 -L HardlineOS (disk 1) -l \EFI\BOOT\BOOTX64.EFI`, sysexec.Result{ExitCode: 1})
+	_ = SetFirmwareEntries(context.Background(), efiEnv(t, f), disks, nil)
+	if strings.Contains(strings.Join(f.Lines(), "\n"), " -B") {
+		t.Fatalf("removed an entry whose partition got no new one: %v", f.Lines())
 	}
 }
 

@@ -2132,7 +2132,7 @@ export interface paths {
         put?: never;
         /**
          * Replace a boot disk with a new one
-         * @description The new disk gets the same partitions as a working boot disk, joins the mirror and gets the boot loader.
+         * @description The new disk gets the same partitions as a working boot disk, joins the mirror and gets the boot loader. The job's result is a BootJobResult: the boot pool's status and `warnings`, problems that didn't stop the operation (the firmware's UEFI boot entries; GRUB is also at the removable path). Warnings also end up in the job's last message and the audit log (`storage.boot.warning`).
          */
         post: operations["replaceBootDisk"];
         delete?: never;
@@ -2150,7 +2150,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add a disk to the boot mirror */
+        /**
+         * Add a disk to the boot mirror
+         * @description The job's result is a BootJobResult: the boot pool's status and `warnings`, problems that didn't stop the operation (the firmware's UEFI boot entries; GRUB is also at the removable path). Warnings also end up in the job's last message and the audit log (`storage.boot.warning`).
+         */
         post: operations["attachBootDisk"];
         delete?: never;
         options?: never;
@@ -2167,7 +2170,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Remove a disk from the boot mirror (refused for the last working one) */
+        /**
+         * Remove a disk from the boot mirror (refused for the last working one)
+         * @description Refused (403) for the last working disk, and for the last disk the boot configuration lists. The job's result is a BootJobResult: the boot pool's status and `warnings`, problems that didn't stop the operation (the firmware's UEFI boot entries; GRUB is also at the removable path). Warnings also end up in the job's last message and the audit log (`storage.boot.warning`).
+         */
         post: operations["detachBootDisk"];
         delete?: never;
         options?: never;
@@ -8745,6 +8751,11 @@ export interface components {
             pool?: string;
             name?: string;
             password?: string;
+        };
+        /** @description The result of a boot disk job (replace, attach, detach). */
+        BootJobResult: components["schemas"]["PoolStatus"] & {
+            /** @description Problems that didn't stop the operation, such as the firmware's boot entries (decision 571) */
+            warnings: string[];
         };
         BootDisks: {
             pool: string;

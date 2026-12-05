@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/hardyos/hardyos/daemon/internal/auth"
 	"github.com/hardyos/hardyos/daemon/internal/jobs"
 	"github.com/hardyos/hardyos/daemon/internal/priv"
-	"github.com/hardyos/hardyos/daemon/internal/zfs"
 )
 
 // Boot disk job kinds.
@@ -19,7 +19,11 @@ const (
 	JobKindBootDetach  = "storage.boot.detach"
 )
 
-func registerBootJobs(m *jobs.Manager, pc *priv.Client) {
+// registerBootJobs adds the boot disk jobs. Their result is the boot pool's
+// status plus warnings: problems that didn't stop the operation, such as
+// the firmware's boot entries (decision 571). Warnings also go in the job's
+// last message and the audit log.
+func (s *Server) registerBootJobs(m *jobs.Manager, pc *priv.Client) {
 	lock := func(json.RawMessage) string { return "boot-disks" }
 	run := func(op, msg string, args func(*jobs.Context) (any, error)) func(*jobs.Context) (any, error) {
 		return func(jc *jobs.Context) (any, error) {
@@ -30,11 +34,19 @@ func registerBootJobs(m *jobs.Manager, pc *priv.Client) {
 			jc.Progress(10, msg)
 			ctx, cancel := context.WithTimeout(jc, 15*time.Minute)
 			defer cancel()
-			var st zfs.Status
-			if err := pc.Call(ctx, op, a, &st); err != nil {
+			var res priv.BootResult
+			if err := pc.Call(ctx, op, a, &res); err != nil {
 				return nil, err
 			}
-			return st, nil
+			if res.Warnings == nil {
+				res.Warnings = []string{}
+			}
+			if len(res.Warnings) > 0 {
+				w := strings.Join(res.Warnings, "; ")
+				jc.Progress(100, "Done, with a warning: "+w)
+				s.recordSystem(context.WithoutCancel(jc), "storage.boot.warning", op+" (job "+jc.ID()+")", w)
+			}
+			return res, nil
 		}
 	}
 	m.Register(jobs.Kind{Name: JobKindBootReplace, AdminOnly: true, LockKey: lock, Run: run(priv.OpBootReplace,
@@ -58,6 +70,9 @@ func registerBootJobs(m *jobs.Manager, pc *priv.Client) {
 }
 
 func (s *Server) bootRoutes() {
+	if s.cfg.Jobs != nil && s.cfg.Priv != nil {
+		s.registerBootJobs(s.cfg.Jobs, s.cfg.Priv)
+	}
 	m := s.mux
 	m.Handle("GET /api/v1/storage/boot", s.admin(s.handleBootDisks))
 	m.Handle("POST /api/v1/storage/boot/replace", s.admin(s.handleBootReplace))

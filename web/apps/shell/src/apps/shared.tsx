@@ -103,6 +103,12 @@ export function JobStateBadge({ state }: { state: Job["state"] }) {
   return <Badge tone={STATE_TONE[state] ?? "neutral"}>{state}</Badge>;
 }
 
+/** The warnings a finished job's result lists, if any. */
+export function jobWarnings(job: Job): string[] {
+  const w = (job.result as { warnings?: unknown } | null)?.warnings;
+  return Array.isArray(w) ? w.filter((x): x is string => typeof x === "string" && x !== "") : [];
+}
+
 /** Live progress for one job, with its outcome when it finishes. */
 export function JobProgress({ id, onDone }: { id: string; onDone?: (job: Job) => void }) {
   const { data: job } = useJob(id);
@@ -115,7 +121,18 @@ export function JobProgress({ id, onDone }: { id: string; onDone?: (job: Job) =>
   }
   if (job.state === "failed") return <Alert tone="bad" title={`${job.title} failed`}>{job.error}</Alert>;
   if (job.state === "cancelled") return <Alert tone="warn" title={`${job.title} was cancelled`} />;
-  if (job.state === "succeeded") return <Alert tone="good" title={`${job.title}: done`} />;
+  if (job.state === "succeeded") {
+    // Problems that didn't stop the job (for example the firmware's boot entries, decision 571).
+    const warnings = jobWarnings(job);
+    if (warnings.length) {
+      return (
+        <Alert tone="warn" title={`${job.title}: done, with a warning`}>
+          {warnings.join(" ")}
+        </Alert>
+      );
+    }
+    return <Alert tone="good" title={`${job.title}: done`} />;
+  }
   return (
     <div className="stack" style={{ gap: 8 }}>
       <div className="row row--between small">

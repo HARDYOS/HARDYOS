@@ -35,7 +35,6 @@ const JobKindSelfTest = "system.selftest"
 // RegisterJobKinds adds the job kinds the API submits. Call before starting the manager.
 func RegisterJobKinds(m *jobs.Manager, pc *priv.Client) {
 	registerNetworkJobs(m, pc)
-	registerBootJobs(m, pc)
 	registerDomainJobs(m, pc)
 	registerDomainMoreJobs(m, pc)
 	registerDomainAdminsJob(m, pc)

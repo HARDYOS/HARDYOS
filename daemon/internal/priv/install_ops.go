@@ -64,7 +64,11 @@ func RegisterInstaller(s *Server, in *install.Installer) {
 		return done(in.Configure(ctx, a.Plan, *a.Seed))
 	}))
 	s.Handle(OpInstallBoot, typed(func(ctx context.Context, a InstallArgs) (any, error) {
-		return done(in.InstallBootloader(ctx, a.Plan))
+		warnings, err := in.InstallBootloader(ctx, a.Plan)
+		if err != nil {
+			return nil, Errorf(CodeFailed, "%v", err)
+		}
+		return InstallStepResult{OK: true, Warnings: warnings}, nil
 	}))
 	s.Handle(OpInstallFinish, func(ctx context.Context, _ json.RawMessage) (any, error) {
 		return done(in.Finish(ctx))
@@ -73,6 +77,13 @@ func RegisterInstaller(s *Server, in *install.Installer) {
 		in.Reset(ctx)
 		return map[string]bool{"ok": true}, nil
 	})
+}
+
+// InstallStepResult is what an install step returns; Warnings are problems
+// that didn't stop it (install.boot: the firmware's boot entries).
+type InstallStepResult struct {
+	OK       bool     `json:"ok"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 func done(err error) (any, error) {

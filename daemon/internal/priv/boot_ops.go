@@ -56,6 +56,15 @@ type BootDetachArgs struct {
 	Device string `json:"device"`
 }
 
+// BootResult is what boot.replace, boot.attach and boot.detach return: the
+// boot pool's status (its fields inline, as before) and what went wrong
+// without stopping the operation, such as the firmware's boot entries
+// (decision 571), for the job's result and the audit log.
+type BootResult struct {
+	zfs.Status
+	Warnings []string `json:"warnings"`
+}
+
 type bootOps struct {
 	st         *storageOps
 	root       string // "/" on a real system
@@ -243,31 +252,43 @@ func (b *bootOps) waitFor(ctx context.Context, dev string) error {
 // finish records the new disk list, puts the boot loader and kernels on every
 // disk and refreshes the firmware's boot entries.
 // former lists the EFI partitions of disks just taken out of the mirror,
-// whose firmware entries are ours to remove.
-func (b *bootOps) finish(ctx context.Context, cfg *boot.Config, newDisk string, former []string) error {
+// whose firmware entries are ours to remove. It returns warnings: problems
+// that leave the server bootable (GRUB is also at the removable path).
+func (b *bootOps) finish(ctx context.Context, cfg *boot.Config, newDisk string, former []string) ([]string, error) {
 	if newDisk != "" {
 		out, err := sysexec.Output(ctx, b.st.env.Runner, "blkid", "-s", "PARTUUID", "-o", "value", install.Partition(newDisk, 2))
 		if err != nil {
-			return Errorf(CodeFailed, "read the new EFI partition's ID: %v", wrapCmd(err))
+			return nil, Errorf(CodeFailed, "read the new EFI partition's ID: %v", wrapCmd(err))
 		}
 		cfg.Disks = append(cfg.Disks, boot.Disk{ByID: newDisk, ESPPartUUID: strings.TrimSpace(string(out))})
 	}
 	if err := cfg.Save(b.configPath); err != nil {
-		return err
+		return nil, err
 	}
+	warnings := []string{}
 	if newDisk != "" {
 		if _, err := b.sync(ctx, b.env(), cfg, boot.SyncOptions{InstallGRUB: true}); err != nil {
 			var pe *boot.PartialError
 			if !errors.As(err, &pe) {
-				return Errorf(CodeFailed, "the disk joined, but the boot loader couldn't be installed: %v", err)
+				return nil, Errorf(CodeFailed, "the disk joined, but the boot loader couldn't be installed: %v", err)
 			}
+			warnings = append(warnings, "boot loader: "+err.Error())
 		}
 	}
 	if err := boot.SetFirmwareEntries(ctx, b.env(), cfg.Disks, former); err != nil {
-		// GRUB is also at the removable path firmware falls back to.
 		slog.Warn("boot disks: UEFI boot entries", "err", err)
+		warnings = append(warnings, "UEFI boot entries: "+err.Error())
 	}
-	return nil
+	return warnings, nil
+}
+
+// result is the boot pool's status with the warnings of finish.
+func (b *bootOps) result(ctx context.Context, pool string, warnings []string) (any, error) {
+	st, err := b.st.status(ctx, pool)
+	if err != nil {
+		return nil, err
+	}
+	return BootResult{Status: *st, Warnings: warnings}, nil
 }
 
 func (b *bootOps) findLeaf(st *zfs.Status, ref string) *zfs.Vdev {
@@ -325,10 +346,11 @@ func (b *bootOps) replace(ctx context.Context, a BootReplaceArgs) (any, error) {
 		return nil, err
 	}
 	former := dropDisk(cfg, wholeDisk(old))
-	if err := b.finish(ctx, cfg, a.Disk, former); err != nil {
+	warnings, err := b.finish(ctx, cfg, a.Disk, former)
+	if err != nil {
 		return nil, err
 	}
-	return b.st.status(ctx, cfg.Pool)
+	return b.result(ctx, cfg.Pool, warnings)
 }
 
 func (b *bootOps) attach(ctx context.Context, a BootAttachArgs) (any, error) {
@@ -363,10 +385,11 @@ func (b *bootOps) attach(ctx context.Context, a BootAttachArgs) (any, error) {
 	if _, err := b.st.zpool(ctx, "attach", "-f", cfg.Pool, target, part); err != nil {
 		return nil, err
 	}
-	if err := b.finish(ctx, cfg, a.Disk, nil); err != nil {
+	warnings, err := b.finish(ctx, cfg, a.Disk, nil)
+	if err != nil {
 		return nil, err
 	}
-	return b.st.status(ctx, cfg.Pool)
+	return b.result(ctx, cfg.Pool, warnings)
 }
 
 func (b *bootOps) detach(ctx context.Context, a BootDetachArgs) (any, error) {
@@ -394,12 +417,24 @@ func (b *bootOps) detach(ctx context.Context, a BootDetachArgs) (any, error) {
 	if online == 0 {
 		return nil, Errorf(CodeForbidden, "%s is the only working boot disk; the server couldn't start without it", a.Device)
 	}
+	// The boot configuration must keep a disk too (it lists where the boot
+	// loader and the firmware's entries go).
+	left := 0
+	for _, d := range cfg.Disks {
+		if d.ByID != wholeDisk(dev) {
+			left++
+		}
+	}
+	if left == 0 {
+		return nil, Errorf(CodeForbidden, "%s is the only disk in the boot configuration; add another boot disk first", a.Device)
+	}
 	if _, err := b.st.zpool(ctx, "detach", cfg.Pool, a.Device); err != nil {
 		return nil, err
 	}
 	former := dropDisk(cfg, wholeDisk(dev))
-	if err := b.finish(ctx, cfg, "", former); err != nil {
+	warnings, err := b.finish(ctx, cfg, "", former)
+	if err != nil {
 		return nil, err
 	}
-	return b.st.status(ctx, cfg.Pool)
+	return b.result(ctx, cfg.Pool, warnings)
 }
