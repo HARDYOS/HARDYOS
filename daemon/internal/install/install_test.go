@@ -236,8 +236,8 @@ func TestFullInstall(t *testing.T) {
 	}
 	// update-initramfs is faked: put the initramfs where it would have written it.
 	_ = os.WriteFile(filepath.Join(root, "target/boot/initrd.img-6.12.10-amd64"), []byte("initrd"), 0o644)
-	if err := in.InstallBootloader(ctx, p); err != nil {
-		t.Fatal(err)
+	if warnings, err := in.InstallBootloader(ctx, p); err != nil || len(warnings) != 0 {
+		t.Fatal(err, warnings)
 	}
 	if err := in.Finish(ctx); err != nil {
 		t.Fatal(err)

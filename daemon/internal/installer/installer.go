@@ -291,19 +291,26 @@ func (s *Service) run(jc *jobs.Context) (any, error) {
 		}
 		steps = out
 	}
+	warnings := []string{}
 	for _, st := range steps {
 		jc.Progress(st.pct, st.msg)
 		ctx, cancel := context.WithTimeout(jc, stepTimeout)
-		err := s.Priv.Call(ctx, st.op, st.args, nil)
+		var res priv.InstallStepResult
+		err := s.Priv.Call(ctx, st.op, st.args, &res)
 		cancel()
+		warnings = append(warnings, res.Warnings...)
 		if err != nil {
 			// Leave the disks unmounted so another attempt can start cleanly.
 			_ = s.Priv.Call(context.WithoutCancel(jc), priv.OpInstallReset, nil, nil)
 			return nil, fmt.Errorf("%s: %w", strings.ToLower(st.msg[:1])+st.msg[1:], err)
 		}
 	}
-	jc.Progress(100, "HardlineOS is installed")
-	return map[string]any{"hostname": p.Plan.Hostname, "disks": p.Plan.Disks}, nil
+	if len(warnings) > 0 {
+		jc.Progress(100, "HardlineOS is installed, with a warning: "+strings.Join(warnings, "; "))
+	} else {
+		jc.Progress(100, "HardlineOS is installed")
+	}
+	return map[string]any{"hostname": p.Plan.Hostname, "disks": p.Plan.Disks, "warnings": warnings}, nil
 }
 
 // ApplySeed creates the first administrator recorded by the installer, then

@@ -127,7 +127,8 @@ func TestInstallIntegration(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(target, "boot", "initrd.img-"+kver), []byte("initrd-bytes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	step("boot loader", in.InstallBootloader(ctx, plan))
+	_, bootErr := in.InstallBootloader(ctx, plan)
+	step("boot loader", bootErr)
 
 	be := pool + "/ROOT/hardyos-0.0.0-test"
 	if got := strings.TrimSpace(run("zpool", "get", "-H", "-o", "value", "bootfs", pool)); got != be {

@@ -321,8 +321,8 @@ func (s *Store) AddCatalog(ctx context.Context, rawURL, by string, localNetwork 
 		return nil, err
 	}
 	for _, c := range existing {
-		if strings.EqualFold(c.Name, idx.Name) {
-			return nil, apps.Problems{fmt.Sprintf("a catalog called %q is already imported", idx.Name)}
+		if sameCatalogName(c.Name, idx.Name) { // looks the same, not only spelled the same (decision 571)
+			return nil, apps.Problems{fmt.Sprintf("a catalog called %q is already imported, and %q looks the same", c.Name, idx.Name)}
 		}
 	}
 	ib, _ := json.Marshal(idx)
