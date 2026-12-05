@@ -167,7 +167,9 @@ func host(t *testing.T) (*Installer, *sysexec.Fake, string) {
 	f.OnResult("zpool list -H rpool", sysexec.Result{ExitCode: 1, Stderr: []byte("cannot open 'rpool': no such pool")})
 	f.On("chroot /target dpkg-query -W -f=${Package} ${db:Status-Status}\\n live-boot live-boot-initramfs-tools live-config live-config-systemd live-tools",
 		"live-boot installed\nlive-config installed\nlive-tools not-installed\n")
-	f.On("efibootmgr", "BootCurrent: 0001\nBootOrder: 0004,0001\nBoot0001* UEFI QEMU DVD-ROM\tPciRoot(0x0)\nBoot0004* HardlineOS (disk 1)\tHD(2,GPT,old)\n")
+	f.On("efibootmgr -v", "BootCurrent: 0001\nBootOrder: 0004,0001,0005\nBoot0001* UEFI QEMU DVD-ROM\tPciRoot(0x0)\n"+
+		"Boot0004* HardlineOS (disk 1)\tHD(2,GPT,aaaaaaaa-0000-0000-0000-000000000001,0x800,0x200000)/File(\\EFI\\BOOT\\BOOTX64.EFI)\n"+
+		"Boot0005* HardyOS\tHD(2,GPT,bbbbbbbb-0000-0000-0000-000000000009,0x800,0x200000)/File(\\EFI\\BOOT\\BOOTX64.EFI)\n")
 	f.On("blkid -s PARTUUID -o value "+diskA+"-part2", "aaaaaaaa-0000-0000-0000-000000000001\n")
 	f.On("blkid -s PARTUUID -o value "+diskB+"-part2", "aaaaaaaa-0000-0000-0000-000000000002\n")
 	f.On("zfs list -H -p -o name,creation,org.hardyos:version -d 1 -r rpool/ROOT",
@@ -269,8 +271,11 @@ func TestFullInstall(t *testing.T) {
 	if strings.Index(lines, "-L HardlineOS (disk 2)") > strings.Index(lines, "-L HardlineOS (disk 1)") {
 		t.Error("disk 1 must be registered last so it is first in the boot order")
 	}
-	if strings.Contains(lines, "efibootmgr -q -b 0001") {
-		t.Error("removed a boot entry HardlineOS didn't create")
+	if strings.Contains(lines, "efibootmgr -q -b 0001") || strings.Contains(lines, "efibootmgr -q -b 0005") {
+		t.Error("removed a boot entry that isn't ours (another label, or another disk's EFI partition)")
+	}
+	if strings.Index(lines, "efibootmgr -q -b 0004 -B") < strings.Index(lines, "-L HardlineOS (disk 1)") {
+		t.Error("the old entry must go only after a new one was made")
 	}
 	if strings.Contains(lines, "usb-Live") {
 		t.Error("touched the live medium")

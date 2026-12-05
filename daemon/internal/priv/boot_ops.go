@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -241,7 +242,9 @@ func (b *bootOps) waitFor(ctx context.Context, dev string) error {
 
 // finish records the new disk list, puts the boot loader and kernels on every
 // disk and refreshes the firmware's boot entries.
-func (b *bootOps) finish(ctx context.Context, cfg *boot.Config, newDisk string) error {
+// former lists the EFI partitions of disks just taken out of the mirror,
+// whose firmware entries are ours to remove.
+func (b *bootOps) finish(ctx context.Context, cfg *boot.Config, newDisk string, former []string) error {
 	if newDisk != "" {
 		out, err := sysexec.Output(ctx, b.st.env.Runner, "blkid", "-s", "PARTUUID", "-o", "value", install.Partition(newDisk, 2))
 		if err != nil {
@@ -260,11 +263,10 @@ func (b *bootOps) finish(ctx context.Context, cfg *boot.Config, newDisk string) 
 			}
 		}
 	}
-	ids := make([]string, len(cfg.Disks))
-	for i, d := range cfg.Disks {
-		ids[i] = d.ByID
+	if err := boot.SetFirmwareEntries(ctx, b.env(), cfg.Disks, former); err != nil {
+		// GRUB is also at the removable path firmware falls back to.
+		slog.Warn("boot disks: UEFI boot entries", "err", err)
 	}
-	boot.SetFirmwareEntries(ctx, b.env(), ids)
 	return nil
 }
 
@@ -277,17 +279,23 @@ func (b *bootOps) findLeaf(st *zfs.Status, ref string) *zfs.Vdev {
 	return nil
 }
 
-func dropDisk(cfg *boot.Config, whole string) {
+// dropDisk takes the disk out of the boot configuration and returns the
+// EFI partition UUIDs it had.
+func dropDisk(cfg *boot.Config, whole string) []string {
 	if whole == "" {
-		return
+		return nil
 	}
+	var dropped []string
 	kept := cfg.Disks[:0]
 	for _, d := range cfg.Disks {
 		if d.ByID != whole {
 			kept = append(kept, d)
+		} else if d.ESPPartUUID != "" {
+			dropped = append(dropped, d.ESPPartUUID)
 		}
 	}
 	cfg.Disks = kept
+	return dropped
 }
 
 func (b *bootOps) replace(ctx context.Context, a BootReplaceArgs) (any, error) {
@@ -316,8 +324,8 @@ func (b *bootOps) replace(ctx context.Context, a BootReplaceArgs) (any, error) {
 	if _, err := b.st.zpool(ctx, "replace", "-f", cfg.Pool, a.Old, part); err != nil {
 		return nil, err
 	}
-	dropDisk(cfg, wholeDisk(old))
-	if err := b.finish(ctx, cfg, a.Disk); err != nil {
+	former := dropDisk(cfg, wholeDisk(old))
+	if err := b.finish(ctx, cfg, a.Disk, former); err != nil {
 		return nil, err
 	}
 	return b.st.status(ctx, cfg.Pool)
@@ -355,7 +363,7 @@ func (b *bootOps) attach(ctx context.Context, a BootAttachArgs) (any, error) {
 	if _, err := b.st.zpool(ctx, "attach", "-f", cfg.Pool, target, part); err != nil {
 		return nil, err
 	}
-	if err := b.finish(ctx, cfg, a.Disk); err != nil {
+	if err := b.finish(ctx, cfg, a.Disk, nil); err != nil {
 		return nil, err
 	}
 	return b.st.status(ctx, cfg.Pool)
@@ -389,8 +397,8 @@ func (b *bootOps) detach(ctx context.Context, a BootDetachArgs) (any, error) {
 	if _, err := b.st.zpool(ctx, "detach", cfg.Pool, a.Device); err != nil {
 		return nil, err
 	}
-	dropDisk(cfg, wholeDisk(dev))
-	if err := b.finish(ctx, cfg, ""); err != nil {
+	former := dropDisk(cfg, wholeDisk(dev))
+	if err := b.finish(ctx, cfg, "", former); err != nil {
 		return nil, err
 	}
 	return b.st.status(ctx, cfg.Pool)

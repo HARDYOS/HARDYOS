@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -488,7 +489,10 @@ func (in *Installer) InstallBootloader(ctx context.Context, p Plan) error {
 	}); err != nil {
 		return err
 	}
-	boot.SetFirmwareEntries(ctx, env, p.Disks)
+	if err := boot.SetFirmwareEntries(ctx, env, cfg.Disks, nil); err != nil {
+		// GRUB is also at the removable path firmware falls back to.
+		slog.Warn("install: UEFI boot entries", "err", err)
+	}
 	return nil
 }
 
