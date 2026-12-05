@@ -1,4 +1,4 @@
-/* HardyOS editor page: the Document Server fills the window. */
+/* HardlineOS editor page: the Document Server fills the window. */
 :root { color-scheme: dark; }
 html, body { margin: 0; height: 100%; background: #05070d; color: #eef1f7;
   font: 15px/1.5 "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }

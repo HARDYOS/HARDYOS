@@ -254,7 +254,7 @@ func TestDomainRolesAndStates(t *testing.T) {
 	}
 	f.acctErr = nil
 
-	// Turned off in HardyOS: the domain's yes isn't enough.
+	// Turned off in HardlineOS: the domain's yes isn't enough.
 	u, _ := s.Users.GetByName(ctx, `HOME\admin1`)
 	tr := true
 	if _, err := s.Users.Update(ctx, u.ID, UserUpdate{Disabled: &tr}); err != nil {

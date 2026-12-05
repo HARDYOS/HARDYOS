@@ -689,7 +689,7 @@ func TestCheckVPS(t *testing.T) {
 		t.Error("closed ports reported working")
 	}
 	got = CheckVPS(ctx, portDialer{"25": down, "993": "127.0.0.1:1", "465": "127.0.0.1:1"}, "203.0.113.5", "mail.example.net", "example.net", "")
-	if got[0].OK || !strings.Contains(got[0].Detail, "couldn't reach HardyOS") {
+	if got[0].OK || !strings.Contains(got[0].Detail, "couldn't reach HardlineOS") {
 		t.Fatalf("broken path not recognised: %+v", got[0])
 	}
 }

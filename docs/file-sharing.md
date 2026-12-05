@@ -14,7 +14,7 @@ Control Panel › **File Services**.
   making this server another domain controller) also connects the file
   server to it. If that step failed, File Services shows **Join the
   domain**: enter the domain Administrator's password.
-- **The domain runs elsewhere** (another HardyOS server, or Windows
+- **The domain runs elsewhere** (another HardlineOS server, or Windows
   Server). Point this server's DNS at the domain's DNS servers (Control
   Panel › Network), then in File Services enter the domain's name (like
   `home.yourname.net`), an administrator account and its password.
@@ -49,7 +49,7 @@ The rules you set on a shared folder apply over SMB and on disk:
 - A person's own rule wins over their groups' rules on disk: if Everyone
   may write but alice is set to read only, alice can open the folder but
   not change it.
-- Rules naming a HardyOS account (not a domain one) don't apply over SMB;
+- Rules naming a HardlineOS account (not a domain one) don't apply over SMB;
   File Services points them out.
 - **Guest access** lets people on the network open the folder read-only
   without signing in (guest connections are `nobody`).
@@ -109,11 +109,11 @@ itself).
 With a folder's **Recycle bin** on, files deleted over SMB or in the File
 Manager go to a hidden `.recycle` folder inside it, into the bin of the
 person who deleted them, with their folders kept. Each bin is named after
-the domain and the account (`home.alice`; `hardyos-files` for HardyOS
+the domain and the account (`home.alice`; `hardyos-files` for HardlineOS
 administrators in the File Manager) and only its owner can open it. Open
 `\\HARDYOS\Media\.recycle\home.alice` to get something back (type the
 address; it's hidden). Files that have been there for 30 days are removed
-automatically. If someone else made a folder with your bin's name, HardyOS
+automatically. If someone else made a folder with your bin's name, HardlineOS
 moves it aside within ten minutes; until then deleting in the File
 Manager says your bin can't be used safely (delete permanently instead).
 
@@ -139,7 +139,7 @@ that service on that their rules let them use, plus their **Home** folder
 when home folders are on. What they can do inside is decided by the
 folder's rules and the permissions on disk, exactly as over SMB.
 
-HardyOS accounts (like the administrator you set the server up with)
+HardlineOS accounts (like the administrator you set the server up with)
 don't use SFTP or WebDAV: they're for the family's domain accounts.
 
 ### SFTP
@@ -187,10 +187,10 @@ The server's own SSH for its Linux accounts (root with a key, as before)
 is unchanged.
 
 If File Services shows *SFTP sign-in for domain accounts is off until
-this is fixed*, the SSH server doesn't apply HardyOS's settings to
+this is fixed*, the SSH server doesn't apply HardlineOS's settings to
 domain accounts (usually `/etc/ssh/sshd_config` lost its `Include
 /etc/ssh/sshd_config.d/*.conf` line, another file there sets one of the
-same settings first, or pam_systemd was added ahead of HardyOS's lines
+same settings first, or pam_systemd was added ahead of HardlineOS's lines
 in `/etc/pam.d/sshd`); nobody can sign in with a domain password until
 it's fixed, and it's checked again on every change and every 10 minutes.
 
@@ -242,13 +242,13 @@ copy in the File Manager.
 
 - The server runs its own Samba file server (`smbd` and `winbind`) as a
   member of the domain, separate from the domain controller's Samba.
-  HardyOS writes `/etc/samba/smb.conf` itself: changes made by hand are
+  HardlineOS writes `/etc/samba/smb.conf` itself: changes made by hand are
   replaced.
-- Domain accounts get the same Linux user and group IDs on every HardyOS
+- Domain accounts get the same Linux user and group IDs on every HardlineOS
   server (100000 + their RID), so file ownership survives moving a pool.
-- Permissions are POSIX ACLs on the folders, set by HardyOS from the
+- Permissions are POSIX ACLs on the folders, set by HardlineOS from the
   rules. Changing permissions from Windows' Security tab works for files
-  you own, but HardyOS sets the folder's top again from its rules.
+  you own, but HardlineOS sets the folder's top again from its rules.
 - Logs: in the Terminal, `journalctl -u smbd -u winbind` and
   `/var/log/samba/`.
 
@@ -343,10 +343,10 @@ two per visitor), of at most 20 GB (a link made through the API can choose
 the rest can be downloaded file by file. Names that Windows can't use in a
 zip (with `\`, `:` or control characters) get `_` in their place.
 
-The link is shown **once**: copy it then. HardyOS keeps only a fingerprint
+The link is shown **once**: copy it then. HardlineOS keeps only a fingerprint
 of it, so nobody (not even an administrator) can read it back later.
 
-The person opening it gets a simple HardyOS page outside the desktop: the
+The person opening it gets a simple HardlineOS page outside the desktop: the
 folder's files (and its subfolders) to download one by one or all as a
 zip, or the one file, plus the upload box when allowed.
 

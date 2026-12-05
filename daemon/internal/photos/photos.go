@@ -1,10 +1,10 @@
-// Package photos is HardyOS's Photos: the Immich catalog app, set up and
+// Package photos is HardlineOS's Photos: the Immich catalog app, set up and
 // kept set up by hardyd (docs/photos.md). It holds the settings an
 // administrator chooses (Control Panel > Photos), works out what Immich's
-// own configuration should be from them and from the rest of HardyOS
+// own configuration should be from them and from the rest of HardlineOS
 // (the sign-in provider at sso.<base>, the published address, the GPUs),
-// and applies it through Immich's API as a service account HardyOS made:
-// sign-in with HardyOS (OIDC), people's accounts, external libraries for
+// and applies it through Immich's API as a service account HardlineOS made:
+// sign-in with HardlineOS (OIDC), people's accounts, external libraries for
 // photos already in shared folders, and the family library shared as a
 // partner.
 //
@@ -90,14 +90,14 @@ var AccelModes = []string{MLCUDA, MLOpenVINO, MLROCm}
 
 // Settings are what an administrator chooses in Control Panel > Photos.
 type Settings struct {
-	// SSO: people sign in to Immich with their HardyOS account. It needs
-	// HardyOS's sign-in provider at https://sso.<base> (Remote Access with
+	// SSO: people sign in to Immich with their HardlineOS account. It needs
+	// HardlineOS's sign-in provider at https://sso.<base> (Remote Access with
 	// a base domain): Immich's server checks the provider's certificate.
 	SSO bool `json:"sso"`
 	// PasswordLogin keeps Immich's own email and password sign-in while
 	// SSO is on (it's always on while SSO isn't).
 	PasswordLogin bool `json:"passwordLogin"`
-	// AutoLaunch: Immich's sign-in page goes straight to HardyOS.
+	// AutoLaunch: Immich's sign-in page goes straight to HardlineOS.
 	AutoLaunch bool `json:"autoLaunch"`
 	// DefaultQuotaGiB is the storage limit for people Immich signs up
 	// (0: none).
@@ -119,7 +119,7 @@ type Settings struct {
 
 // Library is a folder of existing photos in one person's Immich library.
 type Library struct {
-	// OwnerID is the HardyOS account (users.id) whose library it joins.
+	// OwnerID is the HardlineOS account (users.id) whose library it joins.
 	OwnerID int64 `json:"ownerId"`
 	// Share is the package's share it's in: EXISTING, EXISTING_2 or
 	// EXISTING_3 (whichever shared folder the app was given there).
@@ -148,7 +148,7 @@ func (l Library) ImportPath() string {
 type Family struct {
 	Enabled bool   `json:"enabled"`
 	Name    string `json:"name"`
-	// Members see it: HardyOS users, domain users and groups, or empty for
+	// Members see it: HardlineOS users, domain users and groups, or empty for
 	// everyone who may use Immich (its App Store access list).
 	Members []appstore.Principal `json:"members"`
 }
@@ -326,7 +326,7 @@ func ChooseML(setting string, gpus []GPU, arch string) MLChoice {
 				return MLChoice{Mode: m, Reason: "Uses " + gpuName(g), Lent: g.Owner == "vm"}
 			}
 		}
-		return MLChoice{Mode: setting, Reason: "Set to " + setting + ", but HardyOS found no GPU for it with its driver; Immich uses the processor until it can start"}
+		return MLChoice{Mode: setting, Reason: "Set to " + setting + ", but HardlineOS found no GPU for it with its driver; Immich uses the processor until it can start"}
 	}
 	// Auto: a GPU no VM uses beats one a VM has or is set up to take (so
 	// Immich doesn't switch back and forth as VMs start and stop); among
@@ -388,7 +388,7 @@ func MLURLs(mode string) []string {
 // origins (https://host[:port], no path): its web sign-in and account
 // linking pages, and at the published origin the redirect the phone app
 // signs in through (Immich's /api/oauth/mobile-redirect, which hands the
-// code to app.immich:///oauth-callback; HardyOS's provider takes https
+// code to app.immich:///oauth-callback; HardlineOS's provider takes https
 // redirect URIs only).
 func RedirectURIs(published string, others []string) []string {
 	var out []string
@@ -417,27 +417,27 @@ func MobileRedirect(origin string) string { return origin + "/api/oauth/mobile-r
 type Status struct {
 	At        time.Time `json:"at"`
 	Installed bool      `json:"installed"`
-	// Catalog: the installed Immich came from HardyOS's catalog (Photos
+	// Catalog: the installed Immich came from HardlineOS's catalog (Photos
 	// sets up nothing else).
 	Catalog bool   `json:"catalog"`
 	Version string `json:"version,omitempty"`
-	// Linked: HardyOS has its Immich service account's key.
+	// Linked: HardlineOS has its Immich service account's key.
 	Linked bool `json:"linked"`
-	// NeedsLink: Immich already had an administrator when HardyOS first
+	// NeedsLink: Immich already had an administrator when HardlineOS first
 	// looked (set up before Photos): an Immich API key from an
 	// administrator links it.
 	NeedsLink bool `json:"needsLink"`
 	// Problem is why the last sync stopped ("" when it finished).
 	Problem string `json:"problem,omitempty"`
 	// Incident: something happened in Immich that only an attacker (or
-	// someone bypassing HardyOS) could have done; also sent as an alert.
+	// someone bypassing HardlineOS) could have done; also sent as an alert.
 	Incident string   `json:"incident,omitempty"`
 	Notes    []string `json:"notes"`
 	SSO      SSOState `json:"sso"`
 	// PublishedURL is Immich's address through NetBird ("" when not
 	// published); phones back up through it from anywhere.
 	PublishedURL string `json:"publishedUrl,omitempty"`
-	// PhoneReady: the address is public (or NetBird-only) with HardyOS's
+	// PhoneReady: the address is public (or NetBird-only) with HardlineOS's
 	// gateway sign-in off, which the phone app needs.
 	PhoneReady bool           `json:"phoneReady"`
 	ML         MLChoice       `json:"ml"`
@@ -446,7 +446,7 @@ type Status struct {
 	People     []PersonState  `json:"people"`
 }
 
-// SSOState is sign-in with HardyOS.
+// SSOState is sign-in with HardlineOS.
 type SSOState struct {
 	Active       bool     `json:"active"`
 	Issuer       string   `json:"issuer,omitempty"`
@@ -459,7 +459,7 @@ type SSOState struct {
 	PasswordLoginOff bool `json:"passwordLoginOff,omitempty"`
 }
 
-// LibraryState is one library HardyOS keeps in Immich.
+// LibraryState is one library HardlineOS keeps in Immich.
 type LibraryState struct {
 	Key        string `json:"key"`
 	Name       string `json:"name"`
@@ -478,13 +478,13 @@ type FamilyState struct {
 	Problem  string `json:"problem,omitempty"`
 }
 
-// PersonState is one HardyOS account's Immich account.
+// PersonState is one HardlineOS account's Immich account.
 type PersonState struct {
 	Username string `json:"username"`
 	Email    string `json:"email"`
 	ImmichID string `json:"immichId"`
-	Linked   bool   `json:"linked"` // has signed in with HardyOS
-	// Flag is what HardyOS did about the account ("" for nothing): moved
-	// aside for holding a HardyOS address, suspended, restored.
+	Linked   bool   `json:"linked"` // has signed in with HardlineOS
+	// Flag is what HardlineOS did about the account ("" for nothing): moved
+	// aside for holding a HardlineOS address, suspended, restored.
 	Flag string `json:"flag,omitempty"`
 }

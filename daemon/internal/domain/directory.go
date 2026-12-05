@@ -192,7 +192,7 @@ type UserGroups struct {
 	DomainSID string   `json:"domainSid"`
 	GroupSIDs []string `json:"groupSids"`
 	// SID and ObjectGUID identify the account itself. The GUID never
-	// changes, not on a rename either: HardyOS's sign-in provider (OIDC)
+	// changes, not on a rename either: HardlineOS's sign-in provider (OIDC)
 	// uses it as the account's stable subject. Empty from an older helper.
 	SID        string `json:"sid"`
 	ObjectGUID string `json:"objectGuid"`

@@ -202,7 +202,7 @@ func TestVGPUInstallNeedsTypedVersionAndIsLogged(t *testing.T) {
 		t.Fatal(err)
 	}
 	tk := waitTask(t, w.m)
-	if tk.State != TaskSucceeded || !strings.Contains(tk.Log, "isn't in HardyOS's list of checked NVIDIA vGPU drivers") {
+	if tk.State != TaskSucceeded || !strings.Contains(tk.Log, "isn't in HardlineOS's list of checked NVIDIA vGPU drivers") {
 		t.Fatalf("task %+v\n%s", tk, tk.Log)
 	}
 	if attested != args.SHA256 {

@@ -1,4 +1,4 @@
-// Package gpu installs and keeps the GPU drivers HardyOS doesn't ship:
+// Package gpu installs and keeps the GPU drivers HardlineOS doesn't ship:
 // Debian's NVIDIA driver with NVIDIA's container toolkit (so Docker apps can
 // use NVIDIA cards), installed only after the admin has read NVIDIA's
 // licence and agreed, and NVIDIA's official vGPU host driver, which the
@@ -62,7 +62,7 @@ func (m *Manager) log() *slog.Logger {
 	return slog.Default()
 }
 
-// Record is what HardyOS installed, kept in Dir/state.json.
+// Record is what HardlineOS installed, kept in Dir/state.json.
 type Record struct {
 	// Driver: Debian's NVIDIA driver, with the admin's agreement.
 	Driver *Consent `json:"driver,omitempty"`
@@ -74,7 +74,7 @@ type Record struct {
 	// the NVIDIA drivers (used up by that update).
 	SkipNextUpdate *Skip `json:"skipNextUpdate,omitempty"`
 	// ReinstallNeeded: this version was installed without the NVIDIA
-	// drivers HardyOS had installed before; install them again.
+	// drivers HardlineOS had installed before; install them again.
 	ReinstallNeeded *Reinstall `json:"reinstallNeeded,omitempty"`
 }
 
@@ -198,7 +198,7 @@ type Status struct {
 	// installing switches to NVIDIA's).
 	Nouveau       bool `json:"nouveau"`
 	RestartNeeded bool `json:"restartNeeded"`
-	// Packages HardyOS installs.
+	// Packages HardlineOS installs.
 	Packages []string    `json:"packages"`
 	Consent  *Consent    `json:"consent"`
 	Licence  *Licence    `json:"licence"`

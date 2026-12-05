@@ -46,13 +46,13 @@ func applyWitnessHello(s *cluster.Snapshot, c cluster.Command) error {
 }
 
 // WitnessVotes reports whether the witness should vote given the state:
-// only when the number of HardyOS voters is even (decision 322).
+// only when the number of HardlineOS voters is even (decision 322).
 func WitnessVotes(s *cluster.Snapshot) bool {
 	n := len(HardyVoters(s))
 	return n > 0 && n%2 == 0
 }
 
-// HardyVoters lists the HardyOS members that vote: every server that isn't
+// HardyVoters lists the HardlineOS members that vote: every server that isn't
 // joining, in maintenance or removed (a dead or fenced voter stays a voter
 // until an administrator removes it; nothing is shrunk automatically).
 func HardyVoters(s *cluster.Snapshot) []cluster.NodeID {

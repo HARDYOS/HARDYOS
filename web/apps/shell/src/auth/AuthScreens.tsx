@@ -36,7 +36,7 @@ function Footer({ hostname }: { hostname?: string }) {
     <>
       <div className="lock-footer">
         <BrandMark size={20} />
-        <span>HardyOS{hostname ? ` · ${hostname}` : ""}</span>
+        <span>HardlineOS{hostname ? ` · ${hostname}` : ""}</span>
       </div>
       <div className="lock-power" aria-label="Power options (available after sign-in)">
         <span className="lock-power__btn glass" title="Restart (sign in first)">
@@ -97,7 +97,7 @@ export function LoginScreen() {
         </div>
         <div className="lock-card__heading">
           <h1>Sign in</h1>
-          <p>{domain ? "Use your HardyOS or domain account" : "Use your HardyOS account"}</p>
+          <p>{domain ? "Use your HardlineOS or domain account" : "Use your HardlineOS account"}</p>
         </div>
         <Field label="Username" hint={domain ? "You can use your domain account: name, DOMAIN\\name or name@domain" : undefined}>
           {(id) => (
@@ -290,7 +290,7 @@ export function SetupScreen() {
     <div className="lock-screen wallpaper">
       <div className="setup-intro">
         <BrandIcon size={72} />
-        <h1>Welcome to HardyOS</h1>
+        <h1>Welcome to HardlineOS</h1>
         <p>Create the administrator account. It stays a local account, so you can always sign in even if other sign-in methods fail.</p>
       </div>
       <form className="lock-card glass lock-card--wide" onSubmit={submit} aria-label="Create administrator">

@@ -196,7 +196,7 @@ func (p *Proxy) init() {
 				pr.Out.Header.Set("X-Forwarded-Proto", scheme)
 				pr.Out.Header.Del("X-Forwarded-For")
 				pr.Out.Header.Del("Forwarded")
-				// HardyOS's cookies (the desktop session, link passwords, the
+				// HardlineOS's cookies (the desktop session, link passwords, the
 				// gate) never reach the Document Server.
 				pr.Out.Header.Del("Cookie")
 				pr.Out.Header.Del("Authorization")

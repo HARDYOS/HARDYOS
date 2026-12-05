@@ -148,7 +148,7 @@ func TestMailServerIntegration(t *testing.T) {
 	}
 	stopDaemons()
 	defer stopDaemons()
-	// hardyd's group (Radicale's socket folder is its), as on HardyOS.
+	// hardyd's group (Radicale's socket folder is its), as on HardlineOS.
 	_ = exec.Command("groupadd", "--system", "-f", "hardyd").Run()
 
 	secret := "it-secret-0123456789abcdefghijklmnopqrstuvwxyz"

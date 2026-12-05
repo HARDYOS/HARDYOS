@@ -15,8 +15,8 @@ import (
 )
 
 var (
-	testRP  = RP{ID: "home.example.net", Origin: "https://nas.home.example.net", Name: "HardyOS (nas)"}
-	testSSO = RP{ID: "home.example.net", Origin: "https://sso.home.example.net", Name: "HardyOS (nas)"}
+	testRP  = RP{ID: "home.example.net", Origin: "https://nas.home.example.net", Name: "HardlineOS (nas)"}
+	testSSO = RP{ID: "home.example.net", Origin: "https://sso.home.example.net", Name: "HardlineOS (nas)"}
 )
 
 type pkFixture struct {

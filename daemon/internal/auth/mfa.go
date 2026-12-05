@@ -658,7 +658,7 @@ func clip(s string, n int) string {
 
 // ClearOutsideLock lifts the stop on codes from outside and forgets the
 // failures, when the account's password was changed at or after since
-// (the directory's pwdLastSet, or now for a HardyOS password change).
+// (the directory's pwdLastSet, or now for a HardlineOS password change).
 // It reports whether a lock was lifted.
 func (m *MFA) ClearOutsideLock(ctx context.Context, uid int64, since time.Time) bool {
 	ts := store.FormatTime(since)

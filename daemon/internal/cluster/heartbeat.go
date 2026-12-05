@@ -485,7 +485,7 @@ func (n *Core) becameLeader() {
 }
 
 // DesiredSuffrage is each member's suffrage as the state wants it: the
-// HardyOS voters (decision 322) plus the witness when their count is even.
+// HardlineOS voters (decision 322) plus the witness when their count is even.
 func DesiredSuffrage(s *Snapshot) map[NodeID]Suffrage {
 	out := map[NodeID]Suffrage{}
 	voters := 0

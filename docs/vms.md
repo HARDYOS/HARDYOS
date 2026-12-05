@@ -1,6 +1,6 @@
 # Virtual machines
 
-Run whole computers inside your HardyOS server: Windows 10 or 11, a Linux
+Run whole computers inside your HardlineOS server: Windows 10 or 11, a Linux
 server, a gaming PC with its own graphics card, Home Assistant, a router
 (OPNsense or pfSense), TrueNAS, or anything else from an installer disc or a
 disk image. Open **Virtual Machines** in the dock (administrators only).
@@ -82,7 +82,7 @@ Click **New VM**. Seven short steps, with sensible choices already made:
 VMs join your home network through a *bridge* (`br0`), a virtual switch
 over the server's network port. The first VM that needs it creates it: the
 server's network restarts for a few seconds and keeps its address (the
-bridge takes over the port's address and MAC address). HardyOS then checks
+bridge takes over the port's address and MAC address). HardlineOS then checks
 that the server still has its address and the router answers; if not, it
 puts the old settings back by itself and the VM isn't created (use NAT, or
 set up the bridge in Control Panel > Network). If the server runs the
@@ -93,7 +93,7 @@ removed (VMs on it then lose their network).
 ### Windows
 
 Get the Windows installer (.iso) from Microsoft's download page and copy it
-into the ISOs shared folder (or paste a download link). HardyOS doesn't
+into the ISOs shared folder (or paste a download link). HardlineOS doesn't
 handle licences or product keys: Windows installs unactivated and you
 activate it with your own licence.
 
@@ -101,7 +101,7 @@ activate it with your own licence.
 Server 2025 and the gaming PC): give the account name and password, the
 edition as your ISO names it (*Windows 11 Pro*, *Windows Server 2025
 Standard (Desktop Experience)*…), the language (en-US) and optionally the
-time zone. HardyOS makes a small **Windows setup disc** with an answer file
+time zone. HardlineOS makes a small **Windows setup disc** with an answer file
 for Setup, attaches the VirtIO drivers disc, and on the first start
 presses the key Windows' installer waits for. Watch it on the VM's screen:
 Setup wipes the VM's new disk, loads the VirtIO drivers, installs, makes
@@ -116,7 +116,7 @@ disk. Restart the VM once Windows is installed and they join.
 The setup disc holds the account's password. It's kept only in the
 server's memory (never on a pool, so it's in no snapshot, replica or cloud
 backup), and as soon as Windows is installed and the guest agent answers,
-HardyOS takes it out of the VM and deletes it. You can also take it out
+HardlineOS takes it out of the VM and deletes it. You can also take it out
 yourself on the VM's page. If the server restarts during an install the
 disc is gone: finish Windows setup by hand on the VM's screen (take the
 disc out in Hardware), or make the VM again.
@@ -132,11 +132,11 @@ type to SATA in **Hardware**.
 
 ### Linux servers (cloud images)
 
-**Debian 13** and **Ubuntu Server 24.04** are one click: HardyOS downloads
+**Debian 13** and **Ubuntu Server 24.04** are one click: HardlineOS downloads
 the official cloud image itself and checks it against its publisher's
 checksums (Ubuntu's are also checked against Ubuntu's signing key, and old
 signed checksums are refused) before it's used. Verified images (and the
-VirtIO drivers disc) are kept in a folder on the pool that only HardyOS can
+VirtIO drivers disc) are kept in a folder on the pool that only HardlineOS can
 write, never in the ISOs shared folder, and reused while they're still the
 current ones. The ISOs folder doesn't take files of the same names. It's copied into the disk (growing the disk if the
 image is bigger) and set up with cloud-init: your user (with sudo), your
@@ -168,7 +168,7 @@ copy; delete them (type the name) when you don't need them.
 - **Import a disk image**: VMs from Proxmox, VirtualBox, VMware or Hyper-V
   (qcow2, vmdk, vdi, vhdx, raw). Copy the image into the ISOs folder first.
   Images that need other files (backing files, split VMDKs, VMDK
-  descriptor files) are refused: export them as one file. HardyOS first
+  descriptor files) are refused: export them as one file. HardlineOS first
   copies the image into the VM's own folder (so the pool needs room for
   the image twice while it's imported), then converts that copy as an
   unprivileged user with no network, so a crafted image can't make it read
@@ -251,7 +251,7 @@ systems; the list marks it *crash-consistent*).
 
 **Automatic snapshots**: say how many hourly, daily, weekly and monthly
 snapshots to keep (hourly on the hour, daily at midnight UTC, weekly on
-Mondays, monthly on the 1st). HardyOS takes them and deletes the oldest of
+Mondays, monthly on the 1st). HardlineOS takes them and deletes the oldest of
 each kind beyond its count; snapshots you take yourself are never deleted
 by the schedule. Lowering a count (or setting a kind to 0) so that existing
 automatic snapshots would go asks you to type the VM's name; turning the
@@ -289,22 +289,22 @@ TVs, laptops, Steam Deck), streamed from **Sunshine** inside the VM.
 Make the VM from the **Gaming PC** template with **Install by itself** on;
 **Set up game streaming** is on too. Pick your graphics card in the Devices
 step and keep the VM's network card on the **Home network** (address spoofing
-off). While Windows installs, HardyOS also installs, at the first sign-in:
+off). While Windows installs, HardlineOS also installs, at the first sign-in:
 
-- **Sunshine** (LizardByte's official Windows installer, a version HardyOS
-  pins), set up with an account HardyOS makes, its web page answering the
+- **Sunshine** (LizardByte's official Windows installer, a version HardlineOS
+  pins), set up with an account HardlineOS makes, its web page answering the
   home network only, and UPnP off (nothing is opened on your router);
 - a **virtual display** (the open-source Virtual Display Driver), so the VM
   has a screen to stream without a monitor or a dummy HDMI plug.
 
-Both are downloaded by HardyOS (not inside Windows), checked against the
-checksums HardyOS ships, and handed to Windows on a small read-only disc that
-is deleted when the install is done; Windows only runs HardyOS's setup
+Both are downloaded by HardlineOS (not inside Windows), checked against the
+checksums HardlineOS ships, and handed to Windows on a small read-only disc that
+is deleted when the install is done; Windows only runs HardlineOS's setup
 script from it after checking the script's checksum. The log of the setup is in
-`C:\ProgramData\HardyOS\streaming-setup.log` in the VM.
+`C:\ProgramData\HardlineOS\streaming-setup.log` in the VM.
 
 Then, in Windows, **install your graphics card's driver** (NVIDIA, AMD or
-Intel, from their sites). HardyOS doesn't install or unlock graphics drivers:
+Intel, from their sites). HardlineOS doesn't install or unlock graphics drivers:
 no vGPU unlocks, no licence workarounds. Restart the VM once Windows is
 installed so the card joins (see *Windows* above).
 
@@ -314,7 +314,7 @@ Open the VM's **Overview**: the **Game streaming** card says whether Sunshine
 answers. In Moonlight, pick the VM (it finds it on the home network) or add
 it by the address shown. Moonlight shows a 4-digit PIN; the device appears
 under **Pair a device**: click **Enter its PIN**, type it, done. Pair one
-device at a time: if two are waiting, HardyOS refuses (the PIN could go to
+device at a time: if two are waiting, HardlineOS refuses (the PIN could go to
 the wrong one). Pair at home: a device that comes in through NetBird looks
 to Sunshine like the server itself, so it's marked *Through NetBird* and
 you have to confirm it's yours. Paired devices are listed with an
@@ -322,10 +322,10 @@ you have to confirm it's yours. Paired devices are listed with an
 pairing is logged.
 
 Sunshine's own page answers only inside the VM (`https://localhost:47990`)
-and HardyOS (a Windows Firewall rule lets in only the server's home network
-address). It uses the account HardyOS made; **Show the password** asks for
-your HardyOS password first (and is logged). If the server's address on the
-home network changes later, the card says so: HardyOS can't reach Sunshine
+and HardlineOS (a Windows Firewall rule lets in only the server's home network
+address). It uses the account HardlineOS made; **Show the password** asks for
+your HardlineOS password first (and is logged). If the server's address on the
+home network changes later, the card says so: HardlineOS can't reach Sunshine
 until the rule `HardyOS-Sunshine-WebUI` in the VM's Windows Firewall names
 the new address (or the VM is made again).
 
@@ -334,19 +334,19 @@ the new address (or the VM is made again).
 Turn on **Play away from home over NetBird** (remote access must be set up)
 and tick the NetBird devices that may play (your phone, your laptop; none
 are ticked until you choose, and NetBird's reverse proxy can't be chosen).
-HardyOS then forwards Sunshine's streaming ports (TCP 47984, 47989, 48010;
+HardlineOS then forwards Sunshine's streaming ports (TCP 47984, 47989, 48010;
 UDP 47998-48000, 48002, 48010) from the server's NetBird address to the VM,
 for those devices only and never from the internet; Sunshine's web page is
 never forwarded. NetBird's own access policies don't limit these forwarded
 ports, so the ticked list is what decides. In Moonlight away from home, add
 the NetBird address the card shows. The forwarding is there only while the
-VM runs and NetBird is connected, and goes away when HardyOS's root helper
+VM runs and NetBird is connected, and goes away when HardlineOS's root helper
 stops.
 
 Several VMs can be published at once (up to 8 per server, decision 506).
 Each gets its own set of ports: the first keeps Sunshine's standard ones,
 the others a set 100 apart (base 48089, 48189, ...). When a VM gets a new
-set, HardyOS moves Sunshine in the VM to it (Sunshine's own port setting,
+set, HardlineOS moves Sunshine in the VM to it (Sunshine's own port setting,
 then a restart; the VM must be running), and the card shows the address
 to add in Moonlight with its port, like `100.92.1.2:48089`. Moonlight
 learns the other ports from Sunshine, so each one is forwarded to the
@@ -354,7 +354,7 @@ same number in the VM. A VM whose streaming was set up before this can
 use the standard ports only (its firewall rule covers only that web
 page's port). Two published HA VMs with the same set that end up on one
 server after a failover aren't forwarded at first; within a minute
-HardyOS moves one of them to a free set by itself (decisions 535-537):
+HardlineOS moves one of them to a free set by itself (decisions 535-537):
 the one that was on that server first keeps its ports, the other's
 Sunshine is moved as when it is published, both are forwarded again, and
 a notification gives the moved VM's new Moonlight address (add the server
@@ -362,7 +362,7 @@ again in Moonlight with it). When neither VM can be moved (it can't be
 reached yet, or its streaming was set up before port sets) or no set is
 free, both stay unforwarded and the notification says why.
 
-### A VM HardyOS didn't set up
+### A VM HardlineOS didn't set up
 
 For an older gaming VM the card gives the steps by hand: install the card's
 driver and Sunshine, set Sunshine's account on its page, then add the VM in
@@ -382,4 +382,4 @@ Moonlight by its address.
   `/licenses/noVNC-LICENSE.txt`.
 - Game streaming installs Sunshine (GPL-3.0, LizardByte) and the Virtual
   Display Driver (MIT, VirtualDrivers) inside your Windows VM, unmodified,
-  from their official releases; HardyOS doesn't ship them itself.
+  from their official releases; HardlineOS doesn't ship them itself.

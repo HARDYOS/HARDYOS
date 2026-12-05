@@ -1,6 +1,6 @@
 # Cloud backups
 
-HardyOS backs up shared folders, apps, virtual machines, the mail server and the server's own
+HardlineOS backs up shared folders, apps, virtual machines, the mail server and the server's own
 settings to cloud storage, keeps many versions, and restores anything from a
 single file to a whole server. Backups are encrypted on the server before
 they leave it; the bucket only ever holds encrypted data. Architecture and
@@ -32,7 +32,7 @@ network**; addresses on the server itself and link-local addresses are never
 used.
 
 Saving tests the bucket and creates the backup repository with a key
-HardyOS generates. **Then save the recovery kit** (you're asked right away):
+HardlineOS generates. **Then save the recovery kit** (you're asked right away):
 
 - It holds the repository key, the bucket's address and how to rebuild a
   server. Without it, nobody can open these backups if the server is lost.
@@ -41,9 +41,9 @@ HardyOS generates. **Then save the recovery kit** (you're asked right away):
   the server.
 - A destination whose kit was never saved shows **Kit not saved**.
 
-To use a bucket that already holds HardyOS backups (this server before a
+To use a bucket that already holds HardlineOS backups (this server before a
 reinstall, or another server), open **More options > Connect to existing
-backups** and enter the key from that repository's recovery kit. HardyOS
+backups** and enter the key from that repository's recovery kit. HardlineOS
 never takes over an existing repository without its key.
 
 The access keys and the repository key are kept sealed on the server and
@@ -131,7 +131,7 @@ into places they can write today.
 
 ### Rebuilding a dead server
 
-1. Install HardyOS from the ISO on the new hardware. At **Restore from
+1. Install HardlineOS from the ISO on the new hardware. At **Restore from
    backup**, choose **Restore from a cloud backup**, open or paste the
    recovery kit, enter the bucket's access and secret keys, **Find the
    backups**, and pick a version.
@@ -144,14 +144,14 @@ into places they can write today.
    apps, VMs and the mail of that version come back onto the pool. Then
    turn the mail server on in Control Panel › Mail.
 
-Without HardyOS, the backups are a plain restic repository: with the kit,
+Without HardlineOS, the backups are a plain restic repository: with the kit,
 `RESTIC_REPOSITORY=<repository> restic snapshots` (the key as the
 password) lists them.
 
 ### Notifications
 
 Backups that finish, fail, finish incomplete or are missed, and failed
-checks, are reported through HardyOS's notifications (severity info,
+checks, are reported through HardlineOS's notifications (severity info,
 warning or critical).
 
 ## For developers

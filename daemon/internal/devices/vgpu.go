@@ -28,7 +28,7 @@ import (
 //     integrated graphics with i915/xe SR-IOV); a slice is one virtual
 //     function bound to vfio-pci.
 //
-// HardyOS never ships, patches or unlocks a vGPU driver: slices appear only
+// HardlineOS never ships, patches or unlocks a vGPU driver: slices appear only
 // when the admin's own NVIDIA vGPU host driver (or the kernel's driver)
 // offers them.
 
@@ -336,7 +336,7 @@ func (h *Host) SetVFs(ctx context.Context, addr string, count int) error {
 	return nil
 }
 
-// RemoveSlice removes a vGPU instance nothing uses (a leftover). HardyOS's
+// RemoveSlice removes a vGPU instance nothing uses (a leftover). HardlineOS's
 // own record isn't enough for an instance it didn't make: one that any
 // active VM's definition names, or whose IOMMU group a process (QEMU) has
 // open, is refused, and so is any when the active VMs can't be listed.

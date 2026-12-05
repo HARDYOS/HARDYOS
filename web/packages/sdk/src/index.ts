@@ -1,5 +1,5 @@
 /**
- * @hardy/sdk: the contract between the HardyOS web desktop and the apps
+ * @hardy/sdk: the contract between the HardlineOS web desktop and the apps
  * that open as windows inside it. Phase 1 fills in the implementation;
  * these types are the stable surface apps code against.
  */

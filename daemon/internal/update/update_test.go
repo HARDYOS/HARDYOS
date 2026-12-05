@@ -117,7 +117,7 @@ func TestBundleRejectsUntrustedAndTampered(t *testing.T) {
 	tw.Close()
 	junk := filepath.Join(t.TempDir(), "junk.hupd")
 	_ = os.WriteFile(junk, buf.Bytes(), 0o644)
-	if _, err := ReadManifest(junk, []PublicKey{pub}); err == nil || !strings.Contains(err.Error(), "not a HardyOS update") {
+	if _, err := ReadManifest(junk, []PublicKey{pub}); err == nil || !strings.Contains(err.Error(), "not a HardlineOS update") {
 		t.Fatalf("junk: %v", err)
 	}
 }
@@ -496,7 +496,7 @@ func TestActivateDeleteCleanup(t *testing.T) {
 		t.Fatal("going back by hand destroyed the newer version")
 	}
 	st, _ = w.u.Status(ctx)
-	if st.Pending != nil || st.Last == nil || !st.Last.OK || !strings.Contains(st.Last.Message, "Switched to HardyOS 0.4.0 and restored settings") {
+	if st.Pending != nil || st.Last == nil || !st.Last.OK || !strings.Contains(st.Last.Message, "Switched to HardlineOS 0.4.0 and restored settings") {
 		t.Fatalf("after restore: pending=%+v last=%+v", st.Pending, st.Last)
 	}
 

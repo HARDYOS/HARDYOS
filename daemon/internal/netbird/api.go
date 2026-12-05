@@ -5,7 +5,7 @@
 //
 // The reverse proxy is beta. The types below follow NetBird's OpenAPI
 // description (shared/management/http/api/openapi.yml, October 2026) and
-// carry only the fields HardyOS uses; fields HardyOS doesn't know are kept
+// carry only the fields HardlineOS uses; fields HardlineOS doesn't know are kept
 // by decoding into json.RawMessage where a PUT must send them back.
 package netbird
 
@@ -35,7 +35,7 @@ type API struct {
 	HTTP *http.Client
 }
 
-// maxBody is the largest response HardyOS reads.
+// maxBody is the largest response HardlineOS reads.
 const maxBody = 8 << 20
 
 // APIError is a non-2xx answer from the management server.
@@ -148,7 +148,7 @@ func (a *API) do(ctx context.Context, method, path string, in, out any) error {
 		return nil
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
-		return fmt.Errorf("NetBird's answer to %s %s isn't what HardyOS expects: %w", method, path, err)
+		return fmt.Errorf("NetBird's answer to %s %s isn't what HardlineOS expects: %w", method, path, err)
 	}
 	return nil
 }
@@ -284,7 +284,7 @@ type Service struct {
 	Meta            ServiceMeta `json:"meta"`
 	Private         bool        `json:"private"`
 	AccessGroups    []string    `json:"access_groups,omitempty"`
-	// AccessRestrictions are left as NetBird has them: HardyOS leaves IP
+	// AccessRestrictions are left as NetBird has them: HardlineOS leaves IP
 	// and country rules to NetBird's dashboard and sends them back as is.
 	AccessRestrictions json.RawMessage `json:"access_restrictions,omitempty"`
 }
@@ -356,7 +356,7 @@ func (a *API) Domains(ctx context.Context) ([]Domain, error) {
 }
 
 // AddDomain registers a custom domain (NetBird starts checking its CNAME).
-// NetBird's documentation shows a service in the answer; HardyOS lists the
+// NetBird's documentation shows a service in the answer; HardlineOS lists the
 // domains again instead of trusting the answer's shape.
 func (a *API) AddDomain(ctx context.Context, req DomainRequest) error {
 	return a.do(ctx, http.MethodPost, "/api/reverse-proxies/domains", req, nil)

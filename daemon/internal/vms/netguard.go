@@ -192,7 +192,7 @@ func (m *Manager) portVLANs(ctx context.Context, tap string) ([]bridgeVLAN, erro
 
 // ---- the private (NAT) network ------------------------------------------------
 
-// natChain holds HardyOS's rules for traffic from VMs on libvirt's NAT
+// natChain holds HardlineOS's rules for traffic from VMs on libvirt's NAT
 // network to the server itself.
 const natChain = "HARDYOS-VMNAT"
 

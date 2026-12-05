@@ -12,7 +12,7 @@ import { fillStep, linesToList, listToLines, validClientForm } from "./SignInRul
 const useStatus = () => useQuery({ queryKey: ["oidc"], queryFn: () => unwrap(api.GET("/oidc")) });
 const useClients = () => useQuery({ queryKey: ["oidc", "clients"], queryFn: () => unwrap(api.GET("/oidc/clients")) });
 
-/** Control Panel > Sign-in (OIDC): HardyOS as the sign-in provider for NetBird and other apps. */
+/** Control Panel > Sign-in (OIDC): HardlineOS as the sign-in provider for NetBird and other apps. */
 export function SignIn() {
   const status = useStatus();
   const clients = useClients();
@@ -34,7 +34,7 @@ export function SignIn() {
     <>
       <PageHeader
         title="Sign-in (OIDC)"
-        subtitle="HardyOS signs people in to other apps with their domain accounts: NetBird first, and through it the sign-in in front of public apps."
+        subtitle="HardlineOS signs people in to other apps with their domain accounts: NetBird first, and through it the sign-in in front of public apps."
         actions={
           <Button variant="primary" onClick={() => setAdding(true)}>
             <PlusIcon size={16} /> Add app
@@ -55,7 +55,7 @@ export function SignIn() {
         ) : clients.isError ? (
           <ErrorBox error={clients.error} onRetry={() => clients.refetch()} />
         ) : clients.data.clients.length === 0 ? (
-          <p className="muted small">No apps yet. Add NetBird to sign in to it with your HardyOS account.</p>
+          <p className="muted small">No apps yet. Add NetBird to sign in to it with your HardlineOS account.</p>
         ) : (
           <div className="table-wrap">
             <table className="table">
@@ -149,7 +149,7 @@ export function SignIn() {
             toast("success", `${deleting.name} removed`);
           }}
         >
-          Nobody can sign in to {deleting.name} with HardyOS any more, and everyone signed in there is signed out.
+          Nobody can sign in to {deleting.name} with HardlineOS any more, and everyone signed in there is signed out.
         </ConfirmDialog>
       )}
       {revoking && (
@@ -226,7 +226,7 @@ function IssuerCard({ status, onChanged }: { status: OidcStatus; onChanged: () =
           Apps are set up with this address: changing it means setting them up again.
         </p>
         <Toggle
-          label="HardyOS accounts may sign in to apps"
+          label="HardlineOS accounts may sign in to apps"
           description="Off: only domain accounts. The local administrator is a recovery account and usually shouldn't be used for apps."
           checked={status.localAccounts}
           disabled={local.isPending}
@@ -349,7 +349,7 @@ function ClientDialog({
             {(id) => (
               <Select id={id} value={presetId} onChange={(e) => setPresetId(e.target.value)}>
                 <option value="netbird">NetBird</option>
-                <option value="netbird-proxy">NetBird reverse proxy SSO (HardyOS as NetBird's only identity provider)</option>
+                <option value="netbird-proxy">NetBird reverse proxy SSO (HardlineOS as NetBird's only identity provider)</option>
                 <option value="">Another app</option>
               </Select>
             )}
@@ -463,7 +463,7 @@ function SetupDialog({
       }
     >
       <div className="stack">
-        {secret && <Alert tone="warn">Copy the client secret now: it isn't shown again (HardyOS keeps only a hash). You can make a new one later.</Alert>}
+        {secret && <Alert tone="warn">Copy the client secret now: it isn't shown again (HardlineOS keeps only a hash). You can make a new one later.</Alert>}
         <dl className="kv">
           <dt>Client ID</dt>
           <dd>

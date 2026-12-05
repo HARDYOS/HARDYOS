@@ -112,7 +112,7 @@ func KindOf(label, made string) string {
 	return "other"
 }
 
-// PropMade marks snapshots HardyOS took on request (value MadeManual).
+// PropMade marks snapshots HardlineOS took on request (value MadeManual).
 const (
 	PropMade   = "org.hardyos:snapshot"
 	MadeManual = "manual"

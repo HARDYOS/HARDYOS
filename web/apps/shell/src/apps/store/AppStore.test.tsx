@@ -248,7 +248,7 @@ describe("App Store install", () => {
     next(dialog);
 
     // Not from the catalog: unticked boxes and a red warning; can't go on without them.
-    expect(within(dialog).getByRole("alert").textContent).toMatch(/isn't from HardyOS's catalog/);
+    expect(within(dialog).getByRole("alert").textContent).toMatch(/isn't from HardlineOS's catalog/);
     const box = within(dialog).getByRole("checkbox", { name: /network directly/ }) as HTMLInputElement;
     expect(box.checked).toBe(false);
     expect((within(dialog).getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
@@ -536,7 +536,7 @@ describe("Installed apps", () => {
     fireEvent.click(within(within(section).getByRole("article", { name: "KinCast" })).getByRole("button", { name: "Reinstall…" }));
     const dialog = await screen.findByRole("dialog", { name: "Reinstall KinCast" });
     const warning = within(dialog).getAllByRole("alert").find((a) => /take over/.test(a.textContent ?? ""));
-    expect(warning?.textContent).toMatch(/installed from HardyOS's catalog.*from the Evil Apps catalog/);
+    expect(warning?.textContent).toMatch(/installed from HardlineOS's catalog.*from the Evil Apps catalog/);
     next(dialog);
     next(dialog);
     const install = within(dialog).getByRole("button", { name: "Reinstall" }) as HTMLButtonElement;

@@ -116,7 +116,7 @@ type state struct {
 	// at (set with the hostname typed, never while taken over).
 	PublicIPv4 string `json:"publicIPv4,omitempty"`
 	PublicIPv6 string `json:"publicIPv6,omitempty"`
-	// From are the addresses HardyOS connects from (the key's from=).
+	// From are the addresses HardlineOS connects from (the key's from=).
 	From []string `json:"from,omitempty"`
 	// Handback is the sealed copy of what the last hand-back sent, kept
 	// until the next good sync.
@@ -128,7 +128,7 @@ type state struct {
 	Returned bool `json:"returned,omitempty"`
 }
 
-// FenceTTL is how long a fence lasts on the VPS unless renewed; HardyOS
+// FenceTTL is how long a fence lasts on the VPS unless renewed; HardlineOS
 // renews it every FenceRenew while it has taken over (decision 426).
 // MaxFences fences a day may be made without a take-over following, so a
 // compromised hardyd can't keep the VPS's server stopped.
@@ -179,7 +179,7 @@ type ConfigureArgs struct {
 	VPSUser  string `json:"vpsUser"`
 	HostKey  string `json:"hostKey"`
 	Hostname string `json:"hostname"`
-	// From are the addresses HardyOS connects from (at most 8).
+	// From are the addresses HardlineOS connects from (at most 8).
 	From []string `json:"from"`
 	// NewKey makes a new SSH key (the VPS script must be run again).
 	NewKey bool `json:"newKey"`
@@ -221,7 +221,7 @@ type VPSStatus struct {
 	RestoreArmedUntil string `json:"restoreArmedUntil"`
 	// HandbackInstalled: the script was installed with --allow-handback.
 	HandbackInstalled bool `json:"handbackInstalled"`
-	// Fenced: HardyOS stopped the VPS's server for a take-over, until
+	// Fenced: HardlineOS stopped the VPS's server for a take-over, until
 	// FencedUntil unless renewed (decision 426).
 	Fenced      bool   `json:"fenced"`
 	FencedUntil string `json:"fencedUntil,omitempty"`
@@ -266,7 +266,7 @@ func (r *Root) load() (*state, error) {
 	}
 	var st state
 	if err := json.Unmarshal(b, &st); err != nil || st.V != 1 {
-		return nil, errors.New("the standby's state file isn't HardyOS's")
+		return nil, errors.New("the standby's state file isn't HardlineOS's")
 	}
 	if st.Mode == "" {
 		st.Mode = ModeStandby
@@ -342,7 +342,7 @@ func (r *Root) Configure(ctx context.Context, a ConfigureArgs) (*Status, error) 
 	a.From = from
 	if r.DNSName != nil {
 		if adopted := r.DNSName(); adopted != "" && adopted != name {
-			return nil, problemf("HardyOS manages %s in Cloudflare: stop managing it first (step 4) to use another name", adopted)
+			return nil, problemf("HardlineOS manages %s in Cloudflare: stop managing it first (step 4) to use another name", adopted)
 		}
 	}
 	hk, err := ParseHostKey(a.HostKey)
@@ -358,7 +358,7 @@ func (r *Root) Configure(ctx context.Context, a ConfigureArgs) (*Status, error) 
 		return nil, err
 	}
 	if st.Mode == ModeTakenOver {
-		return nil, problemf("HardyOS has taken over: hand back first")
+		return nil, problemf("HardlineOS has taken over: hand back first")
 	}
 	if len(st.KeySealed) == 0 || a.NewKey {
 		seed, pub, err := NewKey()
@@ -410,7 +410,7 @@ func (r *Root) Address(ctx context.Context, a AddressArgs) (*Status, error) {
 		return nil, err
 	}
 	if st.Mode == ModeTakenOver {
-		return nil, problemf("HardyOS has taken over: hand back first")
+		return nil, problemf("HardlineOS has taken over: hand back first")
 	}
 	if st.Hostname == "" || strings.ToLower(strings.TrimSpace(a.Confirm)) != st.Hostname {
 		return nil, problemf("type the NetBird server's name (%s) to change this server's public address", st.Hostname)
@@ -565,7 +565,7 @@ func (r *Root) Sync(ctx context.Context) (*SnapshotRecord, error) {
 		return nil, err
 	}
 	if st.Mode == ModeTakenOver {
-		return nil, problemf("HardyOS has taken over: there is nothing to sync until hand-back")
+		return nil, problemf("HardlineOS has taken over: there is nothing to sync until hand-back")
 	}
 	rec, syncErr := r.pull(ctx, st)
 	r.mu.Lock()
@@ -718,7 +718,7 @@ func (r *Root) VPS(ctx context.Context) (*VPSStatus, error) {
 	}
 	var vs VPSStatus
 	if err := json.Unmarshal(bytes.TrimSpace(out.b.Bytes()), &vs); err != nil {
-		return nil, errors.New("the VPS's status answer isn't what HardyOS's script prints (run the script again?)")
+		return nil, errors.New("the VPS's status answer isn't what HardlineOS's script prints (run the script again?)")
 	}
 	vs.Version, vs.Digest, vs.Image, vs.Hostname, vs.Time = clip(vs.Version, 40), clip(vs.Digest, 80), clip(vs.Image, 200), clip(vs.Hostname, 80), clip(vs.Time, 40)
 	return &vs, nil
@@ -735,8 +735,8 @@ func (r *Root) app(ctx context.Context, wantStopped bool) (*os.Root, error) {
 		return nil, err
 	}
 	if !catalog {
-		// Only the package HardyOS ships gets the VPS's secrets.
-		return nil, problemf("the installed netbird-standby app isn't HardyOS's own package: remove it and install the standby from Control Panel › NetBird Standby")
+		// Only the package HardlineOS ships gets the VPS's secrets.
+		return nil, problemf("the installed netbird-standby app isn't HardlineOS's own package: remove it and install the standby from Control Panel › NetBird Standby")
 	}
 	if wantStopped && running {
 		return nil, problemf("the NetBird Standby app is running: stop it first")
@@ -816,12 +816,12 @@ func (r *Root) Stage(ctx context.Context, a ConfirmArgs) (*StageResult, error) {
 		return nil, problemf("type the NetBird server's name (%s) to take over", st.Hostname)
 	}
 	if st.Mode == ModeTakenOver {
-		return nil, problemf("HardyOS has already taken over")
+		return nil, problemf("HardlineOS has already taken over")
 	}
 	if r.DNSBound != nil {
 		bound, ok := r.DNSBound()
 		if !ok {
-			return nil, problemf("let HardyOS manage %s in Cloudflare first", st.Hostname)
+			return nil, problemf("let HardlineOS manage %s in Cloudflare first", st.Hostname)
 		}
 		if bound != st.binding() {
 			return nil, problemf("the public address or the VPS changed since %s was allowed in Cloudflare: confirm again with the Cloudflare token (or hardyctl netbird-standby rebind on the console)", st.Hostname)
@@ -989,7 +989,7 @@ http:
 }
 
 // Network opens (only while taken over) or closes the standby's ports and
-// HardyOS's own route to it.
+// HardlineOS's own route to it.
 func (r *Root) Network(ctx context.Context, a NetworkArgs) (*Status, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -998,7 +998,7 @@ func (r *Root) Network(ctx context.Context, a NetworkArgs) (*Status, error) {
 		return nil, err
 	}
 	if a.Open && st.Mode != ModeTakenOver {
-		return nil, problemf("the standby's ports open only while HardyOS has taken over")
+		return nil, problemf("the standby's ports open only while HardlineOS has taken over")
 	}
 	if r.Net == nil {
 		return nil, errors.New("the firewall isn't available")
@@ -1116,7 +1116,7 @@ func (r *Root) Handback(ctx context.Context, a ConfirmArgs) (*HandbackResult, er
 		return nil, problemf("type the NetBird server's name (%s) to hand back", st.Hostname)
 	}
 	if st.Mode != ModeTakenOver {
-		return nil, problemf("HardyOS hasn't taken over")
+		return nil, problemf("HardlineOS hasn't taken over")
 	}
 	root, err := r.app(ctx, true)
 	if err != nil {
@@ -1299,7 +1299,7 @@ func (r *Root) Forget(ctx context.Context, a ConfirmArgs) (*Status, error) {
 		return nil, err
 	}
 	if st.Mode == ModeTakenOver {
-		return nil, problemf("HardyOS has taken over: hand back first")
+		return nil, problemf("HardlineOS has taken over: hand back first")
 	}
 	if st.Hostname != "" && strings.ToLower(strings.TrimSpace(a.Confirm)) != st.Hostname {
 		return nil, problemf("type the NetBird server's name (%s) to forget the standby", st.Hostname)

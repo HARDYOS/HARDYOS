@@ -279,7 +279,7 @@ type memberRunner struct {
 // smb.conf, resolv.conf, krb5.conf and log folder) for a member called
 // server in the domain dom.
 //
-// Its hosts file names the member itself, like a HardyOS server's (the
+// Its hosts file names the member itself, like a HardlineOS server's (the
 // installer and the network settings write "127.0.1.1 <hostname>", and
 // the server's NetBIOS name is its hostname): smbd looks up its NetBIOS
 // name and the machine's hostname for every connection it negotiates,

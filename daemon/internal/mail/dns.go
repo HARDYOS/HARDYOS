@@ -39,7 +39,7 @@ type Record struct {
 type DomainDNS struct {
 	Domain   string
 	Hostname string // the mail server's name (MX target)
-	// DKIMSelector and DKIMPublicKey (base64 DER) are HardyOS's key.
+	// DKIMSelector and DKIMPublicKey (base64 DER) are HardlineOS's key.
 	DKIMSelector  string
 	DKIMPublicKey string
 	// DMARCPolicy is none, quarantine or reject; DMARCReports gets the
@@ -106,7 +106,7 @@ func Records(d DomainDNS) []Record {
 	}
 	if d.DKIMPublicKey != "" {
 		out = append(out, Record{Type: "TXT", Name: d.DKIMSelector + "._domainkey." + d.Domain, Value: DKIMValue(d.DKIMPublicKey),
-			Purpose: "dkim", Required: true, Match: "dkim", Note: "HardyOS signs everything people send with this key."})
+			Purpose: "dkim", Required: true, Match: "dkim", Note: "HardlineOS signs everything people send with this key."})
 	}
 	out = append(out, Record{Type: "TXT", Name: "_dmarc." + d.Domain, Value: DMARCValue(d.DMARCPolicy, d.DMARCReports),
 		Purpose: "dmarc", Required: true, Match: "dmarc", Note: "What receivers do with mail that fails SPF and DKIM."})
@@ -240,7 +240,7 @@ func checkOne(ctx context.Context, r Resolver, rec Record) Check {
 				c.Detail = "other mail servers are listed; mail may go there instead"
 			}
 		} else if len(mxs) > 1 {
-			c.Detail = "more MX records are listed: mail that goes to them won't reach HardyOS"
+			c.Detail = "more MX records are listed: mail that goes to them won't reach HardlineOS"
 		}
 	case "A", "AAAA":
 		ips, err := r.LookupNetIP(ctx, map[string]string{"A": "ip4", "AAAA": "ip6"}[rec.Type], rec.Name)

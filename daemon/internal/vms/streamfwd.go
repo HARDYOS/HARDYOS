@@ -527,10 +527,10 @@ func (m *Manager) vmAddress(ctx context.Context, st *stored) (netip.Addr, error)
 	case len(cands) == 0:
 		return netip.Addr{}, Problems{"the server hasn't seen the VM on the home network yet (it gets its address from your router a minute after it starts)"}
 	case len(cands) > 1:
-		return netip.Addr{}, Problems{"the VM answers on more than one address on the home network; give it one (a DHCP reservation) so HardyOS knows which is its"}
+		return netip.Addr{}, Problems{"the VM answers on more than one address on the home network; give it one (a DHCP reservation) so HardlineOS knows which is its"}
 	}
 	if !m.macOnPort(ctx, br, nic.MAC, tapName(st.spec.UUID, 0)) {
-		return netip.Addr{}, Problems{"the bridge doesn't see the VM's network card only on the VM's own port; HardyOS won't guess its address"}
+		return netip.Addr{}, Problems{"the bridge doesn't see the VM's network card only on the VM's own port; HardlineOS won't guess its address"}
 	}
 	return cands[0], nil
 }
@@ -557,7 +557,7 @@ func (m *Manager) StreamingInfo(ctx context.Context, id string) (*StreamingInfo,
 		return nil, err
 	}
 	if !st.spec.StreamingSetUp() {
-		return nil, Problems{st.spec.Name + " has no game streaming set up by HardyOS"}
+		return nil, Problems{st.spec.Name + " has no game streaming set up by HardlineOS"}
 	}
 	sp := st.spec.Streaming
 	set := st.spec.StreamingPorts()
@@ -577,7 +577,7 @@ func (m *Manager) StreamingInfo(ctx context.Context, id string) (*StreamingInfo,
 		info.Address = a.String()
 	}
 	if info.Problem == "" && sp.WebUIFrom != "" && info.BridgeAddress != "" && sp.WebUIFrom != info.BridgeAddress {
-		info.Problem = "this server's address on the home network changed since the VM was set up (" + sp.WebUIFrom + " → " + info.BridgeAddress + "); Sunshine's firewall rule in the VM still names the old one, so HardyOS can't reach Sunshine (see Game streaming in the user guide)"
+		info.Problem = "this server's address on the home network changed since the VM was set up (" + sp.WebUIFrom + " → " + info.BridgeAddress + "); Sunshine's firewall rule in the VM still names the old one, so HardlineOS can't reach Sunshine (see Game streaming in the user guide)"
 	}
 	m.streamMu.Lock()
 	info.Forwarding = m.streamActive[id] && m.streamApplied != ""
@@ -591,7 +591,7 @@ func (m *Manager) StreamingInfo(ctx context.Context, id string) (*StreamingInfo,
 		if all, err := m.all(ctx); err == nil {
 			for _, o := range all {
 				if o.spec.ID != id && o.spec.StreamingSetUp() && o.spec.Streaming.Remote && o.spec.Streaming.Slot == sp.Slot && m.state(ctx, o.spec.ID) == "running" {
-					info.Problem = fmt.Sprintf("%s uses the same streaming ports on this server, so neither is forwarded until HardyOS moves one of them to other ports (it does as soon as one's Sunshine answers; the notifications say why when it can't)", o.spec.Name)
+					info.Problem = fmt.Sprintf("%s uses the same streaming ports on this server, so neither is forwarded until HardlineOS moves one of them to other ports (it does as soon as one's Sunshine answers; the notifications say why when it can't)", o.spec.Name)
 				}
 			}
 		}
@@ -610,7 +610,7 @@ func (m *Manager) StreamingInfo(ctx context.Context, id string) (*StreamingInfo,
 // pickStreamingSlot is the port set a VM gets when it is published
 // (decision 506): its own when no other published VM this server knows
 // has it, else the lowest free one. A set an app of this server holds a
-// host port of is never given (decision 509). A VM set up before HardyOS
+// host port of is never given (decision 509). A VM set up before HardlineOS
 // had port sets (its firewall rule covers only the standard web UI port)
 // gets the standard set only.
 func pickStreamingSlot(st *stored, all []*stored, appPorts map[string]bool) (int, error) {
@@ -632,7 +632,7 @@ func pickStreamingSlot(st *stored, all []*stored, appPorts map[string]bool) (int
 		return cur, nil
 	}
 	if !st.spec.Streaming.AllSlots {
-		return 0, Problems{fmt.Sprintf("%s uses the standard streaming ports, and %s's game streaming was set up before HardyOS could give a VM other ports, so it can only use those (turn that off first)", used[0], st.spec.Name)}
+		return 0, Problems{fmt.Sprintf("%s uses the standard streaming ports, and %s's game streaming was set up before HardlineOS could give a VM other ports, so it can only use those (turn that off first)", used[0], st.spec.Name)}
 	}
 	for s := 0; s < ports.StreamingSlots; s++ {
 		if _, taken := used[s]; !taken {
@@ -689,7 +689,7 @@ func (m *Manager) SetStreamingRemote(ctx context.Context, a StreamingPublishArgs
 	}
 	if !st.spec.StreamingSetUp() {
 		unlock()
-		return nil, Problems{st.spec.Name + " has no game streaming set up by HardyOS"}
+		return nil, Problems{st.spec.Name + " has no game streaming set up by HardlineOS"}
 	}
 	peers := []string{}
 	slot := st.spec.Streaming.Slot
@@ -870,7 +870,7 @@ func (m *Manager) syncStreaming(ctx context.Context) error {
 		if len(fs) == 0 || m.liveStreamingOK(ctx, fs) {
 			return derr
 		}
-		m.log().Warn("vms: the game streaming rules were changed outside HardyOS; loading them again", "vms", len(fs))
+		m.log().Warn("vms: the game streaming rules were changed outside HardlineOS; loading them again", "vms", len(fs))
 	}
 	if len(fs) == 0 {
 		m.clearStreaming(ctx)

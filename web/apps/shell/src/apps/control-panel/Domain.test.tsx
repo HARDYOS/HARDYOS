@@ -200,16 +200,16 @@ describe("Domain", () => {
     const calls: Call[] = [];
     serve({ provisioned: true, groups: [{ name: "HardyOS Admins", sid: `${SID}-1300`, members: ["mallory"] }] }, calls);
     renderDomain();
-    expect(await screen.findByText("HardyOS Admins wasn't created by HardyOS")).toBeTruthy();
+    expect(await screen.findByText("HardyOS Admins wasn't created by HardlineOS")).toBeTruthy();
     expect(screen.getByText("mallory")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Create HardyOS Admins" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Use this group" }));
-    expect(await screen.findByText(/becomes a HardyOS administrator, with a root terminal/)).toBeTruthy();
+    expect(await screen.findByText(/becomes a HardlineOS administrator, with a root terminal/)).toBeTruthy();
     const buttons = screen.getAllByRole("button", { name: "Use this group" });
     fireEvent.click(buttons[buttons.length - 1]!);
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/domain/admins-group")).toBe(true));
     expect(calls.find((c) => c.method === "POST" && c.path === "/domain/admins-group")!.body).toEqual({ adopt: true });
-    await waitFor(() => expect(screen.queryByText("HardyOS Admins wasn't created by HardyOS")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("HardyOS Admins wasn't created by HardlineOS")).toBeNull());
   });
 
   it("names the recorded group by its SID after a rename", async () => {

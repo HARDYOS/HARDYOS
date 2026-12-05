@@ -53,7 +53,7 @@ func TestClusterAppRecheckAndHash(t *testing.T) {
 	if h, _ := e.m.clusterHash(ia); h == approved {
 		t.Fatal("the hash didn't change with the compose file")
 	}
-	// HardyOS's own cgroup slice passes, another one doesn't.
+	// HardlineOS's own cgroup slice passes, another one doesn't.
 	must(t, os.WriteFile(resolved, orig, 0o600))
 	r, err := ParseResolved(orig)
 	if err != nil {

@@ -1,7 +1,9 @@
-# HardyOS
+# HardlineOS
 
 A self-hosted NAS and server OS for family and friends: ZFS storage, a
 macOS-style web desktop, Docker apps, VMs, and one login for everything.
+It was called HardyOS before 0.5.0; internal names (`hardyd`, `hardyctl`,
+`/etc/hardyos`, the packages) keep the old name (decision 570).
 
 **Status:** Phase 0–1 (foundations and core OS) in progress. Not ready for real data.
 

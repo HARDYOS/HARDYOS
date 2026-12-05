@@ -174,7 +174,7 @@ func registerVMJobs(m *jobs.Manager, pc *priv.Client) {
 		if p.PasswordRef != "" {
 			pw, ok := jobSecrets.take(p.PasswordRef)
 			if !ok {
-				return nil, fmt.Errorf("the new password was lost (HardyOS restarted); enter it again")
+				return nil, fmt.Errorf("the new password was lost (HardlineOS restarted); enter it again")
 			}
 			args.Password = pw
 		}
@@ -352,7 +352,7 @@ func registerVMJobs(m *jobs.Manager, pc *priv.Client) {
 }
 
 // vmCreateJob makes a VM. accounts keeps the Sunshine account of a VM
-// with game streaming set up by HardyOS (nil: such VMs can't be made).
+// with game streaming set up by HardlineOS (nil: such VMs can't be made).
 func vmCreateJob(pc *priv.Client, accounts *streaming.Store) jobs.RunFunc {
 	return func(jc *jobs.Context) (any, error) {
 		var p vmCreateParams
@@ -363,7 +363,7 @@ func vmCreateJob(pc *priv.Client, accounts *streaming.Store) jobs.RunFunc {
 		if p.PasswordRef != "" {
 			pw, ok := jobSecrets.take(p.PasswordRef)
 			if !ok {
-				return nil, fmt.Errorf("the password for this VM was lost (HardyOS restarted); start again")
+				return nil, fmt.Errorf("the password for this VM was lost (HardlineOS restarted); start again")
 			}
 			password = pw
 		}

@@ -198,7 +198,7 @@ func (m *Manager) ReslotStreaming(ctx context.Context, a StreamingReslotArgs) (*
 	}
 	if !st.spec.Streaming.AllSlots {
 		unlock()
-		return nil, Problems{st.spec.Name + "'s game streaming was set up before HardyOS could give a VM other ports, so it can only use the standard ones"}
+		return nil, Problems{st.spec.Name + "'s game streaming was set up before HardlineOS could give a VM other ports, so it can only use the standard ones"}
 	}
 	all, err := m.all(ctx)
 	if err != nil {

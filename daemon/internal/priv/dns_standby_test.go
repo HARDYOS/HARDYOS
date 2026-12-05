@@ -44,7 +44,7 @@ func standbyDNS(t *testing.T) (*Server, *cftest.Server, *takeover) {
 // The NetBird standby's name (decision 424): one name in the token's zone,
 // adopted with the name typed and the Cloudflare token pasted again; only
 // during a take-over may dns.record.set point it here, and only at the
-// address root keeps; restore puts back what HardyOS changed, nothing else.
+// address root keeps; restore puts back what HardlineOS changed, nothing else.
 func TestStandbyNameAdoption(t *testing.T) {
 	s, cf, to := standbyDNS(t)
 	vpsA := cf.Add("example.net", cfdns.Record{Type: "A", Name: standbyName, Content: "198.51.100.10", TTL: 300})

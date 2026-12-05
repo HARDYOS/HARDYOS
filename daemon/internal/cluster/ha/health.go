@@ -176,7 +176,7 @@ func (a *Announcer) Announce(ctx context.Context) error {
 		return nil
 	}
 	_, err = a.Cluster.Propose(ctx, cluster.CmdMemberUpdate, body,
-		cluster.Actor{Kind: "system", Name: "HardyOS", Via: self.ID})
+		cluster.Actor{Kind: "system", Name: "HardlineOS", Via: self.ID})
 	return err
 }
 

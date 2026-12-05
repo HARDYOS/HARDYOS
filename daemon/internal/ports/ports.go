@@ -1,4 +1,4 @@
-// Package ports is the one list of the fixed ports HardyOS's own listeners
+// Package ports is the one list of the fixed ports HardlineOS's own listeners
 // and the services it runs use, so a clash between features is caught by a
 // test (ports_test.go) rather than on a server. Add every new fixed port
 // here and refer to it from its package: the tests also fail when a Go
@@ -66,7 +66,7 @@ const (
 	// 420-429): the netbird-standby app's own host ports, which the router
 	// forwards to (public TCP 80, TCP 443 and UDP 3478). Only that app may
 	// publish them (OwnedBy) and nothing reaches them from outside unless
-	// HardyOS has taken over (hardyd-priv's hardyos_nbstandby table).
+	// HardlineOS has taken over (hardyd-priv's hardyos_nbstandby table).
 	NetBirdStandbyHTTP  = 44620
 	NetBirdStandbyHTTPS = 44621
 	NetBirdStandbySTUN  = 44622 // UDP
@@ -154,7 +154,7 @@ func StreamingSlotOfBase(base int) (int, bool) {
 }
 
 // StreamingWebUIPorts are every slot's web UI port (the VM's firewall
-// keeps them to the HardyOS server, decision 401).
+// keeps them to the HardlineOS server, decision 401).
 func StreamingWebUIPorts() []int {
 	out := make([]int, 0, StreamingSlots)
 	for s := 0; s < StreamingSlots; s++ {
@@ -248,7 +248,7 @@ func TakenOutside(p int, r Range) bool {
 }
 
 // Fixed lists every single fixed port with its owner (the ranges are in
-// Ranges), including ports services HardyOS runs take that no Go code
+// Ranges), including ports services HardlineOS runs take that no Go code
 // listens on itself.
 var Fixed = map[string]int{
 	"http":                      HTTP,

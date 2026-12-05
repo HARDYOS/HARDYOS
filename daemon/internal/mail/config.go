@@ -1,9 +1,9 @@
-// Package mail is HardyOS's family mail server (docs/mail.md): Postfix
+// Package mail is HardlineOS's family mail server (docs/mail.md): Postfix
 // (SMTP), Dovecot (IMAP, LMTP, sign-in), Rspamd (spam, DKIM signing,
 // optional ClamAV) and Radicale (CalDAV/CardDAV) from Debian, configured by
-// HardyOS.
+// HardlineOS.
 //
-// The split follows the rest of HardyOS: hardyd keeps the settings, the
+// The split follows the rest of HardlineOS: hardyd keeps the settings, the
 // domains and the mailboxes in its database and decides what the server
 // should look like (RootConfig); hardyd-priv validates that again,
 // renders every configuration file itself (render.go) and runs the
@@ -32,7 +32,7 @@ func (e *ValidationError) Error() string { return e.Msg }
 
 func invalid(f string, a ...any) error { return &ValidationError{Msg: fmt.Sprintf(f, a...)} }
 
-// Ports HardyOS's mail server listens on (all from the port registry,
+// Ports HardlineOS's mail server listens on (all from the port registry,
 // internal/ports). The 10xxx ports take connections forwarded by the VPS
 // with the PROXY protocol (the client's real address); only the VPS's
 // NetBird address may reach them, through the NetBird interface (nftables),
@@ -103,8 +103,8 @@ const WebmailTokenPrefix = "hwm1."
 // VMailUser owns every mailbox on disk; Dovecot's mail processes run as it.
 const VMailUser = "hardyos-vmail"
 
-// NotifyLogin is the sign-in HardyOS's own notifications send with
-// (Control Panel › Notifications, the "HardyOS Mail" channel). Its password
+// NotifyLogin is the sign-in HardlineOS's own notifications send with
+// (Control Panel › Notifications, the "HardlineOS Mail" channel). Its password
 // is random, sealed in hardyd's database and checked by hardyd.
 const NotifyLogin = "hardyos-notify"
 
@@ -272,7 +272,7 @@ type RootConfig struct {
 	// StorageLimitMB caps <pool>/mail with a ZFS quota (0: worked out from
 	// the mailboxes' quotas and the pool's size, Root.storageLimit).
 	StorageLimitMB int `json:"storageLimitMb"`
-	// NotifyFrom is the one address HardyOS's notifications may send from
+	// NotifyFrom is the one address HardlineOS's notifications may send from
 	// (NotifyLogin): an address of its own, not a mailbox, alias or group;
 	// "" turns that sign-in off.
 	NotifyFrom string `json:"notifyFrom"`

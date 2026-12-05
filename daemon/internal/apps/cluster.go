@@ -130,7 +130,7 @@ func (m *Manager) ClusterStart(ctx context.Context, a ClusterStartArgs) error {
 
 // clusterRecheck runs the install's policy check on the stored resolved
 // compose file again, with the app's own manifest, ports and shares
-// (only HardyOS's own cgroup slice is taken out first: the check refuses
+// (only HardlineOS's own cgroup slice is taken out first: the check refuses
 // it from a package).
 func (m *Manager) clusterRecheck(ctx context.Context, ia *installedApp) error {
 	b, err := readStateFile(ia.meta(resolvedFile))

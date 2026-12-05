@@ -64,7 +64,7 @@ func Generate(names []string, ips []net.IP, now time.Time) (certPEM, keyPEM []by
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: cn, Organization: []string{"HardyOS"}},
+		Subject:               pkix.Name{CommonName: cn, Organization: []string{"HardlineOS"}},
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.Add(validity),
 		KeyUsage:              x509.KeyUsageDigitalSignature,

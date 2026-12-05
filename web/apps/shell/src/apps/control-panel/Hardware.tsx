@@ -21,7 +21,7 @@ export function Hardware() {
 
   return (
     <>
-      <PageHeader title="Hardware" subtitle={system.virtual ? "Running inside a virtual machine" : "What HardyOS detected on this machine"} />
+      <PageHeader title="Hardware" subtitle={system.virtual ? "Running inside a virtual machine" : "What HardlineOS detected on this machine"} />
       <div className="grid-4">
         <Stat label="Processor" value={<span style={{ fontSize: 14 }}>{system.cpu.model || "Unknown CPU"}</span>} sub={`${system.cpu.threads} threads`} />
         <Stat label="Memory" value={bytes(system.memory.totalBytes, 0)} sub={ecc === true ? "ECC" : ecc === false ? "Non-ECC" : "ECC unknown"} />

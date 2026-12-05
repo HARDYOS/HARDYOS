@@ -33,7 +33,7 @@ import (
 //   - the wildcard's ACME DNS-01 challenge record, exactly
 //     _acme-challenge.<base>, and its removal (only records root made);
 //   - one A, AAAA or CNAME record for a name strictly under the base (or
-//     *.<base>), only creating records or changing ones HardyOS made
+//     *.<base>), only creating records or changing ones HardlineOS made
 //     (dns.record.set, decision 454; registered for the NetBird standby,
 //     decision 424);
 //   - the NetBird standby's one name (dns.standby.*, decision 424): a name
@@ -331,7 +331,7 @@ func registerRecordSet(s *Server, d *dnsOps) {
 	})
 }
 
-// HostLabels are the names HardyOS itself serves under the base, whatever
+// HostLabels are the names HardlineOS itself serves under the base, whatever
 // is installed (decision 456).
 var HostLabels = []string{"sso", "files", "office", "photos", "mail"}
 
@@ -339,7 +339,7 @@ var HostLabels = []string{"sso", "files", "office", "photos", "mail"}
 // in this server's own DC. Root decides what may be published, never
 // hardyd: the base is the one root keeps with the Cloudflare token (a zone
 // for any other domain on the DC would take that domain over for the LAN),
-// the labels are HardyOS's own, the desktop's (one valid label) and the ids
+// the labels are HardlineOS's own, the desktop's (one valid label) and the ids
 // of apps with a web page in root's own apps state (apps), the address is
 // one of this server's, and a base that is its Cloudflare zone's apex gets
 // no zone of its own on the DC. Removing (no labels) needs none of that: it
@@ -415,7 +415,7 @@ func (d *dnsOps) load() (*dnsState, error) {
 	}
 	var st dnsState
 	if err := json.Unmarshal(b, &st); err != nil || st.V != 1 {
-		return nil, fmt.Errorf("%s isn't HardyOS's DNS state", d.path())
+		return nil, fmt.Errorf("%s isn't HardlineOS's DNS state", d.path())
 	}
 	return &st, nil
 }
@@ -673,7 +673,7 @@ func (d *dnsOps) cleanup(ctx context.Context, id string) (any, error) {
 		}
 		if !found {
 			// Only records root made for a challenge are ever deleted.
-			return nil, Errorf(CodeBadArgs, "no challenge record %s was made by HardyOS", id)
+			return nil, Errorf(CodeBadArgs, "no challenge record %s was made by HardlineOS", id)
 		}
 	}
 	cl, err := d.client(st)
@@ -749,9 +749,9 @@ func (d *dnsOps) setRecord(ctx context.Context, a DNSRecordSetArgs) (any, error)
 		}
 		mine := e.Comment == cfdns.Comment && ours[e.ID]
 		if !mine {
-			// Someone else's record (or one only claiming to be HardyOS's)
-			// holds the name: never changed or deleted by HardyOS.
-			return nil, Errorf(CodeFailed, "another record (%s) already uses %s in Cloudflare; HardyOS leaves it alone", clipType(e.Type), name)
+			// Someone else's record (or one only claiming to be HardlineOS's)
+			// holds the name: never changed or deleted by HardlineOS.
+			return nil, Errorf(CodeFailed, "another record (%s) already uses %s in Cloudflare; HardlineOS leaves it alone", clipType(e.Type), name)
 		}
 		if e.Type == typ && same == nil {
 			same = &existing[i]
@@ -763,7 +763,7 @@ func (d *dnsOps) setRecord(ctx context.Context, a DNSRecordSetArgs) (any, error)
 	want := cfdns.Record{Type: typ, Name: name, Content: content, TTL: ttl, Proxied: &no, Comment: cfdns.Comment}
 	if typ == "CNAME" || (same == nil && len(oursOther) > 0) {
 		// A CNAME stands alone, and a name changes type as a whole: drop
-		// HardyOS's records of other types first.
+		// HardlineOS's records of other types first.
 		for _, o := range oursOther {
 			if err := cl.Delete(ctx, st.ZoneID, o.ID); err != nil && !isNotFound(err) {
 				return nil, cfFailed(err)
@@ -962,7 +962,7 @@ func (d *dnsOps) adoptStandby(ctx context.Context, a DNSStandbyAdoptArgs) (any, 
 		return nil, err
 	}
 	if cfdns.Normalize(a.Confirm) != name {
-		return nil, Errorf(CodeBadArgs, "type the name (%s) to let HardyOS change its records", name)
+		return nil, Errorf(CodeBadArgs, "type the name (%s) to let HardlineOS change its records", name)
 	}
 	if d.takenOver() {
 		return nil, Errorf(CodeForbidden, "the NetBird standby has taken over: hand back first")
@@ -973,13 +973,13 @@ func (d *dnsOps) adoptStandby(ctx context.Context, a DNSStandbyAdoptArgs) (any, 
 		}
 	}
 	if st.Standby != nil {
-		// Adopting again could record HardyOS's own address as the
+		// Adopting again could record HardlineOS's own address as the
 		// "original": forget the old adoption first (after a hand-back).
-		return nil, Errorf(CodeBadArgs, "%s is already HardyOS's standby name: forget it first", st.Standby.Name)
+		return nil, Errorf(CodeBadArgs, "%s is already HardlineOS's standby name: forget it first", st.Standby.Name)
 	}
 	for _, r := range st.Records {
 		if r.Name == name {
-			return nil, Errorf(CodeBadArgs, "HardyOS already made a record for %s", name)
+			return nil, Errorf(CodeBadArgs, "HardlineOS already made a record for %s", name)
 		}
 	}
 	cl, err := d.client(st)
@@ -1019,9 +1019,9 @@ func (d *dnsOps) adoptStandby(ctx context.Context, a DNSStandbyAdoptArgs) (any, 
 }
 
 // restoreStandby puts the adopted records back as they were, and deletes
-// records HardyOS added at the name, but only while the standby has taken
+// records HardlineOS added at the name, but only while the standby has taken
 // over (the hand-back's step) and only records that still hold the address
-// HardyOS set: anything someone changed by hand since is left alone.
+// HardlineOS set: anything someone changed by hand since is left alone.
 func (d *dnsOps) restoreStandby(ctx context.Context) (any, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -1037,7 +1037,7 @@ func (d *dnsOps) restoreStandby(ctx context.Context) (any, error) {
 	if !ok || cur.Host != sb.Name {
 		return nil, Errorf(CodeForbidden, "the NetBird standby hasn't taken over %s", sb.Name)
 	}
-	// What HardyOS set is the bound address, whatever changed since.
+	// What HardlineOS set is the bound address, whatever changed since.
 	info := sb.Bound
 	ours := func(typ, content string) bool {
 		c := cfdns.Normalize(content)
@@ -1076,7 +1076,7 @@ func (d *dnsOps) restoreStandby(ctx context.Context) (any, error) {
 			adopted[made.ID] = true
 			res.Restored++
 		case cur.Type != r.Type || !ours(cur.Type, cur.Content):
-			res.Skipped = append(res.Skipped, fmt.Sprintf("%s %s now points at %s, not the address HardyOS set: left as it is", sb.Name, clipType(cur.Type), clipName(cur.Content)))
+			res.Skipped = append(res.Skipped, fmt.Sprintf("%s %s now points at %s, not the address HardlineOS set: left as it is", sb.Name, clipType(cur.Type), clipName(cur.Content)))
 		default:
 			if err := cl.Update(ctx, st.ZoneID, r.ID, rec); err != nil {
 				return nil, cfFailed(err)
@@ -1095,7 +1095,7 @@ func (d *dnsOps) restoreStandby(ctx context.Context) (any, error) {
 		}
 		if cur, exists := byID[r.ID]; exists {
 			if !ours(cur.Type, cur.Content) {
-				res.Skipped = append(res.Skipped, fmt.Sprintf("a record HardyOS added for %s was changed by hand: left as it is", sb.Name))
+				res.Skipped = append(res.Skipped, fmt.Sprintf("a record HardlineOS added for %s was changed by hand: left as it is", sb.Name))
 				continue
 			}
 			if err := cl.Delete(ctx, st.ZoneID, r.ID); err != nil && !isNotFound(err) {
@@ -1174,7 +1174,7 @@ func (d *dnsOps) sameToken(st *dnsState, pasted string) error {
 // setStandbyRecord points the standby name at this server during a take-over
 // (decision 424): only while root's standby has taken over that name, only to
 // the public address root keeps for it, A or AAAA. Every adopted (or
-// HardyOS-made) record of that type is changed; records of the other type
+// HardlineOS-made) record of that type is changed; records of the other type
 // are never deleted, and a name with someone else's record is refused.
 func (d *dnsOps) setStandbyRecord(ctx context.Context, st *dnsState, name, typ, content string, ttl int) (any, error) {
 	if typ != "A" && typ != "AAAA" {
@@ -1217,7 +1217,7 @@ func (d *dnsOps) setStandbyRecord(ctx context.Context, st *dnsState, name, typ, 
 			continue
 		}
 		if !mine[e.ID] {
-			return nil, Errorf(CodeFailed, "another record (%s) uses %s in Cloudflare; HardyOS leaves it alone", clipType(e.Type), name)
+			return nil, Errorf(CodeFailed, "another record (%s) uses %s in Cloudflare; HardlineOS leaves it alone", clipType(e.Type), name)
 		}
 		if e.Type == typ {
 			same = append(same, e)

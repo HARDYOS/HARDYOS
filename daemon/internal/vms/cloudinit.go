@@ -10,7 +10,7 @@ import (
 )
 
 // cloud-init's NoCloud data source: a small disc labelled "cidata" with
-// user-data and meta-data. HardyOS writes both as JSON (which is YAML), so
+// user-data and meta-data. HardlineOS writes both as JSON (which is YAML), so
 // nothing a person types can change their structure.
 
 // UserData builds the #cloud-config for a VM.

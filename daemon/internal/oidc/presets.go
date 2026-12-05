@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Preset is a ready-made client for an app HardyOS knows, with what to
+// Preset is a ready-made client for an app HardlineOS knows, with what to
 // paste where on the app's side. Values in Steps may hold {clientId},
 // {clientSecret} and {issuer}, which Control Panel fills in once the
 // client exists.
@@ -29,7 +29,7 @@ type PresetStep struct {
 	Value string `json:"value,omitempty"`
 }
 
-// DefaultNetBirdURL is the NetBird management address HardyOS offers first
+// DefaultNetBirdURL is the NetBird management address HardlineOS offers first
 // (the contract's default; Remote Access's join form uses the same).
 const DefaultNetBirdURL = "https://vpn.hardynetworks.net"
 
@@ -45,7 +45,7 @@ func Presets(netbirdURL string) []Preset {
 			ID:   "netbird",
 			Name: "NetBird",
 			Description: "Sign in to NetBird (its dashboard, the NetBird app on each device, and the sign-in in front of public apps on its reverse proxy) " +
-				"with your HardyOS account. HardyOS is added to NetBird's own identity provider as a Generic OIDC provider.",
+				"with your HardlineOS account. HardlineOS is added to NetBird's own identity provider as a Generic OIDC provider.",
 			Client: ClientSpec{
 				Name: "NetBird", Kind: KindConfidential, FirstParty: true, Preset: "netbird",
 				RedirectURIs:           []string{nb + "/oauth2/callback"},
@@ -55,25 +55,25 @@ func Presets(netbirdURL string) []Preset {
 			Steps: []PresetStep{
 				{Where: "NetBird dashboard (" + nb + "): Settings > Identity Providers > Add Identity Provider > Generic OIDC"},
 				{Where: "Add Identity Provider", Field: "Type", Value: "Generic OIDC"},
-				{Where: "Add Identity Provider", Field: "Name", Value: "HardyOS"},
+				{Where: "Add Identity Provider", Field: "Name", Value: "HardlineOS"},
 				{Where: "Add Identity Provider", Field: "Client ID", Value: "{clientId}"},
 				{Where: "Add Identity Provider", Field: "Client Secret", Value: "{clientSecret}"},
 				{Where: "Add Identity Provider", Field: "Issuer", Value: "{issuer}"},
-				{Where: "Click Save and keep the window open: NetBird shows a Redirect URL (" + nb + "/oauth2/callback/…). Paste it into HardyOS (below) so HardyOS accepts it."},
-				{Where: "Optional, to use HardyOS groups in NetBird: Settings > Groups", Field: "JWT group sync", Value: "On"},
+				{Where: "Click Save and keep the window open: NetBird shows a Redirect URL (" + nb + "/oauth2/callback/…). Paste it into HardlineOS (below) so HardlineOS accepts it."},
+				{Where: "Optional, to use HardlineOS groups in NetBird: Settings > Groups", Field: "JWT group sync", Value: "On"},
 				{Where: "Settings > Groups", Field: "JWT claim", Value: "groups"},
-				{Where: "Test: sign out of the dashboard and choose \"HardyOS\" on the sign-in page."},
+				{Where: "Test: sign out of the dashboard and choose \"HardlineOS\" on the sign-in page."},
 			},
 			Notes: []string{
-				"Groups arrive as DOMAIN\\group (HOME\\Family). Distribution groups on public services can then limit an app to a HardyOS group.",
-				"The sign-in in front of public apps on NetBird's reverse proxy uses NetBird's identity provider, so with this in place people choose HardyOS there too; nothing else is needed in HardyOS for it.",
+				"Groups arrive as DOMAIN\\group (HOME\\Family). Distribution groups on public services can then limit an app to a HardlineOS group.",
+				"The sign-in in front of public apps on NetBird's reverse proxy uses NetBird's identity provider, so with this in place people choose HardlineOS there too; nothing else is needed in HardlineOS for it.",
 				"Accounts without an email address in Domain > Users get name@domain as their address, marked unverified.",
 			},
 		},
 		{
 			ID:   "netbird-proxy",
-			Name: "NetBird reverse proxy SSO (HardyOS as NetBird's only identity provider)",
-			Description: "Only when NetBird runs without its built-in identity provider and uses HardyOS for everything: the dashboard, the NetBird app " +
+			Name: "NetBird reverse proxy SSO (HardlineOS as NetBird's only identity provider)",
+			Description: "Only when NetBird runs without its built-in identity provider and uses HardlineOS for everything: the dashboard, the NetBird app " +
 				"(PKCE on http://localhost:53000) and the reverse proxy's SSO callback all use this one public client. With NetBird's built-in identity " +
 				"provider use the NetBird preset instead: its reverse proxy SSO then works with no client of its own.",
 			Client: ClientSpec{
@@ -97,9 +97,9 @@ func Presets(netbirdURL string) []Preset {
 				{Where: "Restart management: docker compose restart management"},
 			},
 			Notes: []string{
-				"HardyOS issues JWT access tokens with aud = the client ID and a groups claim, as NetBird's management expects.",
-				"HardyOS has no device-code flow and no user-management API for NetBird: device sign-in uses PKCE in the browser, and NetBird can't list HardyOS accounts before they first sign in.",
-				"Every service on the proxy with SSO turned on then sends people to HardyOS; distribution groups limit who gets in.",
+				"HardlineOS issues JWT access tokens with aud = the client ID and a groups claim, as NetBird's management expects.",
+				"HardlineOS has no device-code flow and no user-management API for NetBird: device sign-in uses PKCE in the browser, and NetBird can't list HardlineOS accounts before they first sign in.",
+				"Every service on the proxy with SSO turned on then sends people to HardlineOS; distribution groups limit who gets in.",
 			},
 		},
 	}

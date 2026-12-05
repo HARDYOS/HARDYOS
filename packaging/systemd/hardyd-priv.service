@@ -1,5 +1,5 @@
 [Unit]
-Description=HardyOS privileged helper
+Description=HardlineOS privileged helper
 Documentation=https://github.com/HARDYOS/HARDYOS
 After=local-fs.target zfs-mount.service
 # Before networking: a settings restore applied at start-up writes the network

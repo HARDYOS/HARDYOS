@@ -1,4 +1,4 @@
-// Package replication is hardyd's side of replication between HardyOS
+// Package replication is hardyd's side of replication between HardlineOS
 // servers: pairing (one-time codes, pinned keys), replication tasks and
 // their schedule, the HTTPS transport (mutual TLS between two hardyds)
 // that carries zfs send streams from hardyd-priv on one server to

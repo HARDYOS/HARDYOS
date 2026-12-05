@@ -22,11 +22,11 @@ export function Widgets({ user }: { user: User }) {
     <aside className="widgets" aria-label="Widgets">
       <div className="widget glass">
         <div className="widget__row">
-          <span className="widget__title">{info.data?.hostname ?? "HardyOS"}</span>
+          <span className="widget__title">{info.data?.hostname ?? "HardlineOS"}</span>
           <Badge tone="good">Healthy</Badge>
         </div>
         <div className="widget__row widget__muted">
-          <span>HardyOS {info.data?.version ?? ""}</span>
+          <span>HardlineOS {info.data?.version ?? ""}</span>
           <span>Up {duration(info.data?.uptimeSecs)}</span>
         </div>
       </div>

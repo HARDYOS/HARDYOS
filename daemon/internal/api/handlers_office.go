@@ -671,7 +671,7 @@ func fontsChoice(id string) map[string]apps.ShareChoice {
 }
 
 // runOfficeEnable installs the Document Server app from the catalog (or
-// reconfigures it) with HardyOS's secret, starts it and waits until it
+// reconfigures it) with HardlineOS's secret, starts it and waits until it
 // answers.
 func (s *Server) runOfficeEnable(jc *jobs.Context) (any, error) {
 	var p officeEnableParams
@@ -1068,7 +1068,7 @@ func (rt *officeRuntime) serveDesktopEditor(w http.ResponseWriter, r *http.Reque
 			tok, ok = d, d != ""
 		}
 		if !ok || hashSecret(tok) != t.sessHash {
-			office.ServeMessage(w, http.StatusForbidden, "Open the document again", "Open documents from the HardyOS desktop you're signed in to.", "")
+			office.ServeMessage(w, http.StatusForbidden, "Open the document again", "Open documents from the HardlineOS desktop you're signed in to.", "")
 			return
 		}
 		if _, err := rt.s.peekSession(r.Context(), tok); err != nil {

@@ -1,7 +1,7 @@
 package api
 
 // Sign-in at the app gateway: each published app host is a redirect URI
-// of one OIDC client of HardyOS's own sign-in provider (internal/oidc,
+// of one OIDC client of HardlineOS's own sign-in provider (internal/oidc,
 // kept with Clients.Ensure). A browser without a session on the app host
 // goes through the provider at https://sso.<base> (public, so it works
 // for people without NetBird, while the desktop stays NetBird-only) with
@@ -45,9 +45,9 @@ type gatewayClient struct {
 }
 
 // ensureClient keeps the provider's client for the gateway with one
-// redirect URI per app host that asks for a HardyOS sign-in, and none when
+// redirect URI per app host that asks for a HardlineOS sign-in, and none when
 // no app does (stale addresses don't stay redirect URIs). Changes are
-// audited as HardyOS's own.
+// audited as HardlineOS's own.
 func (rt *remoteRuntime) ensureClient(ctx context.Context, hosts []string) {
 	s := rt.s
 	if s.oidc == nil {
@@ -74,20 +74,20 @@ func (rt *remoteRuntime) ensureClient(ctx context.Context, hosts []string) {
 		s.log.Warn("app gateway sign-in client", "err", err)
 		return
 	}
-	id, secret, err := s.oidc.Clients.Ensure(ctx, gatewayClientKey, "HardyOS app gateway", uris, nil)
+	id, secret, err := s.oidc.Clients.Ensure(ctx, gatewayClientKey, "HardlineOS app gateway", uris, nil)
 	if err != nil {
 		s.log.Warn("app gateway sign-in client", "err", err)
 		return
 	}
 	switch {
 	case before == nil:
-		s.recordSystem(ctx, "oidc.client.create", "HardyOS app gateway ("+id+")", "kept by Remote Access; redirects "+strings.Join(uris, " "))
+		s.recordSystem(ctx, "oidc.client.create", "HardlineOS app gateway ("+id+")", "kept by Remote Access; redirects "+strings.Join(uris, " "))
 	default:
 		old := slices.Clone(before.RedirectURIs)
 		slices.Sort(old)
 		if !slices.Equal(old, uris) {
 			added, removed := diffLists(old, uris)
-			s.recordSystem(ctx, "oidc.client.update", "HardyOS app gateway ("+id+")",
+			s.recordSystem(ctx, "oidc.client.update", "HardlineOS app gateway ("+id+")",
 				"kept by Remote Access; redirects added: "+strings.Join(added, " ")+"; removed: "+strings.Join(removed, " "))
 		}
 	}
@@ -140,16 +140,16 @@ func pkceChallenge(verifier string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-// gatewayStart sends a browser without a session to HardyOS's sign-in.
+// gatewayStart sends a browser without a session to HardlineOS's sign-in.
 func (rt *remoteRuntime) gatewayStart(w http.ResponseWriter, r *http.Request, route *gwRoute) {
 	if !isNavigation(r) {
-		proxyPage(w, http.StatusUnauthorized, "Sign in to HardyOS first", "Open this app at its address in a browser.")
+		proxyPage(w, http.StatusUnauthorized, "Sign in to HardlineOS first", "Open this app at its address in a browser.")
 		return
 	}
 	s, c := rt.s, rt.gatewayClient()
 	if s.oidc == nil || c == nil {
-		proxyPage(w, http.StatusServiceUnavailable, "HardyOS sign-in isn't ready",
-			"Apps sign in through HardyOS's sign-in provider (Control Panel › Sign-in). Try again in a minute.")
+		proxyPage(w, http.StatusServiceUnavailable, "HardlineOS sign-in isn't ready",
+			"Apps sign in through HardlineOS's sign-in provider (Control Panel › Sign-in). Try again in a minute.")
 		return
 	}
 	state, verifier, nonce := randomToken(), randomToken(), randomToken()
@@ -221,12 +221,12 @@ func (rt *remoteRuntime) gatewayCallback(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if e := q.Get("error"); e != "" {
-		proxyPage(w, http.StatusForbidden, "Not signed in", "HardyOS sign-in answered: "+e+".")
+		proxyPage(w, http.StatusForbidden, "Not signed in", "HardlineOS sign-in answered: "+e+".")
 		return
 	}
 	cl := rt.gatewayClient()
 	if cl == nil || s.oidc == nil {
-		proxyPage(w, http.StatusServiceUnavailable, "HardyOS sign-in isn't ready", "Try again in a minute.")
+		proxyPage(w, http.StatusServiceUnavailable, "HardlineOS sign-in isn't ready", "Try again in a minute.")
 		return
 	}
 	sub, grant, err := rt.exchange(r.Context(), cl, q.Get("code"), "https://"+route.host+gatewayCallbackPath, t.verifier, t.nonce)
@@ -237,7 +237,7 @@ func (rt *remoteRuntime) gatewayCallback(w http.ResponseWriter, r *http.Request,
 	}
 	u, err := s.oidc.UserForSubject(r.Context(), sub)
 	if err != nil {
-		proxyPage(w, http.StatusForbidden, "You can't sign in here", "Your account can't use HardyOS sign-in.")
+		proxyPage(w, http.StatusForbidden, "You can't sign in here", "Your account can't use HardlineOS sign-in.")
 		return
 	}
 	if may, err := s.mayUse(r.Context(), "", u, route.appID); err != nil || !may {

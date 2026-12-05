@@ -65,7 +65,7 @@ export function UPS() {
     <>
       <PageHeader
         title="UPS"
-        subtitle="A battery backup keeps the server on through short power cuts and shuts it down cleanly before the battery runs out. HardyOS uses NUT (Network UPS Tools)."
+        subtitle="A battery backup keeps the server on through short power cuts and shuts it down cleanly before the battery runs out. HardlineOS uses NUT (Network UPS Tools)."
         actions={
           <Button variant="primary" disabled={!draft} busy={save.isPending || !!running} onClick={() => save.mutate(cfg)}>
             Save and apply
@@ -169,7 +169,7 @@ export function UPS() {
               </div>
               <Toggle
                 label="Share this UPS with other servers"
-                description="Other HardyOS servers on the same UPS watch it over the network (port 3493) and shut down first when the battery runs low."
+                description="Other HardlineOS servers on the same UPS watch it over the network (port 3493) and shut down first when the battery runs low."
                 checked={!!cfg.serveNetwork}
                 onChange={(on) => edit({ serveNetwork: on })}
               />

@@ -22,7 +22,7 @@ type limitEntry struct {
 	lockedUntil time.Time
 }
 
-// NewLoginLimiter returns a limiter with HardyOS defaults: 5 failures in 15
+// NewLoginLimiter returns a limiter with HardlineOS defaults: 5 failures in 15
 // minutes locks the key for 15 minutes.
 func NewLoginLimiter() *LoginLimiter {
 	return &LoginLimiter{MaxFailures: 5, Window: 15 * time.Minute, Lockout: 15 * time.Minute}
@@ -115,7 +115,7 @@ func (l *LoginLimiter) Succeed(key string) {
 // DelayLimiter slows failed sign-ins down instead of locking a key out: the
 // first Free failures within Window cost nothing, each one after that
 // doubles the wait before the next attempt (1 s, 2 s, 4 s, ...) up to
-// MaxDelay. It is for sign-ins from the internet (HardyOS sign-in through
+// MaxDelay. It is for sign-ins from the internet (HardlineOS sign-in through
 // the app gateway), where a hard lockout would let any stranger lock a
 // family member out by typing their name: the attacker gets a few guesses
 // an hour, the person still gets in after a short wait.
@@ -135,7 +135,7 @@ type delayEntry struct {
 	next     time.Time
 }
 
-// NewDelayLimiter returns a limiter with HardyOS's defaults: 3 free
+// NewDelayLimiter returns a limiter with HardlineOS's defaults: 3 free
 // failures, then 1 s doubling up to 2 minutes; a key forgets its failures
 // an hour after the last one.
 func NewDelayLimiter() *DelayLimiter {

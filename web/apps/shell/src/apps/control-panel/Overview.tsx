@@ -8,6 +8,15 @@ import { useShell } from "../../shell";
 import { Alert, Button, Card, PageHeader, Stat } from "../../ui";
 import { JobProgress } from "../shared";
 
+/**
+ * The base system from os-release's PRETTY_NAME. Images since 0.5.0 say
+ * "HardlineOS on Debian GNU/Linux 13 (trixie)" (decision 570); the product
+ * and version are already in the subtitle, so only the base is shown.
+ */
+export function baseOS(prettyName: string | undefined): string | undefined {
+  return prettyName?.replace(/^HardlineOS on /, "");
+}
+
 export function Overview({ onNavigate }: { onNavigate: (section: string) => void }) {
   const { openApp } = useShell();
   const info = useSystemInfo();
@@ -28,7 +37,7 @@ export function Overview({ onNavigate }: { onNavigate: (section: string) => void
     <>
       <PageHeader
         title="Overview"
-        subtitle={info.data ? `${info.data.hostname} · HardyOS ${info.data.version} · ${info.data.os || "Debian"}` : "Loading…"}
+        subtitle={info.data ? `${info.data.hostname} · HardlineOS ${info.data.version} · ${baseOS(info.data.os) || "Debian"}` : "Loading…"}
       />
       <div className="grid-3">
         <Stat label="System" value="Healthy" tone="good" sub={info.data ? `Up ${duration(info.data.uptimeSecs)}` : undefined} />
@@ -38,7 +47,7 @@ export function Overview({ onNavigate }: { onNavigate: (section: string) => void
           tone={poolList.length === 0 ? "neutral" : unhealthy.length ? "warn" : "good"}
           sub={poolList.length === 0 ? "Create one in Storage Manager" : undefined}
         />
-        <Stat label="Kernel" value={<span className="mono" style={{ fontSize: 14 }}>{info.data?.kernel ?? "…"}</span>} sub={info.data?.os} />
+        <Stat label="Kernel" value={<span className="mono" style={{ fontSize: 14 }}>{info.data?.kernel ?? "…"}</span>} sub={baseOS(info.data?.os)} />
       </div>
 
       {advisories.length > 0 && (

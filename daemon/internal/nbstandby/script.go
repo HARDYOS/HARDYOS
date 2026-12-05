@@ -8,7 +8,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// The VPS side (decision 421). HardyOS never runs a command of its choosing
+// The VPS side (decision 421). HardlineOS never runs a command of its choosing
 // on the VPS: its one key is installed with `restrict` and a forced command
 // that accepts exactly the verbs below (anything else, including what the
 // client asks for, is refused), runs as the unprivileged user
@@ -27,7 +27,7 @@ const (
 	VerbUnfence = "unfence"
 )
 
-// VPSUser is the account HardyOS's key may log in as.
+// VPSUser is the account HardlineOS's key may log in as.
 const VPSUser = "hardyos-standby"
 
 // Restore uploads carry these entries (the standby's databases with their
@@ -39,7 +39,7 @@ var restoreEntries = []string{"SHA256SUMS", "GENERATION", "VERSION", "data/store
 type ScriptSetup struct {
 	Hostname  string // the NetBird server's name (vpn.example.net)
 	PublicKey string // root's public key, authorized_keys format
-	// From are the addresses (or prefixes) HardyOS connects from; empty
+	// From are the addresses (or prefixes) HardlineOS connects from; empty
 	// means no from= restriction (the key alone).
 	From []string
 }
@@ -51,7 +51,7 @@ func (s ScriptSetup) Validate() error {
 	}
 	pk, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(s.PublicKey))
 	if err != nil || len(strings.TrimSpace(string(rest))) > 0 || pk.Type() != ssh.KeyAlgoED25519 {
-		return errors.New("HardyOS hasn't made its SSH key yet")
+		return errors.New("HardlineOS hasn't made its SSH key yet")
 	}
 	return s.validateFrom()
 }
@@ -62,7 +62,7 @@ func (s ScriptSetup) Validate() error {
 func (s ScriptSetup) keyLine() (string, error) {
 	pk, _, _, _, err := ssh.ParseAuthorizedKey([]byte(s.PublicKey))
 	if err != nil || pk.Type() != ssh.KeyAlgoED25519 || strings.ContainsAny(strings.TrimRight(s.PublicKey, "\n"), "\r\n\x00") {
-		return "", errors.New("HardyOS hasn't made its SSH key yet")
+		return "", errors.New("HardlineOS hasn't made its SSH key yet")
 	}
 	from, err := CanonicalFrom(s.From)
 	if err != nil {

@@ -17,7 +17,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/mail/manage"
 )
 
-// Decision 302: Roundcube's own sign-in form is refused by HardyOS's
+// Decision 302: Roundcube's own sign-in form is refused by HardlineOS's
 // proxies, and the gateway never passes a client's credentials to it.
 func TestWebmailFormAndGatewayCredentials(t *testing.T) {
 	for _, c := range []struct {

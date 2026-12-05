@@ -1,4 +1,4 @@
-/* HardyOS design tokens. Matches the desktop mockups: dark glass, one blue accent. */
+/* HardlineOS design tokens. Matches the desktop mockups: dark glass, one blue accent. */
 :root {
   color-scheme: dark;
   --hos-font-sans: "Plus Jakarta Sans", system-ui, sans-serif;

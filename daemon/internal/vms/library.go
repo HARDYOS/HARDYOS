@@ -173,7 +173,7 @@ func (m *Manager) StartDownload(ctx context.Context, a DownloadArgs) (*Task, err
 		return nil, err
 	}
 	if m.catalogNames()[name] {
-		return nil, Problems{fmt.Sprintf("%s is a verified image HardyOS gets itself (pick its template); save the download under another name", name)}
+		return nil, Problems{fmt.Sprintf("%s is a verified image HardlineOS gets itself (pick its template); save the download under another name", name)}
 	}
 	sum := strings.ToLower(strings.TrimSpace(a.SHA256))
 	if sum != "" {
@@ -626,7 +626,7 @@ func (m *Manager) TaskStatus(a TaskArgs) (*Task, error) {
 	if t := m.tasks.get(a.ID); t != nil {
 		return t, nil
 	}
-	return nil, Problems{"that download or import isn't known (HardyOS restarted?)"}
+	return nil, Problems{"that download or import isn't known (HardlineOS restarted?)"}
 }
 
 // ---- the library as a shared folder ---------------------------------------

@@ -1,4 +1,4 @@
-// Package notify is HardyOS's notification system: the desktop's
+// Package notify is HardlineOS's notification system: the desktop's
 // notification center (Center), and the dispatcher (Dispatcher) that takes
 // every Event, routes it by kind and severity to the desktop and to
 // channels (Discord, Slack, Teams, webhooks, email over SMTP, Amazon SES),

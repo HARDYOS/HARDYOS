@@ -22,7 +22,7 @@ func (m *Manager) Provision(ctx context.Context, a ProvisionArgs) (*Config, erro
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.Available() {
-		return nil, invalid("this HardyOS build doesn't include the domain controller")
+		return nil, invalid("this HardlineOS build doesn't include the domain controller")
 	}
 	if c, err := m.Load(); err != nil {
 		return nil, err

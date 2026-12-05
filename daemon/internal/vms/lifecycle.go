@@ -225,7 +225,7 @@ func (m *Manager) startStored(ctx context.Context, st *stored) (*Result, error) 
 		return nil, err
 	}
 	if s.NeedsFilter() && !m.hasFilter(ctx) {
-		return nil, Problems{"the network filter that stops VMs on the home network from using other computers' addresses (libvirt's clean-traffic) isn't installed; turn on \"allow address spoofing\" for the VM's network cards, or reinstall HardyOS's virtualization packages"}
+		return nil, Problems{"the network filter that stops VMs on the home network from using other computers' addresses (libvirt's clean-traffic) isn't installed; turn on \"allow address spoofing\" for the VM's network cards, or reinstall HardlineOS's virtualization packages"}
 	}
 	if s.NeedsFilter() {
 		if err := m.ensureFilter(ctx); err != nil {
@@ -447,7 +447,7 @@ func (m *Manager) verifyMedia(ctx context.Context, s *Spec) error {
 }
 
 // nfsDiscs: NFS clients can do anything with files (their root isn't
-// checked by HardyOS), so VMs don't use discs from a folder shared so.
+// checked by HardlineOS), so VMs don't use discs from a folder shared so.
 const nfsDiscs = "the ISOs shared folder is shared over NFS; turn NFS off for it (Control Panel > Shared folders) to use its discs in VMs"
 
 // allowBridged makes sure bridged VM traffic is forwarded: Docker sets

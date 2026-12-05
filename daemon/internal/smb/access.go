@@ -19,7 +19,7 @@ const (
 // shareLists is how a shared folder's access rules read in smb.conf.
 type shareLists struct {
 	Valid, Read, Write, Invalid []string
-	// Skipped are rules that can't apply here (a HardyOS account or another
+	// Skipped are rules that can't apply here (a HardlineOS account or another
 	// domain's name).
 	Skipped []string
 }

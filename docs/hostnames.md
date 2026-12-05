@@ -6,7 +6,7 @@ domain, with a certificate every browser trusts:
 | Address | Opens |
 | --- | --- |
 | `https://nas.home.example.net` | the desktop (its name from Remote Access) |
-| `https://sso.home.example.net` | HardyOS sign-in |
+| `https://sso.home.example.net` | HardlineOS sign-in |
 | `https://files.home.example.net` | share links |
 | `https://office.home.example.net` | the office editor |
 | `https://photos.home.example.net` | Photos (Immich) |
@@ -20,7 +20,7 @@ site (see [apps.md](apps.md)).
 
 Cookies are mostly apart too, but not completely: the names are all under
 one domain, so a script on one app's name can still write a cookie for the
-whole base ("cookie tossing"). HardyOS learns which cookie names each app's
+whole base ("cookie tossing"). HardlineOS learns which cookie names each app's
 own server sets and drops cookies another app set that this one never does,
 and drops any cookie name that arrives twice. A tossed cookie with a name
 only the target app itself uses can still reach it; install only apps you
@@ -35,9 +35,9 @@ trust with each other's sign-ins.
    Nothing else. The zone must be active (its nameservers moved to
    Cloudflare).
 2. Paste it with the base domain (Remote Access's, if you set one there).
-   HardyOS checks it with Cloudflare. Only the system's root helper keeps
+   HardlineOS checks it with Cloudflare. Only the system's root helper keeps
    it, encrypted; the desktop never shows it again ("set, last verified").
-3. Turn on **Use hostnames**. HardyOS gets a `*.<base>` certificate from
+3. Turn on **Use hostnames**. HardlineOS gets a `*.<base>` certificate from
    Let's Encrypt by adding a temporary `_acme-challenge` record in
    Cloudflare (about a minute), and renews it by itself 30 days before it
    expires. **Test certificate** uses Let's Encrypt's staging server while
@@ -52,7 +52,7 @@ Public DNS sends `*.<base>` to NetBird's reverse proxy (Remote Access), which
 only has what you published. At home, devices should go straight to this
 server. Choose one:
 
-- **This server's domain controller.** If HardyOS runs your domain
+- **This server's domain controller.** If HardlineOS runs your domain
   (Control Panel › Domain) and devices use it for DNS, **Add the names**
    puts an A record for each name in its DNS (in the domain's own zone if the
   base domain is the domain or inside it, otherwise in a new zone for the
@@ -60,10 +60,10 @@ server. Choose one:
   home). That new zone is refused when the base domain is a whole
   Cloudflare zone (`example.net` itself): it would hide all of that
   domain's other public records at home, so use a base under it
-  (`home.example.net`). Only HardyOS's own names, the desktop's and
+  (`home.example.net`). Only HardlineOS's own names, the desktop's and
   installed apps' are added; `wpad`, `isatap` and names a computer or
   service in the domain uses never are, and names another record already
-  uses are left alone. **Remove them** removes only what HardyOS added,
+  uses are left alone. **Remove them** removes only what HardlineOS added,
   and the zone it made; it works after the token was forgotten too.
 - **Your router.** Add the listed records as local DNS entries (Pi-hole,
   OpenWrt and dnsmasq take the `address=/name/ip` lines shown).

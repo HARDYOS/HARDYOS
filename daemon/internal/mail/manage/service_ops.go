@@ -290,7 +290,7 @@ func (s *Service) CheckVPSNow(ctx context.Context) ([]mail.VPSCheck, error) {
 // ---- notifications through this server ----
 
 // NotifyPassword returns (making it first) the notification sign-in's
-// password, for the "HardyOS Mail" notification channel.
+// password, for the "HardlineOS Mail" notification channel.
 func (s *Service) NotifyPassword(ctx context.Context) (string, error) {
 	return s.Store.EnsureSecret(ctx, SecretNotify)
 }

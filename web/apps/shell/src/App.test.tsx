@@ -73,7 +73,7 @@ describe("App", () => {
       ...desktopRoutes,
     });
     renderApp();
-    expect(await screen.findByText("Welcome to HardyOS")).toBeTruthy();
+    expect(await screen.findByText("Welcome to HardlineOS")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "cade" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "supersecret1" } });
     fireEvent.change(screen.getByLabelText("Repeat password"), { target: { value: "supersecret1" } });
@@ -193,7 +193,7 @@ describe("App", () => {
     expect(dock.textContent).toContain("Resource Monitor");
   });
 
-  it("offers domain sign-in and keeps domain users away from the HardyOS password", async () => {
+  it("offers domain sign-in and keeps domain users away from the HardlineOS password", async () => {
     let signedIn = false;
     let loginBody: Record<string, unknown> | null = null;
     const alice = {
@@ -254,7 +254,7 @@ describe("App", () => {
       }),
       "POST /installer/install": (req) => {
         void req.clone().json().then((b) => (installBody = b as Record<string, unknown>));
-        job = { id: "j1", kind: "system.install", title: "Install HardyOS", state: "running", progress: 20, message: "Copying HardyOS onto the boot disks",
+        job = { id: "j1", kind: "system.install", title: "Install HardlineOS", state: "running", progress: 20, message: "Copying HardlineOS onto the boot disks",
           error: "", params: {}, result: {}, createdBy: null, createdAt: new Date().toISOString(), startedAt: new Date().toISOString(), finishedAt: null };
         return { status: 202, body: job };
       },
@@ -265,7 +265,7 @@ describe("App", () => {
     expect((screen.getByLabelText("Installer code") as HTMLInputElement).value).toBe("K7QM-4TXP");
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
-    expect(await screen.findByText("Install HardyOS 0.1.0")).toBeTruthy();
+    expect(await screen.findByText("Install HardlineOS 0.1.0")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
     // A fresh server by default (no restore from a cloud backup).
@@ -296,7 +296,7 @@ describe("App", () => {
     await waitFor(() => expect(install.disabled).toBe(false));
     fireEvent.click(install);
 
-    expect(await screen.findByText("Installing HardyOS")).toBeTruthy();
+    expect(await screen.findByText("Installing HardlineOS")).toBeTruthy();
     await waitFor(() => expect(installBody).not.toBeNull());
     expect(installBody).toMatchObject({
       plan: { disks: ["/dev/disk/by-id/ata-sdb", "/dev/disk/by-id/ata-sdc"], hostname: "nas", network: { mode: "dhcp" } },

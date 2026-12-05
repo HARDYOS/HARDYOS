@@ -583,7 +583,7 @@ func (r *Root) lockConfigFS() error {
 // auto-detected type, and these parsers stay out of its kernel).
 const FSBlacklistFile = "/etc/modprobe.d/hardyos-cluster-storage.conf"
 
-// blacklistedFS are file systems no HardyOS storage node uses.
+// blacklistedFS are file systems no HardlineOS storage node uses.
 var blacklistedFS = []string{"adfs", "affs", "befs", "bfs", "cramfs", "efs", "erofs", "f2fs", "freevxfs", "gfs2", "hfs", "hfsplus",
 	"hpfs", "jffs2", "jfs", "minix", "nilfs2", "ocfs2", "omfs", "qnx4", "qnx6", "reiserfs", "romfs", "sysv", "udf", "ufs"}
 

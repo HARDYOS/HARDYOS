@@ -230,7 +230,7 @@ func (s *Service) watch(ctx context.Context) {
 			if c != nil && c.Halted() != nil && !halted {
 				halted = true
 				s.alert(ctx, "cluster.halted", notify.SeverityCritical, "This server stopped following the cluster",
-					c.Halted().Error()+" Update HardyOS on this server.")
+					c.Halted().Error()+" Update HardlineOS on this server.")
 			}
 			quorate, since = true, time.Now()
 			continue

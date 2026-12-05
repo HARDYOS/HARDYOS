@@ -98,7 +98,7 @@ func (Storage) Types() []cluster.CommandType {
 
 // Signers implements cluster.Applier: acknowledgements, fences and layout
 // changes come only from the storage node (it is the one that acted);
-// shares and app ids from any HardyOS member.
+// shares and app ids from any HardlineOS member.
 func (Storage) Signers(t cluster.CommandType) []cluster.Role {
 	switch t {
 	case cluster.CmdStorageApplied, cluster.CmdStorageFenced, cluster.CmdStorageUnfence, cluster.CmdStorageLayout,

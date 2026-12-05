@@ -76,7 +76,7 @@ func takeSettings(settings map[string]string, ref, what string) (map[string]stri
 	}
 	raw, ok := jobSecrets.take(ref)
 	if !ok {
-		return nil, fmt.Errorf("the passwords for this %s were lost (HardyOS restarted); start again", what)
+		return nil, fmt.Errorf("the passwords for this %s were lost (HardlineOS restarted); start again", what)
 	}
 	var secret map[string]string
 	if err := json.Unmarshal([]byte(raw), &secret); err != nil {
@@ -420,7 +420,7 @@ func (s *Server) appStore() *appstore.Store {
 type AppsOverview struct {
 	apps.Overview
 	// Updates maps an installed app's id to the newer version in the catalog
-	// it came from (HardyOS's own or an imported one).
+	// it came from (HardlineOS's own or an imported one).
 	Updates map[string]string `json:"updates"`
 	// Published maps apps published through NetBird's reverse proxy to
 	// their addresses (https://<app>.<base>/).
@@ -690,7 +690,7 @@ type AppInstallRequest struct {
 	// Shares: the shared folder (and subfolder) for each of the app's shares.
 	Shares map[string]apps.ShareChoice `json:"shares,omitempty"`
 	// Grants are extra permissions an administrator ticked for an app that
-	// isn't from HardyOS's catalog; each is audited.
+	// isn't from HardlineOS's catalog; each is audited.
 	Grants []string     `json:"grants,omitempty"`
 	Limits *apps.Limits `json:"limits,omitempty"`
 	// Access is who may use the app; empty or omitted = everyone.
@@ -846,14 +846,14 @@ func checkShares(p *apps.Problems, mf apps.Manifest, shares map[string]apps.Shar
 	}
 }
 
-// checkGrants checks extra permissions: only for apps not from HardyOS's
+// checkGrants checks extra permissions: only for apps not from HardlineOS's
 // catalog, and only ones the package asks for.
 func checkGrants(p *apps.Problems, mf apps.Manifest, source apps.Source, grants []string) {
 	if len(grants) == 0 {
 		return
 	}
 	if source.Trusted() {
-		*p = append(*p, "apps from HardyOS's catalog get the permissions they declare; there's nothing to tick")
+		*p = append(*p, "apps from HardlineOS's catalog get the permissions they declare; there's nothing to tick")
 		return
 	}
 	asked := map[string]bool{}
@@ -884,7 +884,7 @@ func checkLimits(p *apps.Problems, l *apps.Limits) {
 	}
 }
 
-// checkLocalUsers makes sure HardyOS user names in an access list exist.
+// checkLocalUsers makes sure HardlineOS user names in an access list exist.
 func (s *Server) checkAccess(ctx context.Context, p *apps.Problems, in []appstore.Principal) []appstore.Principal {
 	list, err := appstore.NormalizePrincipals(in)
 	if err != nil {
@@ -894,7 +894,7 @@ func (s *Server) checkAccess(ctx context.Context, p *apps.Problems, in []appstor
 	for _, pr := range list {
 		if pr.Kind == appstore.KindUser && !pr.Domain() {
 			if _, err := s.users.GetByName(ctx, pr.Name); err != nil {
-				*p = append(*p, fmt.Sprintf("there's no HardyOS user called %s", pr.Name))
+				*p = append(*p, fmt.Sprintf("there's no HardlineOS user called %s", pr.Name))
 			}
 		}
 	}
@@ -914,7 +914,7 @@ func (s *Server) handleAppInstall(w http.ResponseWriter, r *http.Request, u *aut
 	}
 	mf := pkg.Manifest
 	if mf.ID == office.AppID {
-		// Its secret is HardyOS's to set (decision 250).
+		// Its secret is HardlineOS's to set (decision 250).
 		writeError(w, http.StatusConflict, "managed_app", "the Document Server is installed by turning the office suite on in Control Panel › Office")
 		return
 	}
@@ -1037,7 +1037,7 @@ func (s *Server) installedApp(w http.ResponseWriter, r *http.Request) (*apps.App
 type AppUpdateRequest struct {
 	AppPackageRef
 	// Grants replaces the app's extra permissions, for an update that asks
-	// for a new one (apps not from HardyOS's catalog); omitted keeps them.
+	// for a new one (apps not from HardlineOS's catalog); omitted keeps them.
 	Grants *[]string `json:"grants,omitempty"`
 	// ReplaceSource confirms updating with a package from another source or
 	// catalog than the app came from (see AppInstallRequest).
@@ -1144,7 +1144,7 @@ func (s *Server) handleAppUpdate(w http.ResponseWriter, r *http.Request, u *auth
 			s.recordGrants(r, u, a.ID, a.Grants, *req.Grants)
 		}
 	} else if req.Grants != nil {
-		writeError(w, http.StatusBadRequest, "invalid", "apps from HardyOS's catalog get the permissions they declare; there's nothing to tick")
+		writeError(w, http.StatusBadRequest, "invalid", "apps from HardlineOS's catalog get the permissions they declare; there's nothing to tick")
 		return
 	}
 	s.submit(w, r, u, JobKindAppUpdate, "Update "+a.Name+" to "+pkg.Manifest.Version, params,

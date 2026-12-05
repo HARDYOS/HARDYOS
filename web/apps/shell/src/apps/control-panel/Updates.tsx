@@ -62,11 +62,11 @@ export function Updates() {
     <>
       <PageHeader
         title="Updates"
-        subtitle={running ? `Running HardyOS ${running.version || running.name}` : "Install new versions and go back to earlier ones."}
+        subtitle={running ? `Running HardlineOS ${running.version || running.name}` : "Install new versions and go back to earlier ones."}
       />
       {!st.managed && (
-        <Alert tone="info" title="Updates need a HardyOS install">
-          This system wasn't installed with the HardyOS installer, so it has no boot environments to update into.
+        <Alert tone="info" title="Updates need a HardlineOS install">
+          This system wasn't installed with the HardlineOS installer, so it has no boot environments to update into.
         </Alert>
       )}
       {st.last && <LastResult last={st.last} />}
@@ -115,7 +115,7 @@ function CheckCard({ busy, onJob }: { busy: boolean; onJob: (id: string) => void
         <>
           <div className="row row--between">
             <div>
-              <h3 style={{ margin: 0 }}>HardyOS {a.version} is available</h3>
+              <h3 style={{ margin: 0 }}>HardlineOS {a.version} is available</h3>
               <p className="small muted" style={{ margin: "4px 0 0" }}>
                 Released {relativeTime(a.publishedAt)} · {bytes(a.size)} download · you have {c.current}
               </p>
@@ -126,7 +126,7 @@ function CheckCard({ busy, onJob }: { busy: boolean; onJob: (id: string) => void
           </div>
           {a.notes && <p className="update-notes">{a.notes}</p>}
           <p className="small muted" style={{ margin: 0 }}>
-            It downloads, is checked against the HardyOS signing key, and installs next to the current version. Nothing changes
+            It downloads, is checked against the HardlineOS signing key, and installs next to the current version. Nothing changes
             until you restart.{" "}
             <a href={a.pageUrl} target="_blank" rel="noreferrer">
               Release page
@@ -137,7 +137,7 @@ function CheckCard({ busy, onJob }: { busy: boolean; onJob: (id: string) => void
       ) : (
         <div className="row row--between">
           <div>
-            <h3 style={{ margin: 0 }}>{c.lastError ? "Couldn't check for updates" : "HardyOS is up to date"}</h3>
+            <h3 style={{ margin: 0 }}>{c.lastError ? "Couldn't check for updates" : "HardlineOS is up to date"}</h3>
             <p className="small muted" style={{ margin: "4px 0 0" }}>
               {c.lastError || (c.lastCheck ? `Checked ${relativeTime(c.lastCheck)}.` : "Not checked yet.")}
             </p>
@@ -148,7 +148,7 @@ function CheckCard({ busy, onJob }: { busy: boolean; onJob: (id: string) => void
       <div className="row row--between">
         <Toggle
           label="Check for updates every day"
-          description="Looks for new HardyOS releases and tells you. Updates are never installed without you."
+          description="Looks for new HardlineOS releases and tells you. Updates are never installed without you."
           checked={c.autoCheck}
           disabled={auto.isPending}
           onChange={(v) => auto.mutate(v)}
@@ -188,7 +188,7 @@ function PendingCard({
     <Card className="update-ready">
       <div className="row row--between">
         <div>
-          <h3 style={{ margin: 0 }}>HardyOS {p.version} is ready</h3>
+          <h3 style={{ margin: 0 }}>HardlineOS {p.version} is ready</h3>
           <p className="small muted" style={{ margin: "4px 0 0" }}>
             Installed {relativeTime(p.stagedAt)}. Restart to start using it
             {p.fromVersion ? `; ${p.fromVersion} stays installed so you can go back` : ""}.
@@ -212,7 +212,7 @@ function PendingCard({
       </div>
       {cancel && (
         <ConfirmDialog
-          title={`Don't install HardyOS ${p.version}?`}
+          title={`Don't install HardlineOS ${p.version}?`}
           confirmLabel="Remove it"
           onClose={() => setCancel(false)}
           onConfirm={async () => {
@@ -222,7 +222,7 @@ function PendingCard({
                 body: { confirmName: p.bootEnvironment },
               }),
             );
-            toast("success", `HardyOS ${p.version} will be removed`);
+            toast("success", `HardlineOS ${p.version} will be removed`);
             setTimeout(onCancelled, 1500);
           }}
         >
@@ -282,7 +282,7 @@ function InstallCard({ jobId, onJob, onDone }: { jobId: string | null; onJob: (i
   return (
     <Card title="Install an update file">
       <p className="small muted" style={{ margin: 0 }}>
-        Updates are signed .hupd files. HardyOS checks the signature, installs the new version next to the current one and
+        Updates are signed .hupd files. HardlineOS checks the signature, installs the new version next to the current one and
         switches on the next restart.
       </p>
       <div
@@ -349,7 +349,7 @@ function Versions({ st, onChanged, onRestart }: { st: UpdateStatus; onChanged: (
   return (
     <Card title="Installed versions">
       <p className="small muted" style={{ margin: 0 }}>
-        HardyOS keeps the last few versions so you can go back if something isn't right. Your files and storage pools are
+        HardlineOS keeps the last few versions so you can go back if something isn't right. Your files and storage pools are
         never part of a version.
       </p>
       {switched && (
@@ -379,7 +379,7 @@ function Versions({ st, onChanged, onRestart }: { st: UpdateStatus; onChanged: (
             {st.versions.map((v) => (
               <tr key={v.name}>
                 <td>
-                  <strong>HardyOS {v.version || v.name}</strong>
+                  <strong>HardlineOS {v.version || v.name}</strong>
                   <span className="cell-sub mono">{v.name}</span>
                 </td>
                 <td>{relativeTime(new Date(v.created * 1000).toISOString())}</td>
@@ -413,7 +413,7 @@ function Versions({ st, onChanged, onRestart }: { st: UpdateStatus; onChanged: (
           to={switching}
           onClose={() => setSwitching(null)}
           onDone={() => {
-            setSwitched(`HardyOS ${switching.version || switching.name}`);
+            setSwitched(`HardlineOS ${switching.version || switching.name}`);
             setSwitching(null);
             setTimeout(onChanged, 1500);
           }}
@@ -421,7 +421,7 @@ function Versions({ st, onChanged, onRestart }: { st: UpdateStatus; onChanged: (
       )}
       {removing && (
         <ConfirmDialog
-          title={`Remove HardyOS ${removing.version || removing.name}?`}
+          title={`Remove HardlineOS ${removing.version || removing.name}?`}
           confirmLabel="Remove"
           typeToConfirm={removing.name}
           onClose={() => setRemoving(null)}
@@ -449,7 +449,7 @@ function SwitchDialog({ from, to, onClose, onDone }: { from: InstalledVersion; t
   });
   return (
     <Dialog
-      title={`Go back to HardyOS ${to.version || to.name}?`}
+      title={`Go back to HardlineOS ${to.version || to.name}?`}
       onClose={onClose}
       onSubmit={() => activate.mutate()}
       footer={

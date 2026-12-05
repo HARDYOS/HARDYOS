@@ -76,7 +76,7 @@ export function MoveDialog({
         <>
           <Field label="To">
             {(fid) => (<Select id={fid} value={to} onChange={(e) => setTo(e.target.value)}>
-              {!needsTarget && <option value="">Let HardyOS choose</option>}
+              {!needsTarget && <option value="">Let HardlineOS choose</option>}
               {needsTarget && <option value="">Choose a server…</option>}
               {c.candidates.map((n) => (
                 <option key={n.id} value={n.id} disabled={!n.fits}>

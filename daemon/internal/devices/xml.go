@@ -11,7 +11,7 @@ import (
 // against a strict pattern (addresses, UUIDs, IDs, ROM names), so nothing
 // needs escaping; xmlAttr still refuses anything unusual as a last guard.
 //
-// PCI devices use managed='no': HardyOS binds them to vfio-pci itself
+// PCI devices use managed='no': HardlineOS binds them to vfio-pci itself
 // before the VM starts and gives them back to their own driver after it
 // stops (libvirt would hand a GPU back to its driver at the wrong time).
 

@@ -20,7 +20,7 @@ func testStore(t *testing.T) *Store {
 }
 
 // Window ports stay inside the window proxy range and never take a fixed
-// HardyOS port or another range's (decisions 371, 510).
+// HardlineOS port or another range's (decisions 371, 510).
 func TestProxyPortsStayInRange(t *testing.T) {
 	ctx := context.Background()
 	s := testStore(t)

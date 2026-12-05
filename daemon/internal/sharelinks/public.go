@@ -350,7 +350,7 @@ func (p *Public) render(w http.ResponseWriter, status int, v view, l *Link) {
 			v.Expires = l.ExpiresAt.Local().Format("Jan 2, 2006")
 		}
 	} else {
-		v.SharedBy = "a HardyOS server"
+		v.SharedBy = "a HardlineOS server"
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
@@ -929,7 +929,7 @@ func (p *Public) unlocked(r *http.Request, l *Link) bool {
 }
 
 // uploadName makes a browser's file name safe to create: its last part,
-// nothing starting with "." (hidden files, and HardyOS's own), no control
+// nothing starting with "." (hidden files, and HardlineOS's own), no control
 // characters.
 func uploadName(raw string) (string, bool) {
 	n := strings.ReplaceAll(raw, `\`, "/")

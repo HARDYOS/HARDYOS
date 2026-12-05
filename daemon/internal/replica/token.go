@@ -32,7 +32,7 @@ type Token struct {
 // MaxTokenPacked bounds a token's unpacked size.
 const MaxTokenPacked = 64 << 10
 
-// tokenKeys are the keys HardyOS's own sends produce (-L -e -c, -i);
+// tokenKeys are the keys HardlineOS's own sends produce (-L -e -c, -i);
 // anything else (rawok, savedok, redaction lists, unknown keys) is refused.
 var tokenKeys = map[string]uint32{
 	"fromguid": nvUint64, "object": nvUint64, "offset": nvUint64, "bytes": nvUint64, "toguid": nvUint64,
@@ -141,7 +141,7 @@ func decodeTokenNVList(b []byte) (*Token, error) {
 		}
 		want, ok := tokenKeys[name]
 		if !ok {
-			return nil, invalid("the resume token asks for %q, which HardyOS never sends", name)
+			return nil, invalid("the resume token asks for %q, which HardlineOS never sends", name)
 		}
 		if typ != want || seen[name] {
 			return nil, bad("unexpected " + name)

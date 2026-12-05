@@ -72,7 +72,7 @@ func (s *Server) passkeyRP(r *http.Request) (auth.RP, string) {
 	if port != "" && port != "443" && !viaGateway(r) {
 		origin += ":" + port
 	}
-	return auth.RP{ID: base, Origin: origin, Name: "HardyOS (" + desk + ")"}, ""
+	return auth.RP{ID: base, Origin: origin, Name: "HardlineOS (" + desk + ")"}, ""
 }
 
 // passkeyRPFunc is passkeyRP for the sign-in provider (tests replace it).
@@ -921,7 +921,7 @@ func (s *Server) passkeyBaseAfter(set publish.Settings) string {
 	if set.Enabled {
 		base = strings.ToLower(strings.TrimSuffix(set.BaseDomain, "."))
 	}
-	// A desktop name that is one of HardyOS's own labels turns the
+	// A desktop name that is one of HardlineOS's own labels turns the
 	// hostnames off.
 	if active, hbase, _ := s.hosts.snapshot(); active && !hostnames.Reserved(strings.ToLower(strings.TrimSpace(set.DesktopName))) && (base == "" || base == hbase) {
 		return hbase

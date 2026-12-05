@@ -116,7 +116,7 @@ func zvol(t *testing.T, e *testEnv) []byte {
 }
 
 // H1: a qcow2 whose backing file is a secret is refused, and even if the
-// check were skipped, qemu-img with HardyOS's arguments reads no byte of it.
+// check were skipped, qemu-img with HardlineOS's arguments reads no byte of it.
 func TestImportBackingFileSecret(t *testing.T) {
 	needTool(t, "qemu-img")
 	secretDir := t.TempDir()
@@ -615,7 +615,7 @@ func TestLocksDontPileUp(t *testing.T) {
 }
 
 // L10: device fragments are PCI, USB or mdev passthrough only, with ROM
-// files only from HardyOS's ROM folder.
+// files only from HardlineOS's ROM folder.
 func TestCheckFragmentStrict(t *testing.T) {
 	good := []string{
 		mustFrag(t)(devices.HostdevPCI("0000:01:00.0", RomRunDir+"/abc.rom")),

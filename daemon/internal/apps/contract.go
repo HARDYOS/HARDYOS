@@ -18,7 +18,7 @@ var ErrNotImplemented = errors.New("not implemented yet")
 type Source string
 
 const (
-	SourceCatalog  Source = "catalog"  // shipped with HardyOS
+	SourceCatalog  Source = "catalog"  // shipped with HardlineOS
 	SourceUpload   Source = "upload"   // a .hardyapp an admin uploaded
 	SourceImported Source = "imported" // from an imported catalog (SourceName)
 	SourceCustom   Source = "custom"   // built from a pasted Compose file
@@ -26,7 +26,7 @@ const (
 
 // Trusted reports whether the source may use the permissions its manifest
 // declares without per-app grants. Only hardyd-priv decides that a package
-// is from the catalog (its bytes match a package HardyOS ships); an empty
+// is from the catalog (its bytes match a package HardlineOS ships); an empty
 // or unknown source is never trusted.
 func (s Source) Trusted() bool { return s == SourceCatalog }
 

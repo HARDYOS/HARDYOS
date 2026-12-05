@@ -106,7 +106,7 @@ function ConnectionCard({ st }: { st: NBStandbyStatus }) {
   return (
     <Card title="1. The VPS and this server">
       <p className="small muted">
-        HardyOS reads the VPS over SSH with a key only it holds, which the VPS lets run one fixed command (copy the NetBird server, report its status and,
+        HardlineOS reads the VPS over SSH with a key only it holds, which the VPS lets run one fixed command (copy the NetBird server, report its status and,
         if you allow it, take the state back). Nothing else can run on the VPS with it.
       </p>
       <div className="grid-2">
@@ -121,7 +121,7 @@ function ConnectionCard({ st }: { st: NBStandbyStatus }) {
           {(id) => <TextInput id={id} value={f.vpsUser} onChange={set("vpsUser")} disabled={taken} />}
         </Field>
       </div>
-      <Field label="VPS host key" hint="The VPS script prints it at the end (or: ssh-keyscan -t ed25519 <vps>). HardyOS refuses any other key.">
+      <Field label="VPS host key" hint="The VPS script prints it at the end (or: ssh-keyscan -t ed25519 <vps>). HardlineOS refuses any other key.">
         {(id) => <TextInput id={id} className="mono" value={f.hostKey} placeholder="ssh-ed25519 AAAA…" onChange={set("hostKey")} disabled={taken} />}
       </Field>
       <div className="grid-2">
@@ -134,7 +134,7 @@ function ConnectionCard({ st }: { st: NBStandbyStatus }) {
         <Field label="Copy every (minutes)" hint="5 to 1440.">
           {(id) => <TextInput id={id} inputMode="numeric" className="mono" value={f.intervalMinutes} onChange={set("intervalMinutes")} />}
         </Field>
-        <Field label="HardyOS connects from" hint="The VPS accepts the key only from these addresses (this server's NetBird or public address). Empty: from anywhere.">
+        <Field label="HardlineOS connects from" hint="The VPS accepts the key only from these addresses (this server's NetBird or public address). Empty: from anywhere.">
           {(id) => <TextInput id={id} className="mono" value={f.connectFrom} onChange={set("connectFrom")} />}
         </Field>
       </div>
@@ -150,7 +150,7 @@ function ConnectionCard({ st }: { st: NBStandbyStatus }) {
       {problems.length > 0 && f.hostname && <Alert tone="warn">{problems[0]}</Alert>}
       {c?.publicKey && (
         <div className="grid-2">
-          <Stat label="HardyOS's key" value={<span className="mono small">{c.publicKey.slice(0, 32)}…</span>} sub={c.keyCreated ? `made ${relativeTime(c.keyCreated)}` : undefined} />
+          <Stat label="HardlineOS's key" value={<span className="mono small">{c.publicKey.slice(0, 32)}…</span>} sub={c.keyCreated ? `made ${relativeTime(c.keyCreated)}` : undefined} />
           <Stat label="VPS host key" value={<span className="mono small">{c.hostKeyFingerprint || "—"}</span>} />
         </div>
       )}
@@ -199,8 +199,8 @@ function ScriptCard() {
   return (
     <Card title="2. Set up the VPS">
       <p className="small muted">
-        Run this script on the VPS as root, once (and again after a new key). Add <span className="mono">--allow-handback</span> to let HardyOS stop the
-        VPS&apos;s server on a take-over and hand state back; without it HardyOS can only read. Paste the host key it prints above.
+        Run this script on the VPS as root, once (and again after a new key). Add <span className="mono">--allow-handback</span> to let HardlineOS stop the
+        VPS&apos;s server on a take-over and hand state back; without it HardlineOS can only read. Paste the host key it prints above.
       </p>
       <p className="small muted">
         The script prints the fingerprint of the key it installed. Compare it with{" "}
@@ -232,7 +232,7 @@ function ScriptCard() {
               vps.restoreAllowed
                 ? `until ${dateTime(vps.restoreArmedUntil)}`
                 : vps.fenced
-                  ? `fenced (stopped by HardyOS)${vps.fencedUntil ? ` until ${dateTime(vps.fencedUntil)} unless renewed` : ""}`
+                  ? `fenced (stopped by HardlineOS)${vps.fencedUntil ? ` until ${dateTime(vps.fencedUntil)} unless renewed` : ""}`
                   : undefined
             }
           />
@@ -294,11 +294,11 @@ function DNSCard({ st }: { st: NBStandbyStatus }) {
         <Alert tone="info">Save a Cloudflare token in Control Panel › Hostnames first. A take-over changes {host}&apos;s record with it.</Alert>
       ) : !st.dns.inZone ? (
         <Alert tone="bad">
-          {host} isn&apos;t in the Cloudflare zone {st.dns.zone} the token is for: HardyOS can&apos;t change its DNS.
+          {host} isn&apos;t in the Cloudflare zone {st.dns.zone} the token is for: HardlineOS can&apos;t change its DNS.
         </Alert>
       ) : adopted ? (
         <>
-          <p className="small muted">HardyOS may change these records of {host} on a take-over and puts them back exactly on hand-back. Nothing else in the zone.</p>
+          <p className="small muted">HardlineOS may change these records of {host} on a take-over and puts them back exactly on hand-back. Nothing else in the zone.</p>
           <RecordTable records={st.dns.adopted} />
           {st.dns.bound && (
             <p className="small muted">
@@ -326,8 +326,8 @@ function DNSCard({ st }: { st: NBStandbyStatus }) {
           <p className="small muted">
             {st.dns.inBase
               ? `${host} is under the hostnames' base domain.`
-              : `${host} isn't under the hostnames' base domain (${st.dns.base}), so HardyOS may change it only after you allow exactly this one name.`}{" "}
-            Look at its records now; HardyOS remembers them to put them back.
+              : `${host} isn't under the hostnames' base domain (${st.dns.base}), so HardlineOS may change it only after you allow exactly this one name.`}{" "}
+            Look at its records now; HardlineOS remembers them to put them back.
           </p>
           <div className="row">
             <Button busy={look.isPending} onClick={() => look.mutate()}>
@@ -335,7 +335,7 @@ function DNSCard({ st }: { st: NBStandbyStatus }) {
             </Button>
             {preview?.adoptable && (
               <Button variant="primary" onClick={() => setConfirm(true)}>
-                Let HardyOS manage it
+                Let HardlineOS manage it
               </Button>
             )}
           </div>
@@ -360,7 +360,7 @@ function DNSCard({ st }: { st: NBStandbyStatus }) {
             void qc.invalidateQueries({ queryKey: KEY });
           }}
         >
-          On a take-over HardyOS will point {host} at {[st.settings.publicIPv4, st.settings.publicIPv6].filter(Boolean).join(", ") || "this server"} and copy from{" "}
+          On a take-over HardlineOS will point {host} at {[st.settings.publicIPv4, st.settings.publicIPv6].filter(Boolean).join(", ") || "this server"} and copy from{" "}
           {st.connection?.vpsHost} (host key <span className="mono">{st.connection?.hostKeyFingerprint}</span>). Check these are yours.
           <Field label="Cloudflare token, pasted again" hint="The one saved in Control Panel › Hostnames: this step needs the person who holds it.">
             {(id) => <TextInput id={id} type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />}
@@ -369,7 +369,7 @@ function DNSCard({ st }: { st: NBStandbyStatus }) {
       )}
       {confirm && preview && (
         <ConfirmDialog
-          title={`Let HardyOS manage ${host}?`}
+          title={`Let HardlineOS manage ${host}?`}
           confirmLabel="Allow"
           danger={false}
           typeToConfirm={host}
@@ -383,11 +383,11 @@ function DNSCard({ st }: { st: NBStandbyStatus }) {
               unwrap(api.POST("/netbird-standby/dns", { body: { name: host, confirm: host, ids: preview.records.map((r) => r.id), token: token.trim() } })),
             );
             setToken("");
-            toast("success", `HardyOS manages ${host}`);
+            toast("success", `HardlineOS manages ${host}`);
             void qc.invalidateQueries({ queryKey: KEY });
           }}
         >
-          On a take-over HardyOS points these records at this server ({st.settings.publicIPv4 || "its public address"}) with a 60-second TTL, and on hand-back
+          On a take-over HardlineOS points these records at this server ({st.settings.publicIPv4 || "its public address"}) with a 60-second TTL, and on hand-back
           sets them back to what they are now. No other record in {st.dns.zone} can be changed.
           <Field label="Cloudflare token, pasted again" hint="The one saved in Control Panel › Hostnames: this step needs the person who holds it.">
             {(id) => <TextInput id={id} type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />}
@@ -497,7 +497,7 @@ function PortsCard({ st }: { st: NBStandbyStatus }) {
   return (
     <Card title="Router port forwards">
       <p className="small muted">
-        Peers reach the standby from the internet only through your router. HardyOS can&apos;t change it: add these forwards to this server&apos;s LAN
+        Peers reach the standby from the internet only through your router. HardlineOS can&apos;t change it: add these forwards to this server&apos;s LAN
         address. They stay closed on this server (firewall) until a take-over.
       </p>
       <table className="table">
@@ -535,8 +535,8 @@ function TakeoverCard({ st }: { st: NBStandbyStatus }) {
   return (
     <Card title="Take over">
       <p className="small muted">
-        Only when the VPS is down (or you&apos;re moving NetBird here). HardyOS stops copying, starts the standby with the newest copy ({copyAge(st) || "none"}),
-        opens its ports and points {host} at {st.connection?.publicIPv4 || "this server"}. If the VPS still answers, HardyOS stops its NetBird server first
+        Only when the VPS is down (or you&apos;re moving NetBird here). HardlineOS stops copying, starts the standby with the newest copy ({copyAge(st) || "none"}),
+        opens its ports and points {host} at {st.connection?.publicIPv4 || "this server"}. If the VPS still answers, HardlineOS stops its NetBird server first
         (fence), so peers drop their old connections and come here.
       </p>
       {blockers.map((b) => (
@@ -556,12 +556,12 @@ function TakeoverCard({ st }: { st: NBStandbyStatus }) {
           onClose={() => setOpen(false)}
           onConfirm={async () => {
             await jobDone(unwrap(api.POST("/netbird-standby/takeover", { body: { confirm: host, acceptVersion, acceptVpsAlive: acceptAlive } })));
-            toast("success", "HardyOS has taken over", `${host} points at this server now.`);
+            toast("success", "HardlineOS has taken over", `${host} points at this server now.`);
             void qc.invalidateQueries({ queryKey: KEY });
           }}
         >
           <p>
-            NetBird has one server at a time. While HardyOS runs it, changes made on the VPS are lost on hand-back, and if the VPS comes back on its own, peers
+            NetBird has one server at a time. While HardlineOS runs it, changes made on the VPS are lost on hand-back, and if the VPS comes back on its own, peers
             that still use its old address talk to a stale copy. Hand back from here when the VPS is healthy.
           </p>
           {st.versionNewer && (
@@ -572,7 +572,7 @@ function TakeoverCard({ st }: { st: NBStandbyStatus }) {
           )}
           <label className="row small">
             <input type="checkbox" checked={acceptAlive} onChange={(e) => setAcceptAlive(e.target.checked)} />
-            If the VPS still works, stop its NetBird server and take over anyway (otherwise HardyOS stops when the VPS answers).
+            If the VPS still works, stop its NetBird server and take over anyway (otherwise HardlineOS stops when the VPS answers).
           </label>
         </ConfirmDialog>
       )}
@@ -588,7 +588,7 @@ function TakenOverCard({ st }: { st: NBStandbyStatus }) {
   const host = st.connection?.hostname ?? "";
   const t = st.takeover;
   return (
-    <Card title={`HardyOS runs ${host}`}>
+    <Card title={`HardlineOS runs ${host}`}>
       <div className="grid-3">
         <Stat label="Since" value={t ? relativeTime(t.at) : st.connection?.takenOverAt ? relativeTime(st.connection.takenOverAt) : "—"} sub={t?.by ? `by ${t.by}` : undefined} />
         <Stat
@@ -639,7 +639,7 @@ function TakenOverCard({ st }: { st: NBStandbyStatus }) {
           <p>
             First arm the hand-back on the VPS, as root: <span className="mono">hardyos-netbird-standby-root arm-restore 2h</span>. Then the standby stops
             (peers drop for a minute), its state goes to the VPS (which checks it, keeps a backup of its own and rolls back by itself if its server doesn&apos;t
-            come up), {host} points back at the VPS and HardyOS starts copying again. The VPS refuses new or changed owners, admins, access tokens or sign-in
+            come up), {host} points back at the VPS and HardlineOS starts copying again. The VPS refuses new or changed owners, admins, access tokens or sign-in
             tables (the IdP rotates its signing keys every few hours, so a long take-over usually needs this) unless armed with{" "}
             <span className="mono">--allow-new-admins</span>.
           </p>
@@ -663,7 +663,7 @@ function ForgetCard({ st }: { st: NBStandbyStatus }) {
   const host = st.connection?.hostname ?? "";
   return (
     <Card title="Forget the standby">
-      <p className="small muted">Removes the VPS connection, HardyOS&apos;s key and every copy. The app stays installed (remove it in the App Store).</p>
+      <p className="small muted">Removes the VPS connection, HardlineOS&apos;s key and every copy. The app stays installed (remove it in the App Store).</p>
       <Button variant="ghost" onClick={() => setOpen(true)}>
         Forget
       </Button>

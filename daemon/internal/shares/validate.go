@@ -34,7 +34,7 @@ var (
 	idRE    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 	nameRE  = regexp.MustCompile(`^[\p{L}\p{N} ._()'&-]+$`)
 	appIDRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}[a-z0-9]$`)
-	// NETBIOS\name for domain principals, or a plain HardyOS account name.
+	// NETBIOS\name for domain principals, or a plain HardlineOS account name.
 	principalRE = regexp.MustCompile(`^(?:[A-Za-z0-9][A-Za-z0-9-]{0,14}\\)?[\p{L}\p{N}][\p{L}\p{N} ._'$-]{0,63}$`)
 	folderRE    = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._()'&,+-]*$`)
 )

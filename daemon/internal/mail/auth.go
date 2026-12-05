@@ -30,7 +30,7 @@ import (
 // Dovecot's auth process may open (AuthSocket). hardyd checks domain
 // passwords with its own domain controller exactly like a desktop sign-in
 // (decision 78), webmail tokens against the desktop session they were made
-// for, and HardyOS's notification sign-in against its sealed password.
+// for, and HardlineOS's notification sign-in against its sealed password.
 
 // ErrBadLogin is a wrong name or password (one message for both).
 var ErrBadLogin = errors.New("wrong address or password")
@@ -127,7 +127,7 @@ func AlertKey(a netip.Addr) string {
 }
 
 // SignInName reports whether login can be a mail sign-in at all: an
-// address or HardyOS's notification sign-in. Anything else is refused
+// address or HardlineOS's notification sign-in. Anything else is refused
 // before any password is checked and never gets a per-mailbox counter.
 func SignInName(login string) bool {
 	if login == NotifyLogin {
@@ -161,7 +161,7 @@ type Throttle struct {
 	davSoft *auth.DelayLimiter // calendars, per mailbox: delay only
 
 	// WebmailAddr is the webmail app's address, exempt from the per-mailbox
-	// delay (its sign-ins are tokens HardyOS made).
+	// delay (its sign-ins are tokens HardlineOS made).
 	WebmailAddr netip.Addr
 
 	mu      sync.Mutex
@@ -176,7 +176,7 @@ const TrustFor = 30 * 24 * time.Hour
 // MaxSoftDelay bounds the per-mailbox delay.
 const MaxSoftDelay = 10 * time.Second
 
-// NewThrottle returns HardyOS's defaults.
+// NewThrottle returns HardlineOS's defaults.
 func NewThrottle() *Throttle {
 	return &Throttle{
 		block:       &auth.LoginLimiter{MaxFailures: 10, Window: 15 * time.Minute, Lockout: time.Hour},
@@ -469,7 +469,7 @@ func parseRemote(s string) netip.Addr {
 
 // secretAllowed is decisions 305 and 317: the webmail app signs in with
 // webmail tokens only, and webmail tokens work from its address only; mail
-// sent signed in as HardyOS's notifications comes from this server itself.
+// sent signed in as HardlineOS's notifications comes from this server itself.
 // A sign-in that came through the VPS (forced) is neither, whatever
 // address its PROXY header claims.
 func (s *AuthServer) secretAllowed(login, secret string, remote netip.Addr, forced bool) bool {

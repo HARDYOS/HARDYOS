@@ -783,7 +783,7 @@ func guardedTaps(domXML string) ([]string, error) {
 			continue
 		}
 		if !tapRE.MatchString(i.Target.Dev) {
-			return nil, fmt.Errorf("a filtered network card has the device %q, not one of HardyOS's", i.Target.Dev)
+			return nil, fmt.Errorf("a filtered network card has the device %q, not one of HardlineOS's", i.Target.Dev)
 		}
 		out = append(out, i.Target.Dev)
 	}

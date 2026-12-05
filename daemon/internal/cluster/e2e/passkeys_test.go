@@ -55,7 +55,7 @@ type pkServer struct {
 }
 
 func (s *pkServer) rp() auth.RP {
-	return auth.RP{ID: pkBase, Origin: "https://" + string(s.id) + "." + pkBase, Name: "HardyOS (" + string(s.id) + ")"}
+	return auth.RP{ID: pkBase, Origin: "https://" + string(s.id) + "." + pkBase, Name: "HardlineOS (" + string(s.id) + ")"}
 }
 
 func newPKServer(t *testing.T, ctx context.Context, net *clustertest.Net, id, lan string, fillers int) *pkServer {

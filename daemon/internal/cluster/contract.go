@@ -1,4 +1,4 @@
-// Package cluster joins HardyOS servers into one cluster: membership and
+// Package cluster joins HardlineOS servers into one cluster: membership and
 // consensus (embedded Raft), a witness on the VPS, the cluster desktop, a
 // shared storage node, placement, moves and high availability with fencing.
 // See docs/plans/cluster.md.
@@ -172,7 +172,7 @@ type Node struct {
 	Addresses Addresses `json:"addresses"`
 	State     NodeState `json:"state"`
 	Suffrage  Suffrage  `json:"suffrage"`
-	// Version is the HardyOS version the node last announced; Features the
+	// Version is the HardlineOS version the node last announced; Features the
 	// feature names it supports (see Snapshot.FeatureLevel).
 	Version  string   `json:"version"`
 	Features []string `json:"features,omitempty"`
@@ -720,7 +720,7 @@ const (
 	CmdPasskeyUsed    CommandType = "passkey.used"    // a sign-in: counter, clone check
 )
 
-// Actor is who caused a command: a person through a node, or HardyOS
+// Actor is who caused a command: a person through a node, or HardlineOS
 // itself (Kind "system", e.g. the HA coordinator).
 type Actor struct {
 	Kind string `json:"kind"` // "local", "domain" or "system"
@@ -993,7 +993,7 @@ type Mover interface {
 }
 
 // HA manages HA policies and shows recovery (part C). The coordinator runs
-// on the leader when it is a HardyOS node.
+// on the leader when it is a HardlineOS node.
 type HA interface {
 	SetPolicy(ctx context.Context, w WorkloadRef, p HAPolicy, actor Actor) error
 	// Status lists every placement with its live state.

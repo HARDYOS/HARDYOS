@@ -21,7 +21,7 @@ import (
 )
 
 // NVIDIA's vGPU host driver ("vgpu-kvm") comes from the admin, who gets it
-// from NVIDIA with a vGPU licence. HardyOS never downloads, ships, patches
+// from NVIDIA with a vGPU licence. HardlineOS never downloads, ships, patches
 // or unlocks it: hardyd saves the uploaded file under an upload ID and
 // computes its SHA-256 itself while receiving it (never a checksum from
 // the browser), hardyd-priv copies it into root's directory checking that
@@ -40,7 +40,7 @@ import (
 // never sees) isn't built yet; AttestVGPU is where it plugs in.
 
 // MinVGPUBranch is the oldest vGPU host driver branch accepted (vGPU 16,
-// R535); older ones don't build on HardyOS's kernel. Whether a given
+// R535); older ones don't build on HardlineOS's kernel. Whether a given
 // branch builds is settled by the DKMS build itself.
 const MinVGPUBranch = 535
 
@@ -90,7 +90,7 @@ func KnownVGPU(sha string) (KnownDriver, bool) {
 }
 
 // UnknownVGPUWarning is shown when a driver file isn't in that list.
-const UnknownVGPUWarning = "HardyOS can't confirm this file is NVIDIA's: its checksum isn't in HardyOS's list of checked NVIDIA vGPU drivers. Compare the SHA-256 with the one on NVIDIA's licensing portal before installing; this file will run as root now and on every update."
+const UnknownVGPUWarning = "HardlineOS can't confirm this file is NVIDIA's: its checksum isn't in HardlineOS's list of checked NVIDIA vGPU drivers. Compare the SHA-256 with the one on NVIDIA's licensing portal before installing; this file will run as root now and on every update."
 
 // VGPUArgs installs an uploaded vGPU host driver.
 type VGPUArgs struct {
@@ -123,7 +123,7 @@ func CheckVGPUFileName(name, goarch string) (string, error) {
 	}
 	branch, _ := strconv.Atoi(m[2])
 	if branch < MinVGPUBranch {
-		return "", fmt.Errorf("vGPU driver %s.%s is too old for this version of HardyOS (it needs R%d or newer)", m[2], m[3], MinVGPUBranch)
+		return "", fmt.Errorf("vGPU driver %s.%s is too old for this version of HardlineOS (it needs R%d or newer)", m[2], m[3], MinVGPUBranch)
 	}
 	return m[2] + "." + m[3] + m[4], nil
 }
@@ -252,7 +252,7 @@ func (m *Manager) RemoveVGPU() (*Task, error) {
 		return nil, err
 	}
 	if rec.VGPU == nil {
-		return nil, errors.New("no vGPU host driver was installed by HardyOS")
+		return nil, errors.New("no vGPU host driver was installed by HardlineOS")
 	}
 	file := rec.VGPU.File
 	if !vgpuFileRE.MatchString(file) {

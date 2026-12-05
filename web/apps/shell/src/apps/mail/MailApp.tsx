@@ -44,7 +44,7 @@ export function ManualSettings({ s }: { s: MailManualSettings }) {
     <dl className="mail-settings">
       <Row label="Email address" value={s.address} />
       <Row label="User name" value={s.username} />
-      <Row label="Password" value="Your domain password (the one you sign in to HardyOS with)" mono={false} />
+      <Row label="Password" value="Your domain password (the one you sign in to HardlineOS with)" mono={false} />
       <Row label="Incoming (IMAP) server" value={s.imapHost} />
       <Row label="IMAP port and security" value={`${s.imapPort} · ${s.imapTls}`} />
       <Row label="Outgoing (SMTP) server" value={s.smtpHost} />

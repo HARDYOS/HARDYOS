@@ -1,7 +1,7 @@
 # One-click apps (.hardyapp)
 
-HardyOS installs Docker apps from `.hardyapp` packages: a small file that
-describes an app and how to run it. Apps that ship with HardyOS are in the
+HardlineOS installs Docker apps from `.hardyapp` packages: a small file that
+describes an app and how to run it. Apps that ship with HardlineOS are in the
 App Store's **Discover** section; anyone with an administrator account can
 also upload a package (App Store › Upload a package).
 
@@ -12,7 +12,7 @@ A `.hardyapp` is a gzipped tar with these files at the top level:
 | File | Required | What it is |
 | --- | --- | --- |
 | `hardyapp.json` | yes | The manifest: name, version, ports, settings, folders, permissions |
-| `compose.yaml` | yes | A Docker Compose file using the variables HardyOS provides |
+| `compose.yaml` | yes | A Docker Compose file using the variables HardlineOS provides |
 | `icon.svg` or `icon.png` | yes | The icon named in the manifest (at most 128 KB) |
 | `README.md`, `LICENSE` | no | Kept with the package, not used |
 
@@ -71,15 +71,15 @@ catalog in `apps/catalog/`) and check it with `hardyctl app-check`.
   `"generate": "secret"` makes a random 64-character password at the first
   install and keeps it across updates and reinstalls; it's never shown.
   Values can't contain single quotes or line breaks. Names starting with `HARDY_`
-  belong to HardyOS. `"managed": true` marks a setting another part of
-  HardyOS sets (Photos turns Immich's GPU machine learning on, see
+  belong to HardlineOS. `"managed": true` marks a setting another part of
+  HardlineOS sets (Photos turns Immich's GPU machine learning on, see
   [photos.md](photos.md)): it's left out of the install form and the
   settings screen, checked like any other, kept across updates, and set
   back to its default by an update that no longer offers its value. Not
   for passwords or generated secrets.
 - **folders**: created under the data folder before the app starts, with
   the owner (`uid:gid`) and mode the containers need. Without an owner, a
-  folder HardyOS creates belongs to the app's own user (`HARDY_UID`); an
+  folder HardlineOS creates belongs to the app's own user (`HARDY_UID`); an
   update never changes the owner of a folder that's already there. Folders
   are created one level at a time relative to the folder above
   (`mkdirat`/`openat` with `O_NOFOLLOW`), and their mode and owner are set
@@ -103,7 +103,7 @@ catalog in `apps/catalog/`) and check it with `hardyctl app-check`.
     `/dev/net/tun`, `/dev/dri` and USB serial sticks. Never `SYS_ADMIN` or
     similar.
   - `hostNetwork`: services may use `network_mode: host`. The app's ports
-    are then fixed at their defaults (HardyOS can't move them) and must be
+    are then fixed at their defaults (HardlineOS can't move them) and must be
     free; such apps may also use ports below 1024 (DNS on 53).
   - `rocm` (with `gpu`): services may also use `/dev/kfd`, AMD's compute
     interface for ROCm (a much larger kernel interface than a render node,
@@ -112,14 +112,14 @@ catalog in `apps/catalog/`) and check it with `hardyctl app-check`.
   - `gpu`: services may use the graphics devices (`/dev/dri`,
     `/dev/dri/renderD*`) and NVIDIA reservations
     (`deploy.resources.reservations.devices` with `driver: nvidia` and
-    `capabilities: [gpu]`). HardyOS looks for the hardware when installing:
+    `capabilities: [gpu]`). HardlineOS looks for the hardware when installing:
     without render nodes the devices are dropped, without `/dev/nvidia0` and
     the NVIDIA container toolkit the reservation is dropped, each with a
     warning; an app never fails to install for lack of a GPU. Services given
     a graphics device also join the group that owns it, so an app running as
     its own user can open it.
 
-## Variables HardyOS provides
+## Variables HardlineOS provides
 
 | Variable | Value |
 | --- | --- |
@@ -140,7 +140,7 @@ ID.
 
 ## What the compose file may do
 
-HardyOS runs `docker compose config` and checks the result (with includes,
+HardlineOS runs `docker compose config` and checks the result (with includes,
 `extends` and env files already applied), so what's checked is exactly what
 runs. Anything not allowed is refused:
 
@@ -156,12 +156,12 @@ runs. Anything not allowed is refused:
   `${HARDY_APP_DATA}/db`, not `config` together with `config/cache`. Mount
   folders side by side instead. Docker mounts bind sources by path again
   whenever it restarts a container by itself (restart policy, Docker
-  restarting), without HardyOS checking again, and a container that mounts
+  restarting), without HardlineOS checking again, and a container that mounts
   the outer folder could have replaced the inner one with a link. The same
   folder mounted twice is fine. No named volumes (data goes in folders
-  HardyOS can snapshot); anonymous volumes and tmpfs are fine.
+  HardlineOS can snapshot); anonymous volumes and tmpfs are fine.
 - Published ports only as declared in the manifest.
-- `backup.dump` (optional): a command HardyOS runs before a cloud backup of
+- `backup.dump` (optional): a command HardlineOS runs before a cloud backup of
   the app takes its snapshot, for a consistent database dump next to the
   crash-consistent files: `{"service": "database", "command": ["pg_dump",
   "--file=/dump/app.dump", ...], "timeoutSeconds": 600}`. It runs with
@@ -180,7 +180,7 @@ runs. Anything not allowed is refused:
 - No `build`, `container_name`, `cgroup_parent`, `gpus`, `secrets`,
   `configs` or privileged lifecycle hooks.
 
-HardyOS sets `restart: unless-stopped` (unless the app chose another policy),
+HardlineOS sets `restart: unless-stopped` (unless the app chose another policy),
 the labels `org.hardyos.app` and `org.hardyos.app.version` and, after the
 check, `cgroup_parent` (the app's slice, see Limits) on every container.
 Before every start it resolves each bind mount's real path and each shared
@@ -194,7 +194,7 @@ chosen again in its settings.
 ## Sources and grants
 
 Every app records where its package came from: `catalog` (shipped with
-HardyOS), `upload` (an admin uploaded a `.hardyapp`), `imported` (from an
+HardlineOS), `upload` (an admin uploaded a `.hardyapp`), `imported` (from an
 imported catalog, whose name is kept as `sourceName`) or `custom` (built
 from a pasted Compose file).
 
@@ -209,7 +209,7 @@ update ships a newer version). Everything else is untrusted: a source of
 `catalog` or no source becomes `upload` (or the label the app already had).
 The installed package is kept in `.hardyos/package.hardyapp`, and the source
 is decided again from those bytes on every update, settings change and
-rollback. Apps installed before HardyOS kept the package, and any state
+rollback. Apps installed before HardlineOS kept the package, and any state
 without a verified hash, count as untrusted and are shown as `upload`.
 
 Catalog apps get what their manifest declares. Every other app is
@@ -257,7 +257,7 @@ configuration for the settings screen: passwords come back empty with
 
 ## Where things live
 
-The first install asks which pool apps go on. HardyOS then creates:
+The first install asks which pool apps go on. HardlineOS then creates:
 
 - `<pool>/docker`: Docker's data (images and containers), not
   auto-snapshotted. Docker is off at boot and started by `hardyd-priv` once
@@ -307,7 +307,7 @@ mark.
 2. `POST /apps/install` starts an `apps.install` job. The request carries
    the package's source, settings, ports, the shared folder for each of the
    app's shares, the extra permissions an administrator ticked (`grants`,
-   only for apps not from HardyOS's catalog), resource limits and who may
+   only for apps not from HardlineOS's catalog), resource limits and who may
    use it. Password settings go to the job through an in-memory reference,
    not its parameters. Each grant is audited on its own (`apps.grant`).
 3. The job calls `hardyd-priv` to prepare the app (dataset, files, compose
@@ -321,7 +321,7 @@ an arbitrary compose file or command.
 
 ## The catalog
 
-The apps shipped with HardyOS are in `apps/catalog/<id>/`, with an overview
+The apps shipped with HardlineOS are in `apps/catalog/<id>/`, with an overview
 of each app's shared folders and permissions in
 [apps/README.md](../apps/README.md). Media server, photo, home, network,
 password, document and download apps: Jellyfin, Plex, Immich, Home
@@ -349,11 +349,11 @@ and open an app's page for its settings:
   appears when the catalog it came from has a newer version. A snapshot of
   the app is taken first; if the update fails, the App Store offers to roll
   back to it. If the new version asks for a permission the app doesn't
-  have (apps not from HardyOS's catalog), it asks you to allow it first.
+  have (apps not from HardlineOS's catalog), it asks you to allow it first.
 - **Settings**: ports, settings (passwords stay as they are unless you type
   a new one), shared folders, extra permissions and resource limits. Saving
   restarts the app.
-- **Who can use it**: everyone signed in, or chosen HardyOS accounts, domain
+- **Who can use it**: everyone signed in, or chosen HardlineOS accounts, domain
   users (`HOME\alice`) and domain groups (`HOME\Family`). Administrators can
   always use every app.
 - **Snapshots**: the snapshots taken before updates (the newest three), each
@@ -367,7 +367,7 @@ and open an app's page for its settings:
 **Install** walks through steps: settings (ports, settings and, the first
 time, the pool), shared folders (one per folder the app asks for; apps get
 whole shared folders, read-only if you like), permissions, and who can use
-it with resource limits under Advanced. Permissions of apps from HardyOS's
+it with resource limits under Advanced. Permissions of apps from HardlineOS's
 catalog are listed in plain words. For uploaded, imported and custom apps
 every extra permission is an unticked box under a red warning, and the app
 can't be installed until each is ticked.
@@ -379,7 +379,7 @@ passwords. It can't be installed until **Replace the installed app** is
 ticked (`replaceSource`, audited as `apps.replace_source`). The same holds
 for an update with a package from elsewhere.
 
-**Discover** shows HardyOS's catalog and, under each imported catalog's
+**Discover** shows HardlineOS's catalog and, under each imported catalog's
 name, its apps labelled **Third-party**.
 
 **Catalogs** imports someone else's catalog from an https address,
@@ -446,7 +446,7 @@ site. So the proxy does the separating:
   `a_<app id>_<name>` (`__Host-` and `__Secure-` stay in front), loses any
   `Domain`, and keeps its other attributes; one named `hardyos_*` is
   dropped. Requests to an app carry only its own cookies, under the names
-  it gave them; HardyOS's cookies and other apps' never reach it.
+  it gave them; HardlineOS's cookies and other apps' never reach it.
 - **Requests from other apps.** A change (anything but GET or HEAD) or a
   WebSocket from another page's origin is refused, and so is anything
   another page on the host loads from the app that isn't a navigation
@@ -470,7 +470,7 @@ site. So the proxy does the separating:
 Apps published through NetBird's reverse proxy ([remote-access.md](remote-access.md))
 open at their own address, `https://<app>.<base>`, when the desktop is used
 at its published address: there the browser keeps each app's cookies apart
-by itself, and HardyOS's app gateway signs people in through HardyOS's own
+by itself, and HardlineOS's app gateway signs people in through HardlineOS's own
 sign-in at `sso.<base>` (decision 115). The window proxy below stays for the desktop's
 home address and servers without publishing.
 
@@ -493,7 +493,7 @@ address):
 | Call | Who | What |
 | --- | --- | --- |
 | `GET /apps` | signed in | Installed apps (only those you may use, for non-admins) |
-| `GET /apps/catalog` | admin | HardyOS's catalog |
+| `GET /apps/catalog` | admin | HardlineOS's catalog |
 | `GET/POST/DELETE /apps/catalogs` | admin | Imported catalogs: list, import or refresh (`{url, localNetwork}`), remove (`{id}`) |
 | `POST /apps/packages` | admin | Upload a package |
 | `POST /apps/custom` | admin | Build a custom app; answers with an install plan |

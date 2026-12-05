@@ -18,7 +18,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/store"
 )
 
-// fakeDir stands in for HardyOS's accounts: alice (admin, domain, in
+// fakeDir stands in for HardlineOS's accounts: alice (admin, domain, in
 // HOME\Family), bob (local, no e-mail) and carol (domain, not family).
 // Subjects are sub-<id> unless subs says otherwise.
 type fakeDir struct {
@@ -246,7 +246,7 @@ func TestReconcileFreshImmich(t *testing.T) {
 		t.Fatalf("partner change not audited: %v", e.audits)
 	}
 
-	// First sign-ins link the accounts HardyOS made, by address.
+	// First sign-ins link the accounts HardlineOS made, by address.
 	if id := e.f.SignInWithOAuth("sub-1", "alice@home.example.net", "Alice"); id != alice.ID {
 		t.Fatal("alice's first sign-in didn't link her account")
 	}
@@ -259,7 +259,7 @@ func TestReconcileFreshImmich(t *testing.T) {
 		t.Fatalf("second sync: %v %+v", st.Notes, st.Family)
 	}
 
-	// Bob leaves the family list: HardyOS stops the sharing it added, and
+	// Bob leaves the family list: HardlineOS stops the sharing it added, and
 	// leaves a partner someone added by hand.
 	e.f.Partners[acct.FamilyUserID] = append(e.f.Partners[acct.FamilyUserID], carol.ID)
 	set.Family.Members = []appstore.Principal{{Kind: "group", Name: `HOME\Family`}}
@@ -269,14 +269,14 @@ func TestReconcileFreshImmich(t *testing.T) {
 		t.Fatalf("partners after bob left %v", got)
 	}
 
-	// The library leaves the settings: HardyOS removes it.
+	// The library leaves the settings: HardlineOS removes it.
 	set.Libraries = nil
 	st = e.run(t, e.plan(t, set))
 	if slices.ContainsFunc(e.f.Libs, func(l immichfake.Library) bool { return l.ID == bobLibID }) {
 		t.Fatalf("removed library still there: %v (%v)", e.f.Libs, st.Notes)
 	}
 
-	// The family library off: its library and HardyOS's partners go.
+	// The family library off: its library and HardlineOS's partners go.
 	set.Family.Enabled = false
 	e.run(t, e.plan(t, set))
 	if slices.ContainsFunc(e.f.Libs, func(l immichfake.Library) bool { return l.ID == famLibID }) || slices.Contains(e.f.Partners[acct.FamilyUserID], alice.ID) {
@@ -290,17 +290,17 @@ func TestReconcileAddressTakeover(t *testing.T) {
 	ctx := context.Background()
 	p := e.plan(t, Defaults())
 	e.run(t, p)
-	// Mallory signed up with Immich on her own (not a HardyOS account), and
-	// gives herself the address of Dave, who isn't on HardyOS yet.
+	// Mallory signed up with Immich on her own (not a HardlineOS account), and
+	// gives herself the address of Dave, who isn't on HardlineOS yet.
 	mallory := e.f.AddUser(immichfake.User{Email: "mallory@example.com", Name: "Mallory"}, "pw")
 	e.f.SetOwnEmail(mallory, "dave@home.example.net")
 	// Carol signs in (linked), then takes Dave's address too and unlinks
 	// her account.
 	carol := e.f.SignInWithOAuth("sub-3", "carol@home.example.net", "Carol")
-	// An account holding a HardyOS service-like address.
+	// An account holding a HardlineOS service-like address.
 	sneaky := e.f.AddUser(immichfake.User{Email: "admin2@service.hardyos.invalid"}, "pw")
 
-	// Dave joins HardyOS; the next sync runs before his first sign-in.
+	// Dave joins HardlineOS; the next sync runs before his first sign-in.
 	e.dir.users[4] = &auth.User{ID: 4, Username: `HOME\dave`, Principal: `HOME\dave`, Source: auth.SourceDomain, Role: auth.RoleUser,
 		DisplayName: "Dave", Email: "dave@home.example.net"}
 	st := e.run(t, p)
@@ -326,13 +326,13 @@ func TestReconcileAddressTakeover(t *testing.T) {
 	}
 
 	// Carol, signed in, changes her own address to Dave's? Immich refuses
-	// (it's taken). To another one: HardyOS puts hers back.
+	// (it's taken). To another one: HardlineOS puts hers back.
 	e.f.SetOwnEmail(carol, "carol2@example.com")
 	e.run(t, p)
 	if got := e.f.Get(carol).Email; got != "carol@home.example.net" {
 		t.Fatalf("carol's address %q", got)
 	}
-	// Carol unlinks OAuth: her account is HardyOS-made, so it keeps her
+	// Carol unlinks OAuth: her account is HardlineOS-made, so it keeps her
 	// address and stays hers.
 	e.f.Unlink(carol)
 	e.run(t, p)
@@ -386,11 +386,11 @@ func TestReconcileAccessFollowsHardyOS(t *testing.T) {
 		t.Fatalf("suspended account's key: %v", err)
 	}
 
-	// A HardyOS account removed altogether (its subject is gone).
+	// A HardlineOS account removed altogether (its subject is gone).
 	delete(e.dir.users, 1)
 	e.run(t, p)
 	if e.f.Get(alice).DeletedAt == "" {
-		t.Fatal("alice's account wasn't suspended when her HardyOS account went")
+		t.Fatal("alice's account wasn't suspended when her HardlineOS account went")
 	}
 
 	// Carol may use Photos again: her account comes back with everything.
@@ -462,7 +462,7 @@ func TestReconcileSSOOffKeepsPasswords(t *testing.T) {
 func TestReconcileImmichSetUpBeforePhotos(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	// Someone made an administrator before HardyOS looked.
+	// Someone made an administrator before HardlineOS looked.
 	e.f.Users = append(e.f.Users, immichfake.User{ID: "admin-1", Email: "dad@example.com", IsAdmin: true}, immichfake.User{ID: "kid-1", Email: "kid@example.com"})
 	e.f.Keys["key-of-dad-0123456789"] = immichfake.Key{User: "admin-1", Perms: []string{"all"}}
 	e.f.Keys["key-of-kid-0123456789"] = immichfake.Key{User: "kid-1", Perms: []string{"all"}}
@@ -470,7 +470,7 @@ func TestReconcileImmichSetUpBeforePhotos(t *testing.T) {
 	if err := e.rec.Run(ctx, e.plan(t, Defaults()), st); !errors.Is(err, ErrNeedsLink) || !st.NeedsLink {
 		t.Fatalf("unknown administrator: %v %+v", err, st)
 	}
-	// On an Immich HardyOS installed fresh, it's an incident instead.
+	// On an Immich HardlineOS installed fresh, it's an incident instead.
 	fresh := e.plan(t, Defaults())
 	fresh.FreshInstall = true
 	st = &Status{}
@@ -500,11 +500,11 @@ func TestReconcileNewKeyWhenRevoked(t *testing.T) {
 	e.run(t, e.plan(t, Defaults()))
 	acct, _ := e.store.Account(ctx)
 	delete(e.f.Keys, acct.AdminKey)
-	// Password sign-in is off now; HardyOS can't turn it on without a key,
+	// Password sign-in is off now; HardlineOS can't turn it on without a key,
 	// so the sync fails clearly rather than guessing.
 	st := &Status{}
 	err := e.rec.Run(ctx, e.plan(t, Defaults()), st)
-	if err == nil || !strings.Contains(err.Error(), "signing in to Immich as HardyOS") {
+	if err == nil || !strings.Contains(err.Error(), "signing in to Immich as HardlineOS") {
 		t.Fatalf("revoked key with passwords off: %v", err)
 	}
 	p := e.plan(t, Defaults())
@@ -516,7 +516,7 @@ func TestReconcileNewKeyWhenRevoked(t *testing.T) {
 	}
 }
 
-// The family account is the one HardyOS recorded, never one found by its
+// The family account is the one HardlineOS recorded, never one found by its
 // address; making its key leaves Immich's passwords as they were.
 func TestReconcileFamilyAccountByID(t *testing.T) {
 	e := newTestEnv(t)

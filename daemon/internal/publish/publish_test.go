@@ -206,7 +206,7 @@ func TestSyncCreatesKeepsAndRepairs(t *testing.T) {
 	if byDomain(e.nb, "files.home.example.net") != nil {
 		t.Fatal("files published without a share link")
 	}
-	// HardyOS's sign-in provider: public, nothing in front, always.
+	// HardlineOS's sign-in provider: public, nothing in front, always.
 	sso := byDomain(e.nb, "sso.home.example.net")
 	if sso == nil || sso.Private || sso.Auth.BearerAuth != nil || sso.Name != "hardyos-"+s.Instance+"-sso" {
 		t.Fatalf("sso = %+v", sso)
@@ -225,7 +225,7 @@ func TestSyncCreatesKeepsAndRepairs(t *testing.T) {
 		t.Fatalf("second sync = %+v", res)
 	}
 
-	// Someone changed HardyOS's service in NetBird's dashboard: put back,
+	// Someone changed HardlineOS's service in NetBird's dashboard: put back,
 	// keeping their IP rules.
 	e.nb.Lock()
 	for _, v := range e.nb.Services {
@@ -255,7 +255,7 @@ func TestSyncOnlyTouchesItsOwnServices(t *testing.T) {
 		t.Fatalf("notes = %+v", it)
 	}
 	if e.nb.Services["foreign"] == nil || e.nb.Services["other-nas"] == nil {
-		t.Fatal("touched a service HardyOS doesn't own")
+		t.Fatal("touched a service HardlineOS doesn't own")
 	}
 	if e.nb.Count("DELETE ") != 0 || e.nb.Count("PUT ") != 0 {
 		t.Fatalf("requests = %v", e.nb.Requests)
@@ -511,9 +511,9 @@ func TestCheck(t *testing.T) {
 	if len(c.Groups) != 2 || len(c.Clusters) != 1 {
 		t.Fatalf("lists = %+v %+v", c.Groups, c.Clusters)
 	}
-	// NetBird signs in with HardyOS.
+	// NetBird signs in with HardlineOS.
 	e.nb.Lock()
-	e.nb.IdPs = []netbird.IdentityProvider{{ID: "i1", Type: "oidc", Name: "HardyOS", Issuer: "https://nas.home.example.net/oidc/"}}
+	e.nb.IdPs = []netbird.IdentityProvider{{ID: "i1", Type: "oidc", Name: "HardlineOS", Issuer: "https://nas.home.example.net/oidc/"}}
 	e.nb.Unlock()
 	c, _ = e.pub.Check(e.ctx, e.in, fakeDNS{"*.home.example.net": "edge.example.net", "proxy.example.net": "edge.example.net"}, sso)
 	if !strings.HasPrefix(stepState(c, "sso"), "ok") || !strings.HasPrefix(stepState(c, "dns"), "ok") {

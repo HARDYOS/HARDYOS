@@ -561,7 +561,7 @@ function SnapshotsTab({ app, onSettings }: { app: InstalledApp; onSettings: () =
   return (
     <section className="card stack">
       <p className="small muted" style={{ margin: 0 }}>
-        HardyOS takes a snapshot of {app.name} before every update and keeps the last three. Rolling back puts its data, settings and version back as
+        HardlineOS takes a snapshot of {app.name} before every update and keeps the last three. Rolling back puts its data, settings and version back as
         they were then; anything changed since is lost.
       </p>
       {restored && (

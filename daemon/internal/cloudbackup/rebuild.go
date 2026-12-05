@@ -66,7 +66,7 @@ func ParseKit(text string) (*KitData, error) {
 	i := strings.Index(text, KitBegin)
 	j := strings.Index(text, KitEnd)
 	if i < 0 || j < i {
-		return nil, problemf("that isn't a HardyOS recovery kit (paste the whole file)")
+		return nil, problemf("that isn't a HardlineOS recovery kit (paste the whole file)")
 	}
 	body := strings.Join(strings.Fields(text[i+len(KitBegin):j]), "")
 	raw, err := base64.StdEncoding.DecodeString(body)

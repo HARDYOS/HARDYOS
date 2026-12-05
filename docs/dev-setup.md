@@ -1,6 +1,6 @@
 # Developer setup: Windows laptop with WSL2 and VMware Workstation
 
-This is how to build HardyOS and test it in a VM on the laptop.
+This is how to build HardlineOS and test it in a VM on the laptop.
 
 ## 1. One-time setup in WSL2
 
@@ -52,7 +52,7 @@ Create a new VM ("Custom" wizard):
 | Disks 1-2 | 2 × 32 GB NVMe (mirrored boot drives) |
 | Disks 3-6 | 4 × 20 GB **SATA** (data pool) |
 | Disks 7-8 | optional: 2 × 8 GB NVMe to test special vdev / SLOG |
-| CD/DVD | the HardyOS ISO |
+| CD/DVD | the HardlineOS ISO |
 
 Use SATA or NVMe for the virtual disks. VMware's SCSI disks have no serial
 number unless you add `disk.EnableUUID = "TRUE"` to the .vmx file, so they get
@@ -63,7 +63,7 @@ no stable `/dev/disk/by-id` name and storage pools can't use them.
 1. Boot the VM from the ISO. The console shows an address like
    `https://192.168.1.57` and a code like `K7QM-4TXP`.
 2. Open the address in a browser on the laptop. The browser warns about the
-   certificate the first time (HardyOS makes its own); accept it.
+   certificate the first time (HardlineOS makes its own); accept it.
 3. Enter the code, then follow the installer: it suggests the two NVMe disks
    as a mirror. Choose a name, time zone and network, create the
    administrator, type ERASE and install.

@@ -1,6 +1,6 @@
 # Monitoring and alerts
 
-HardyOS watches its disks, pools, UPS, apps, VMs and services, keeps two
+HardlineOS watches its disks, pools, UPS, apps, VMs and services, keeps two
 years of resource history, and tells people when something needs them: on
 the desktop (the bell), in Discord, Slack or Microsoft Teams, and by email.
 
@@ -82,7 +82,7 @@ an SMTP server" without its own words repeated; ports are 25, 465, 587 or
 app, VM, disk names). In Discord it's escaped (markdown characters, `@`, and
 `://` so bare URLs aren't linked); Teams cards use plain-text runs, never
 markdown blocks; Slack's text is `verbatim` (no auto-links or mentions).
-Only HardyOS's own address is a link.
+Only HardlineOS's own address is a link.
 
 Links in messages point to the desktop's address (**Server address for
 links**, e.g. `https://nas.example.com`) with `#open=<link>`; the desktop
@@ -134,12 +134,12 @@ the pool runs a long test.
 
 ## UPS (Control Panel › UPS)
 
-HardyOS uses NUT. Three setups:
+HardlineOS uses NUT. Three setups:
 
 - **Connected to this server.** **Find USB UPS** (nut-scanner, or known UPS
   makers in sysfs) fills in the driver and the USB IDs; `usbhid-ups` fits
   most UPSes. **Shut down at** a battery charge and/or a runtime left:
-  HardyOS sets the driver's `ignorelb` with `override.battery.charge.low` /
+  HardlineOS sets the driver's `ignorelb` with `override.battery.charge.low` /
   `override.battery.runtime.low`, so the UPS reports "low battery" at those
   levels and NUT's `upsmon` shuts the server down (`/sbin/shutdown -h +0`).
   The shutdown never depends on hardyd running.

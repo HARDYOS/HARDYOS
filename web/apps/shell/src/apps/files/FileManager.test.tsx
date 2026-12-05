@@ -116,7 +116,7 @@ describe("paths and selection", () => {
   it("checks names and builds paths", () => {
     expect(nameProblem("")).toBe("Type a name.");
     expect(nameProblem("a/b")).toMatch(/can't contain/);
-    expect(nameProblem(".recycle")).toMatch(/kept for HardyOS/);
+    expect(nameProblem(".recycle")).toMatch(/kept for HardlineOS/);
     expect(nameProblem("Photos", ["photos"])).toMatch(/already here/);
     expect(nameProblem("New folder")).toBeNull();
     expect(numbered("photo.jpg", 2)).toBe("photo (2).jpg");

@@ -259,7 +259,7 @@ func TestGatewaySessionsFollowTheProvider(t *testing.T) {
 	if code, _ := b.openApp(t, "https://board.home.example.net/", "kid", "kidpassword1"); code != 200 {
 		t.Fatalf("open = %d", code)
 	}
-	// HardyOS accounts turned off for apps: kid's app session ends.
+	// HardlineOS accounts turned off for apps: kid's app session ends.
 	if err := e.server.OIDC().SetLocalAccounts(e.ctx, false); err != nil {
 		t.Fatal(err)
 	}
@@ -320,9 +320,9 @@ func TestGatewayClientKeptAndAudited(t *testing.T) {
 		}
 	}
 	if !created {
-		t.Fatalf("the gateway's client wasn't audited as HardyOS's: %+v", list)
+		t.Fatalf("the gateway's client wasn't audited as HardlineOS's: %+v", list)
 	}
-	// No app asks for HardyOS sign-in any more (both unpublished; apps
+	// No app asks for HardlineOS sign-in any more (both unpublished; apps
 	// with their own sign-in can't be published without it): no redirect
 	// URI is left.
 	e.submit(t, "PUT", "/api/v1/apps/notes/publish", PublishRequest{Mode: publish.ModeOff, Auth: publish.AuthNone})
@@ -331,7 +331,7 @@ func TestGatewayClientKeptAndAudited(t *testing.T) {
 		c, err := e.server.OIDC().Clients.Managed(e.ctx, gatewayClientKey)
 		return err == nil && len(c.RedirectURIs) == 0
 	})
-	if !strings.Contains(strings.Join(auditActions(e.admin, "oidc.client.update"), ","), "HardyOS app gateway") {
+	if !strings.Contains(strings.Join(auditActions(e.admin, "oidc.client.update"), ","), "HardlineOS app gateway") {
 		t.Fatal("removing the redirect URIs wasn't audited")
 	}
 }

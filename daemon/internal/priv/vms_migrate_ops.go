@@ -138,7 +138,7 @@ func libvirtHook(args []string, stdin io.Reader, stderr io.Writer, socket, root 
 	}
 	b, err := io.ReadAll(io.LimitReader(stdin, 1<<20+1))
 	if err != nil || len(b) > 1<<20 {
-		fmt.Fprintln(stderr, "HardyOS: the domain XML couldn't be read")
+		fmt.Fprintln(stderr, "HardlineOS: the domain XML couldn't be read")
 		return 1
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -158,13 +158,13 @@ func libvirtHook(args []string, stdin io.Reader, stderr io.Writer, socket, root 
 		if op != vms.HookMigrate && !admitted && !vms.LooksClustered(b) {
 			// Still: no filtered card starts without its IPv6 rules.
 			if gerr := hookGuardCheck(ctx, string(b)); gerr != nil {
-				fmt.Fprintf(stderr, "HardyOS refused to start %s (%s): %v\n", vm, op, gerr)
+				fmt.Fprintf(stderr, "HardlineOS refused to start %s (%s): %v\n", vm, op, gerr)
 				return 1
 			}
 			return 0
 		}
 	}
-	fmt.Fprintf(stderr, "HardyOS refused to start %s (%s): %v\n", vm, op, err)
+	fmt.Fprintf(stderr, "HardlineOS refused to start %s (%s): %v\n", vm, op, err)
 	return 1
 }
 

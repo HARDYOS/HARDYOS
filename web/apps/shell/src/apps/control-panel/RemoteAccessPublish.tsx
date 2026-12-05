@@ -37,8 +37,8 @@ export function PublishEditor({
   const [mode, setMode] = useState<Mode>(item.config.default && !desktop ? "" : (item.config.mode as Mode));
   const [auth, setAuth] = useState<Auth>(item.config.auth as Auth);
   const [secret, setSecret] = useState("");
-  // From outside HardyOS asks for a two-factor code before an app's own
-  // sign-in, so it's required; only Photos (whose sign-in is HardyOS's)
+  // From outside HardlineOS asks for a two-factor code before an app's own
+  // sign-in, so it's required; only Photos (whose sign-in is HardlineOS's)
   // is published without it, from Control Panel › Photos.
   const signinOptional = item.key === "app:immich";
   const [signin, setSignin] = useState(item.config.hardyosSignIn || !signinOptional);
@@ -49,7 +49,7 @@ export function PublishEditor({
   const [error, setError] = useState<string | null>(null);
   const effective = mode === "" ? item.config.mode : mode;
   const desktopPublic = desktop && effective === "public";
-  // Public, nothing in front and no HardyOS sign-in: only the app's own sign-in is left.
+  // Public, nothing in front and no HardlineOS sign-in: only the app's own sign-in is left.
   const wideOpen = !desktop && effective === "public" && auth === "none" && !signin;
   const problem =
     (effective === "public" ? secretProblem(auth, secret, item.config.hasSecret && item.config.auth === auth) : "") ||
@@ -104,7 +104,7 @@ export function PublishEditor({
       </Field>
       {desktopPublic && (
         <Alert tone="bad" title="The desktop on the internet">
-          The desktop includes administration (Control Panel, Terminal, storage, apps). Public, anyone can reach its sign-in page; only HardyOS's
+          The desktop includes administration (Control Panel, Terminal, storage, apps). Public, anyone can reach its sign-in page; only HardlineOS's
           sign-in and its rate limits stand in front of it unless you add a sign-in below. Keep it NetBird-only unless you need it without NetBird.
           <label className="row small" style={{ gap: 6, marginTop: 8 }}>
             <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
@@ -114,10 +114,10 @@ export function PublishEditor({
       )}
       {effective === "public" && (
         <>
-          <Field label="Sign-in in front" hint="NetBird's proxy asks for this before anything reaches HardyOS.">
+          <Field label="Sign-in in front" hint="NetBird's proxy asks for this before anything reaches HardlineOS.">
             {(id) => (
               <Select id={id} value={auth} onChange={(e) => setAuth(e.target.value as Auth)}>
-                <option value="sso">HardyOS sign-in (SSO)</option>
+                <option value="sso">HardlineOS sign-in (SSO)</option>
                 <option value="password">A shared password</option>
                 <option value="pin">A PIN</option>
                 <option value="none">None{desktop ? " (the desktop's own sign-in page)" : ""}</option>
@@ -160,24 +160,24 @@ export function PublishEditor({
       {!desktop && effective !== "off" && (
         <>
         <Toggle
-          label="Ask for a HardyOS sign-in too"
+          label="Ask for a HardlineOS sign-in too"
           description={
             signinOptional
-              ? "On: the app opens only for people signed in to HardyOS who may use it (Who can use it). Off: anyone who gets past NetBird reaches the app's own sign-in, which apps with phone or TV clients need."
-              : "Required: from outside, HardyOS asks for a two-factor code, which the app's own sign-in can't. The app opens only for people signed in to HardyOS who may use it (Who can use it)."
+              ? "On: the app opens only for people signed in to HardlineOS who may use it (Who can use it). Off: anyone who gets past NetBird reaches the app's own sign-in, which apps with phone or TV clients need."
+              : "Required: from outside, HardlineOS asks for a two-factor code, which the app's own sign-in can't. The app opens only for people signed in to HardlineOS who may use it (Who can use it)."
           }
           checked={signin}
           disabled={!signinOptional}
           onChange={setSignin}
         />
         {!item.config.hardyosSignIn && !signinOptional && item.status && (
-          <Alert tone="warn">Published without HardyOS sign-in before two-factor sign-in: it isn't served from outside until you save this with HardyOS sign-in on.</Alert>
+          <Alert tone="warn">Published without HardlineOS sign-in before two-factor sign-in: it isn't served from outside until you save this with HardlineOS sign-in on.</Alert>
         )}
         </>
       )}
       {wideOpen && (
         <Alert tone="bad" title={`${item.name} open to the internet`}>
-          Anyone on the internet reaches {item.name} directly: no sign-in in front and no HardyOS sign-in, only the app&apos;s own. Apps that trust
+          Anyone on the internet reaches {item.name} directly: no sign-in in front and no HardlineOS sign-in, only the app&apos;s own. Apps that trust
           local addresses let such visitors straight in, because every request reaches them from this server: for example Sonarr, Radarr and the
           other *arr apps with Authentication set to &ldquo;Disabled for Local Addresses&rdquo;, or Home Assistant with trusted_networks. Make sure{" "}
           {item.name} asks everyone for a password.

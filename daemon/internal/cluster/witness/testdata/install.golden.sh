@@ -1,5 +1,5 @@
 #!/bin/sh
-# HardyOS cluster witness installer (HardyOS 1.8.0).
+# HardlineOS cluster witness installer (HardlineOS 1.8.0).
 #
 # Run as root on the VPS (plain Ubuntu, already in the cluster's NetBird
 # network):   sudo sh hardyos-witness.sh
@@ -30,7 +30,7 @@ if [ "${1:-}" = "--remove" ]; then
 	rm -rf "$UNIT" "$DROPIN" "$ETC" "$BIN"
 	rm -rf /var/lib/private/hardyos-witness "$STATE"
 	systemctl daemon-reload
-	echo "The HardyOS witness is removed."
+	echo "The HardlineOS witness is removed."
 	exit 0
 fi
 
@@ -88,7 +88,7 @@ umask 022
 
 cat > "$UNIT" <<EOF
 [Unit]
-Description=HardyOS cluster witness
+Description=HardlineOS cluster witness
 Documentation=https://github.com/HARDYOS/HARDYOS
 After=network-online.target netbird.service
 Wants=network-online.target
@@ -154,7 +154,7 @@ while [ $i -lt 90 ]; do
 		# Restarted without the credential: the code is gone from the
 		# service too, not only from the disk.
 		systemctl restart hardyos-witness.service
-		echo "The HardyOS witness joined the cluster (through $GOT). It listens on $LISTEN:$PORT."
+		echo "The HardlineOS witness joined the cluster (through $GOT). It listens on $LISTEN:$PORT."
 		exit 0
 	fi
 	if grep -q '"problem": "[^"]' "$STATE/status.json" 2>/dev/null; then

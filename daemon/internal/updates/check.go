@@ -15,7 +15,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/notify"
 )
 
-// DefaultReleasesURL is the latest stable HardyOS release on GitHub. Drafts
+// DefaultReleasesURL is the latest stable HardlineOS release on GitHub. Drafts
 // and pre-releases never show up here.
 const DefaultReleasesURL = "https://api.github.com/repos/HARDYOS/HARDYOS/releases/latest"
 
@@ -108,7 +108,7 @@ type ghRelease struct {
 }
 
 // ErrNoRelease means GitHub has no published release yet.
-var ErrNoRelease = errors.New("no HardyOS release has been published yet")
+var ErrNoRelease = errors.New("no HardlineOS release has been published yet")
 
 // CheckNow asks GitHub for the latest release and saves the result.
 func (s *Service) CheckNow(ctx context.Context) (CheckState, error) {
@@ -175,13 +175,13 @@ func (s *Service) fetchLatest(ctx context.Context) (*Available, error) {
 		}
 	}
 	if a.URL == "" {
-		return nil, fmt.Errorf("HardyOS %s has no update file for %s", ver, s.arch())
+		return nil, fmt.Errorf("HardlineOS %s has no update file for %s", ver, s.arch())
 	}
 	if err := ValidateURL(a.URL); err != nil {
-		return nil, fmt.Errorf("HardyOS %s: %w", ver, err)
+		return nil, fmt.Errorf("HardlineOS %s: %w", ver, err)
 	}
 	if a.Name == "" {
-		a.Name = "HardyOS " + ver
+		a.Name = "HardlineOS " + ver
 	}
 	return a, nil
 }
@@ -196,7 +196,7 @@ func (s *Service) notifyAvailable(ctx context.Context, a *Available) {
 	}
 	n := notify.Notification{
 		Level:     notify.Info,
-		Title:     fmt.Sprintf("HardyOS %s is available", a.Version),
+		Title:     fmt.Sprintf("HardlineOS %s is available", a.Version),
 		Body:      "Install it from Control Panel > Updates.",
 		Source:    "updates",
 		AdminOnly: true,
@@ -242,7 +242,7 @@ func (s *Service) AvailableURL(ctx context.Context) (string, string, error) {
 	return st.Available.URL, st.Available.Version, nil
 }
 
-// CompareVersions compares two HardyOS versions the way Debian does for the
+// CompareVersions compares two HardlineOS versions the way Debian does for the
 // upstream part (so 0.1.0~dev < 0.1.0 < 0.1.0+3.g1a2b < 0.1.1). It returns
 // -1, 0 or 1.
 func CompareVersions(a, b string) int {

@@ -1,5 +1,5 @@
 [Unit]
-Description=Show the HardyOS web address on the console
+Description=Show the HardlineOS web address on the console
 After=local-fs.target
 Before=getty.target getty@tty1.service
 

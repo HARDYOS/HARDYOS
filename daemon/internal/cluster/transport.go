@@ -26,7 +26,7 @@ import (
 //   - ALPNPeer: HTTP/2, the peer API; members (role-checked per path), and
 //     non-members only for POST /cluster/v1/join.
 //   - ALPNRelay: HTTP/1.1, proxied desktop requests with assertions
-//     (WebSockets, app windows); current, unfenced HardyOS members only.
+//     (WebSockets, app windows); current, unfenced HardlineOS members only.
 //   - ALPNMigrate: a live migration's libvirt connection (part C's hook).
 //   - "http/1.1" without a client certificate: only the witness binary,
 //     only while a witness join code is open (the install script's curl,

@@ -48,7 +48,7 @@ type Template struct {
 	// Sound and Clipboard are on for new VMs of the template (console).
 	Sound     bool `json:"sound,omitempty"`
 	Clipboard bool `json:"clipboard,omitempty"`
-	// Streaming: HardyOS can set up game streaming (Sunshine and a
+	// Streaming: HardlineOS can set up game streaming (Sunshine and a
 	// virtual display) during the unattended install (streaming.go).
 	Streaming bool `json:"streaming,omitempty"`
 }
@@ -83,7 +83,7 @@ func presets(light, standard, power Preset) []Preset {
 }
 
 var windowsNotes = []string{
-	"Get the Windows installer (.iso) from Microsoft and put it in the ISOs shared folder, or paste a download link. HardyOS doesn't handle licences: activate Windows with your own.",
+	"Get the Windows installer (.iso) from Microsoft and put it in the ISOs shared folder, or paste a download link. HardlineOS doesn't handle licences: activate Windows with your own.",
 	"With Install by itself on, Windows sets itself up with your account, the VirtIO drivers and guest tools; follow along on the VM's screen. Otherwise, when Windows Setup asks where to install and shows no disk, choose Load driver and open the VirtIO drivers disc (vioscsi folder), and after Windows starts run virtio-win-guest-tools.exe from the same disc.",
 }
 
@@ -227,7 +227,7 @@ var Templates = []Template{
 		Images: []Image{{Name: "Windows 11", Kind: "iso", Page: "https://www.microsoft.com/software-download/windows11"}},
 		Notes: append([]string{
 			"Add your graphics card in the Devices step. While the VM is off, the card goes back to Docker apps.",
-			"With game streaming on, HardyOS installs Sunshine and a virtual display while Windows installs; you install your graphics card's driver, then pair Moonlight on the VM's page.",
+			"With game streaming on, HardlineOS installs Sunshine and a virtual display while Windows installs; you install your graphics card's driver, then pair Moonlight on the VM's page.",
 		}, windowsNotes...),
 	},
 	{

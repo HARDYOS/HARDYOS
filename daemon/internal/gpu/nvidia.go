@@ -295,7 +295,7 @@ func contains(xs []string, x string) bool {
 }
 
 // SetSkipNextUpdate records (skip) or withdraws the admin's choice to
-// install the next update without the NVIDIA drivers HardyOS installed:
+// install the next update without the NVIDIA drivers HardlineOS installed:
 // the update then goes ahead even if a driver can't be built for it, and
 // the new version asks for the drivers to be installed again.
 func (m *Manager) SetSkipNextUpdate(skip bool, by string) (*Record, error) {
@@ -308,7 +308,7 @@ func (m *Manager) SetSkipNextUpdate(skip bool, by string) (*Record, error) {
 	}
 	if skip {
 		if !(rec.Driver != nil && rec.Driver.Installed) && !(rec.VGPU != nil && rec.VGPU.Installed) {
-			return nil, errors.New("HardyOS hasn't installed an NVIDIA driver, so updates don't need it")
+			return nil, errors.New("HardlineOS hasn't installed an NVIDIA driver, so updates don't need it")
 		}
 		rec.SkipNextUpdate = &Skip{By: by, At: time.Now().UTC()}
 	} else {

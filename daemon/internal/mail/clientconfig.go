@@ -36,7 +36,7 @@ func AutoconfigXML(c ClientSettings) string {
 <clientConfig version="1.1">
   <emailProvider id="` + d + `">
     <domain>` + d + `</domain>
-    <displayName>` + d + ` (HardyOS)</displayName>
+    <displayName>` + d + ` (HardlineOS)</displayName>
     <displayShortName>` + d + `</displayShortName>
     <incomingServer type="imap">
       <hostname>` + h + `</hostname>
@@ -194,9 +194,9 @@ func MobileConfig(c ClientSettings) []byte {
 	}
 	p.WriteString("\t</array>\n")
 	p.WriteString("\t<key>PayloadDisplayName</key>\n\t<string>" + xmlEscape("Mail for "+c.Address) + "</string>\n")
-	p.WriteString("\t<key>PayloadDescription</key>\n\t<string>" + xmlEscape("Sets up "+c.Address+" from your HardyOS server. Your device asks for your password while installing.") + "</string>\n")
+	p.WriteString("\t<key>PayloadDescription</key>\n\t<string>" + xmlEscape("Sets up "+c.Address+" from your HardlineOS server. Your device asks for your password while installing.") + "</string>\n")
 	p.WriteString("\t<key>PayloadIdentifier</key>\n\t<string>" + xmlEscape(id) + "</string>\n")
-	p.WriteString("\t<key>PayloadOrganization</key>\n\t<string>HardyOS</string>\n")
+	p.WriteString("\t<key>PayloadOrganization</key>\n\t<string>HardlineOS</string>\n")
 	p.WriteString("\t<key>PayloadRemovalDisallowed</key>\n\t<false/>\n")
 	p.WriteString("\t<key>PayloadType</key>\n\t<string>Configuration</string>\n")
 	p.WriteString("\t<key>PayloadUUID</key>\n\t<string>" + uuidFrom(c.Address, "profile") + "</string>\n")

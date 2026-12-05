@@ -29,7 +29,7 @@ import (
 // API is Cloudflare's API base address.
 const API = "https://api.cloudflare.com/client/v4"
 
-// Comment marks the records HardyOS made: it only ever changes or deletes
+// Comment marks the records HardlineOS made: it only ever changes or deletes
 // records carrying it.
 const Comment = "hardyos"
 
@@ -380,5 +380,5 @@ func CheckContent(typ, name, content string) (string, error) {
 		}
 		return c, nil
 	}
-	return "", fmt.Errorf("record type %q isn't one HardyOS sets (A, AAAA or CNAME)", typ)
+	return "", fmt.Errorf("record type %q isn't one HardlineOS sets (A, AAAA or CNAME)", typ)
 }

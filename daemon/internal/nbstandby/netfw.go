@@ -15,9 +15,9 @@ import (
 )
 
 // Networking (decision 426). The netbird-standby app's ports are dropped
-// from anything but loopback unless HardyOS has taken over (a prerouting
+// from anything but loopback unless HardlineOS has taken over (a prerouting
 // filter, before Docker's DNAT, so a published port can't slip past it).
-// While taken over they are open, and HardyOS itself reaches the local
+// While taken over they are open, and HardlineOS itself reaches the local
 // standby instead of the internet: /etc/hosts maps the NetBird hostname to
 // LocalAddr, which an output DNAT sends to the standby's ports. So the
 // NetBird client, hardyd's NetBird API calls and peer checks never depend on
@@ -65,7 +65,7 @@ func NFTRemove() string {
 	return fmt.Sprintf("table inet %s\ndelete table inet %s\n", NFTTable, NFTTable)
 }
 
-// UpdateHosts returns /etc/hosts with HardyOS's block for host (or without
+// UpdateHosts returns /etc/hosts with HardlineOS's block for host (or without
 // it when host is ""), leaving every other line as it was.
 func UpdateHosts(old []byte, host string) ([]byte, error) {
 	if host != "" && !ValidHostname(host) {

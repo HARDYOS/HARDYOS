@@ -75,7 +75,7 @@ func chooseReslot(c vms.StreamingClash) (*vms.StreamingClashVM, string) {
 		v := order[i]
 		switch {
 		case !v.AllSlots:
-			why = append(why, v.Name+"'s game streaming was set up before HardyOS could give a VM other ports")
+			why = append(why, v.Name+"'s game streaming was set up before HardlineOS could give a VM other ports")
 		case v.Address == "":
 			p := v.Problem
 			if p == "" {
@@ -152,7 +152,7 @@ func (s *Server) healStreaming(ctx context.Context) {
 			if why != "" && h.alerted[key] != why {
 				h.alerted[key] = why
 				s.streamAlert(notify.SeverityWarning, clashNames(c)+" aren't streamed over NetBird",
-					fmt.Sprintf("They use the same streaming ports (%d) on this server since a failover, so neither is forwarded, and HardyOS can't move one to other ports: %s. Turn publishing off and on again for one of them once it can be reached.", ports.StreamingSlot(c.Slot).Base, why))
+					fmt.Sprintf("They use the same streaming ports (%d) on this server since a failover, so neither is forwarded, and HardlineOS can't move one to other ports: %s. Turn publishing off and on again for one of them once it can be reached.", ports.StreamingSlot(c.Slot).Base, why))
 			}
 			continue
 		}
@@ -202,7 +202,7 @@ func (s *Server) reslotFailed(p vmStreamReslotParams, err error) {
 		names = p.Name
 	}
 	s.streamAlert(notify.SeverityWarning, "Game streaming: "+p.Name+" wasn't moved to other ports",
-		fmt.Sprintf("%s used the same streaming ports on this server since a failover, and moving %s to other ports failed: %s. HardyOS tries again only when the VMs sharing them change; publish %s again once this is sorted out.", names, p.Name, why, p.Name))
+		fmt.Sprintf("%s used the same streaming ports on this server since a failover, and moving %s to other ports failed: %s. HardlineOS tries again only when the VMs sharing them change; publish %s again once this is sorted out.", names, p.Name, why, p.Name))
 }
 
 func (s *Server) streamAlert(sev, title, body string) {
@@ -231,7 +231,7 @@ func (s *Server) runStreamReslot(pc *priv.Client) jobs.RunFunc {
 		if res != nil {
 			detail += fmt.Sprintf(" to %d (base %d)", res.Slot, res.Base)
 		}
-		e := audit.Entry{Actor: "HardyOS", Action: "vms.streaming.reslot", Target: p.ID, Outcome: audit.Success, Detail: detail}
+		e := audit.Entry{Actor: "HardlineOS", Action: "vms.streaming.reslot", Target: p.ID, Outcome: audit.Success, Detail: detail}
 		if err != nil {
 			e.Outcome, e.Detail = audit.Failure, detail+": "+err.Error()
 		}
@@ -271,7 +271,7 @@ func (s *Server) reslot(jc *jobs.Context, pc *priv.Client, p vmStreamReslotParam
 		// An HA VM: exactly root's change is approved (decision 536).
 		svc := clusterSpecs.Load()
 		self, _ := svc.Parts.Membership.Self()
-		actor := cluster.Actor{Kind: "system", Name: "HardyOS (streaming ports moved)", Via: self.ID}
+		actor := cluster.Actor{Kind: "system", Name: "HardlineOS (streaming ports moved)", Via: self.ID}
 		if err := svc.ApproveTransition(jc, ref, res.HashBefore, res.HashAfter, actor); err != nil {
 			return &res, fmt.Errorf("its new ports aren't approved in the cluster (%w); it won't start elsewhere until its settings are saved again", err)
 		}
@@ -289,7 +289,7 @@ func (s *Server) reslot(jc *jobs.Context, pc *priv.Client, p vmStreamReslotParam
 	if call(jc, pc, 30*time.Second, priv.OpVMsStreamingInfo, priv.VMRef{ID: p.ID}, &info) == nil && info.NetBirdAddress != "" {
 		addr = info.NetBirdAddress + ":" + strconv.Itoa(res.Base)
 	}
-	body := fmt.Sprintf("A failover put it on a server where another published VM had its streaming ports, so HardyOS gave it other ones (base %d). ", res.Base)
+	body := fmt.Sprintf("A failover put it on a server where another published VM had its streaming ports, so HardlineOS gave it other ones (base %d). ", res.Base)
 	if addr != "" {
 		body += "In Moonlight, add this server again as " + addr + " to stream it (the old entry stops working)."
 	} else {

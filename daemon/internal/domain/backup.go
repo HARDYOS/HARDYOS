@@ -78,7 +78,7 @@ func (m *Manager) RestoreFiles(ctx context.Context, config, archive []byte) (str
 		return fmt.Sprintf("This server was one of %d domain controllers for %s, so its old copy wasn't restored: join it to the domain again in Control Panel > Domain (the other controller has every account).", len(c.Others)+1, c.Domain), nil
 	}
 	if !m.Available() {
-		return "", errors.New("this HardyOS build doesn't include the domain controller")
+		return "", errors.New("this HardlineOS build doesn't include the domain controller")
 	}
 	if len(archive) == 0 || len(archive) > maxArchive {
 		return "", errors.New("the backup's domain archive is missing or too large")

@@ -67,7 +67,7 @@ func addr(s string) netip.Addr {
 	return netip.MustParseAddr(s)
 }
 
-// hnode is one HardyOS server: hardyd's cluster parts on a priv socket.
+// hnode is one HardlineOS server: hardyd's cluster parts on a priv socket.
 type hnode struct {
 	id      cluster.NodeID
 	role    cluster.Role

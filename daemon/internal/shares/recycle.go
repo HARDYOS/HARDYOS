@@ -13,7 +13,7 @@ import (
 // and the File Manager's workers use the same names:
 //
 //	<netbios>.<user>  a domain account (lower case, like its home folder)
-//	hardyos-files     HardyOS administrators (local accounts)
+//	hardyos-files     HardlineOS administrators (local accounts)
 //
 // Every name of a domain account has a dot in it, so no domain account
 // can ever be given the administrators' bin.
@@ -21,7 +21,7 @@ import (
 // RecycleDir is the recycle bin folder at the top of a shared folder.
 const RecycleDir = ".recycle"
 
-// FilesBin is the bin of HardyOS administrators, who act as hardyos-files.
+// FilesBin is the bin of HardlineOS administrators, who act as hardyos-files.
 const FilesBin = "hardyos-files"
 
 // BinName is a domain account's bin: <netbios>.<user>, lower case. It

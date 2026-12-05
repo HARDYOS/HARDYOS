@@ -94,7 +94,7 @@ func TestHostnamesRemoteApp(t *testing.T) {
 	}
 	got := <-seen
 	if c := got.Header.Get("Cookie"); strings.Contains(c, "hardyos") {
-		t.Fatalf("HardyOS cookies reached the app: %q", c)
+		t.Fatalf("HardlineOS cookies reached the app: %q", c)
 	}
 
 	// A WebSocket.

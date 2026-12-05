@@ -67,7 +67,7 @@ func appCheck(args []string) error {
 	}
 	for _, s := range m.Settings {
 		if s.Managed {
-			fmt.Printf("  setting %s: set by HardyOS (%s)\n", s.Env, s.Label)
+			fmt.Printf("  setting %s: set by HardlineOS (%s)\n", s.Env, s.Label)
 		} else if s.Hidden() {
 			fmt.Printf("  setting %s: generated password\n", s.Env)
 		} else {
@@ -77,7 +77,7 @@ func appCheck(args []string) error {
 	for _, d := range apps.DescribePermissions(m) {
 		fmt.Printf("  permission: %s\n", d)
 	}
-	fmt.Println("The compose file is checked against HardyOS's rules when the app is installed (docker compose config).")
+	fmt.Println("The compose file is checked against HardlineOS's rules when the app is installed (docker compose config).")
 	return nil
 }
 

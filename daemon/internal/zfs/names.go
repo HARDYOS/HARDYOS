@@ -178,5 +178,5 @@ func ValidateProperty(name, value string) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("property %q can't be set through HardyOS", name)
+	return fmt.Errorf("property %q can't be set through HardlineOS", name)
 }

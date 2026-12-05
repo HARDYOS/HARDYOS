@@ -29,7 +29,7 @@ export function FileServices({ admin }: { admin: boolean }) {
       />
       {!st.available ? (
         <Alert tone="warn" title="Not available in this build">
-          This HardyOS build doesn't include the SMB file server. Install the latest update to get it.
+          This HardlineOS build doesn't include the SMB file server. Install the latest update to get it.
         </Alert>
       ) : !st.joined ? (
         admin ? (

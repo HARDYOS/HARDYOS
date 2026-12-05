@@ -25,8 +25,8 @@ type DomainInfo struct {
 	// DC of its own; domain sign-in is refused then (ErrNoLocalDC).
 	LocalKDC string
 	// AdminsGroupSID is the objectSid of the HardyOS Admins group, recorded
-	// when HardyOS created (or an administrator adopted) it; empty when
-	// there's none. Members are HardyOS administrators whatever the group is
+	// when HardlineOS created (or an administrator adopted) it; empty when
+	// there's none. Members are HardlineOS administrators whatever the group is
 	// called now.
 	AdminsGroupSID string
 }
@@ -59,7 +59,7 @@ type DomainAccount struct {
 	PasswordSetAt time.Time
 }
 
-// AccountAnchor is what ties a HardyOS account row to one directory
+// AccountAnchor is what ties a HardlineOS account row to one directory
 // object: its objectGUID (lower case), else its SID; "" when the directory
 // said neither. A name can be given to another person (delete alice, make
 // a new alice); the anchor can't.
@@ -108,11 +108,11 @@ type PasswordChecker interface {
 // Sign-in errors for domain accounts. The messages are shown on the sign-in
 // screen.
 var (
-	ErrDomainUnavailable = errors.New("the domain controller on this server isn't answering; sign in with a HardyOS account")
+	ErrDomainUnavailable = errors.New("the domain controller on this server isn't answering; sign in with a HardlineOS account")
 	// ErrNoLocalDC refuses domain sign-in on a server that doesn't run a
 	// domain controller itself: an AS exchange with a DC elsewhere on the
 	// LAN can't tell the real one from an impostor.
-	ErrNoLocalDC       = errors.New("domain accounts can sign in only on a server that runs the domain controller itself; sign in with a HardyOS account")
+	ErrNoLocalDC       = errors.New("domain accounts can sign in only on a server that runs the domain controller itself; sign in with a HardlineOS account")
 	ErrUnknownDomain   = errors.New("that isn't this server's domain; sign in with your name, DOMAIN\\name or name@domain")
 	ErrClockSkew       = errors.New("this server's clock and the domain controller's are more than 5 minutes apart; check the time in Control Panel > Date & Time")
 	ErrAccountRevoked  = errors.New("this domain account can't sign in right now: it's turned off, locked or expired; ask an administrator (Control Panel > Domain > Users)")
@@ -120,7 +120,7 @@ var (
 	ErrAccountLocked   = errors.New("this domain account is locked after too many wrong passwords; wait a while, or ask an administrator to set a new password in Control Panel > Domain > Users")
 	ErrAccountExpired  = errors.New("this domain account has expired; ask an administrator")
 	ErrPasswordExpired = errors.New("this password has expired or must be changed first; change it on a computer in the domain, or ask an administrator to set a new one in Control Panel > Domain > Users")
-	ErrDisabledHere    = errors.New("this account is turned off in HardyOS; an administrator can turn it on in Control Panel > Users & Groups")
+	ErrDisabledHere    = errors.New("this account is turned off in HardlineOS; an administrator can turn it on in Control Panel > Users & Groups")
 	// ErrAccountGone ends the sessions of a domain account that was
 	// deleted, turned off or expired since it signed in.
 	ErrAccountGone = errors.New("the domain account is no longer allowed to sign in")
@@ -131,7 +131,7 @@ var (
 )
 
 // RIDDomainAdmins is the relative ID of the domain's Domain Admins group
-// (<domain SID>-512), whose members are HardyOS administrators. The other
+// (<domain SID>-512), whose members are HardlineOS administrators. The other
 // administrators' group is HardyOS Admins, known by the SID in
 // DomainInfo.AdminsGroupSID.
 const RIDDomainAdmins = 512
@@ -157,7 +157,7 @@ const domainCheckTimeout = 15 * time.Second
 // samRE is the shape of a domain user name (domain.CheckUsername).
 var samRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,19}$`)
 
-// SignIn checks desktop sign-ins: local HardyOS accounts, and domain
+// SignIn checks desktop sign-ins: local HardlineOS accounts, and domain
 // accounts when this server has a domain.
 type SignIn struct {
 	Users    *Users
@@ -387,7 +387,7 @@ func accountUsable(a *DomainAccount) error {
 	return nil
 }
 
-// AdminBySID reports whether group SIDs make an account a HardyOS
+// AdminBySID reports whether group SIDs make an account a HardlineOS
 // administrator: Domain Admins (<domain SID>-512) or the recorded HardyOS
 // Admins group. Group names never count.
 func AdminBySID(domainSID, adminsGroupSID string, groupSIDs []string) bool {

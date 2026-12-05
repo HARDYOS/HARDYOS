@@ -22,7 +22,7 @@ import (
 )
 
 // Unattended Windows installs (decision 412). The person brings their own
-// Windows ISO (HardyOS handles no licences or product keys); root writes
+// Windows ISO (HardlineOS handles no licences or product keys); root writes
 // an answer file (autounattend.xml) onto a small disc of its own that
 // Windows Setup finds by itself. The account's password is only ever on
 // that disc (QEMU's own file, 0600, like the cloud-init seed), never in
@@ -89,7 +89,7 @@ type HookVM struct {
 
 // FirstLogonHook gives the commands of a named first-logon step for a VM.
 // Hooks are Go code (never data from hardyd), so what runs inside a
-// person's Windows is always something HardyOS ships.
+// person's Windows is always something HardlineOS ships.
 type FirstLogonHook func(vm HookVM) []LogonCommand
 
 var (
@@ -206,7 +206,7 @@ func (u *Unattend) problems(s *Spec) []string {
 	seen := map[string]bool{}
 	for _, h := range u.Hooks {
 		if _, ok := firstLogonHook(h); !ok || seen[h] {
-			p = append(p, fmt.Sprintf("%q isn't a first-logon step HardyOS has (or is listed twice)", h))
+			p = append(p, fmt.Sprintf("%q isn't a first-logon step HardlineOS has (or is listed twice)", h))
 		}
 		seen[h] = true
 	}

@@ -279,7 +279,7 @@ function TypeDialog({ onClose, onType }: { onClose: () => void; onType: (t: stri
   return (
     <Dialog
       title="Type text into the VM"
-      description="HardyOS types it for you, key by key: handy for passwords and commands. Paste it here first."
+      description="HardlineOS types it for you, key by key: handy for passwords and commands. Paste it here first."
       onClose={onClose}
       onSubmit={() => {
         onType(text);

@@ -75,7 +75,7 @@ type copyStats struct {
 	// keepOwner: restore owners and permissions as in the backup (root
 	// restores). Otherwise new entries keep root's defaults (not used).
 	keepOwner bool
-	// mapManaged: owners that are HardyOS's own identities (apps' users,
+	// mapManaged: owners that are HardlineOS's own identities (apps' users,
 	// NFS identities, hardyos-files) become root (shared folders, decision
 	// 238); an app's own data keeps its user (remapped by the app engine).
 	mapManaged bool
@@ -124,7 +124,7 @@ func copyMeta(src, dst int, st *unix.Stat_t, isDir, mapManaged bool) error {
 	if err := unix.Fchmod(dst, mode); err != nil {
 		return err
 	}
-	// ACLs: people's entries as in the backup, HardyOS's own (apps, NFS,
+	// ACLs: people's entries as in the backup, HardlineOS's own (apps, NFS,
 	// hardyos-files) as the destination has them now (decision 228).
 	for _, x := range aclXattrs {
 		isDefault := x == "system.posix_acl_default"

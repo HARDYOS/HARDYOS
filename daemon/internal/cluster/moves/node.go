@@ -362,7 +362,7 @@ func (n *Node) stop(ctx context.Context, r *http.Request, caller cluster.Node) (
 			}
 		}
 		body := state.WorkloadStateReport{Workload: req.Workload, Generation: req.Generation, State: cluster.PlacementStopped}
-		idx, err := n.Cluster.Propose(ctx, cluster.CmdWorkloadState, body, cluster.Actor{Kind: "system", Name: "HardyOS", Via: self.ID})
+		idx, err := n.Cluster.Propose(ctx, cluster.CmdWorkloadState, body, cluster.Actor{Kind: "system", Name: "HardlineOS", Via: self.ID})
 		if err != nil {
 			return err
 		}
@@ -509,7 +509,7 @@ func (n *Node) start(ctx context.Context, r *http.Request, caller cluster.Node) 
 		}
 		n.Reconciler.Started(req.Workload, req.Generation)
 		body := state.WorkloadStateReport{Workload: req.Workload, Generation: req.Generation, State: cluster.PlacementRunning}
-		if _, err := n.Cluster.Propose(ctx, cluster.CmdWorkloadState, body, cluster.Actor{Kind: "system", Name: "HardyOS", Via: self.ID}); err != nil {
+		if _, err := n.Cluster.Propose(ctx, cluster.CmdWorkloadState, body, cluster.Actor{Kind: "system", Name: "HardlineOS", Via: self.ID}); err != nil {
 			n.log().Warn("moves: reporting a started workload", "workload", req.Workload.ID, "err", err)
 		}
 		return nil

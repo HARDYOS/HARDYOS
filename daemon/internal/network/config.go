@@ -1,4 +1,4 @@
-// Package network holds HardyOS's network and time settings: the model the
+// Package network holds HardlineOS's network and time settings: the model the
 // Control Panel edits, its validation, and rendering to the files the system
 // reads (ifupdown's /etc/network/interfaces, resolv.conf, hosts, chrony.conf).
 //

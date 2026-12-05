@@ -1,7 +1,7 @@
 // Package witness is the cluster witness that runs on the VPS
 // (docs/plans/cluster.md 3.3): the cluster core only (stream layer, Raft,
 // the pure state machine, heartbeats and witness.hello). It votes when the
-// cluster's HardyOS voter count is even, holds the log, hands leadership
+// cluster's HardlineOS voter count is even, holds the log, hands leadership
 // over at once if it ever leads, signs nothing but its own hello, and runs
 // no workloads. It is reached over NetBird only.
 package witness

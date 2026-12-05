@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Event is one alert or notice from anywhere in HardyOS: a check in
+// Event is one alert or notice from anywhere in HardlineOS: a check in
 // internal/monitor, a backup or replication run, a disk test. Other
 // packages emit it through a local interface with the method
 // Notify(ctx, Event); this shape is shared and kept stable.

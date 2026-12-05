@@ -382,7 +382,7 @@ func TestDisabledAccount(t *testing.T) {
 	}
 	b := e.browser()
 	resp, page := b.signIn(body(b.authorize(newFlow(f.clientID, f.secret))), "alice", "pw")
-	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(page, "turned off in HardyOS") {
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(page, "turned off in HardlineOS") {
 		t.Fatalf("disabled sign-in: %d %s", resp.StatusCode, page)
 	}
 	// Turned off in the domain.

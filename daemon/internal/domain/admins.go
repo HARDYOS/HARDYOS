@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// AdminsGroupName is the group HardyOS creates for people who administer
-// the HardyOS desktop without being domain administrators.
+// AdminsGroupName is the group HardlineOS creates for people who administer
+// the HardlineOS desktop without being domain administrators.
 const AdminsGroupName = "HardyOS Admins"
 
 const adminsGroupDescription = "Administrators of the HardyOS desktop"
@@ -25,13 +25,13 @@ type AdminsGroup struct {
 	Name    string   `json:"name"`
 	SID     string   `json:"sid"`
 	Members []string `json:"members"`
-	// Created: HardyOS made the group just now; Adopted: an existing group
+	// Created: HardlineOS made the group just now; Adopted: an existing group
 	// was recorded. Neither: it was already recorded.
 	Created bool `json:"created"`
 	Adopted bool `json:"adopted"`
 }
 
-// AdminsGroupExistsError refuses to record a group HardyOS didn't create
+// AdminsGroupExistsError refuses to record a group HardlineOS didn't create
 // without the administrator's say-so.
 type AdminsGroupExistsError struct {
 	Members []string
@@ -42,7 +42,7 @@ func (e *AdminsGroupExistsError) Error() string {
 	if len(e.Members) > 0 {
 		who = "members: " + strings.Join(e.Members, ", ")
 	}
-	return "a group called " + AdminsGroupName + " already exists (" + who + "); HardyOS didn't create it, so check who's in it and confirm to use it"
+	return "a group called " + AdminsGroupName + " already exists (" + who + "); HardlineOS didn't create it, so check who's in it and confirm to use it"
 }
 
 // FindAdminsGroup returns the group recorded as HardyOS Admins (by SID,
@@ -89,7 +89,7 @@ func (m *Manager) SetUpAdminsGroup(ctx context.Context, a AdminsGroupArgs) (*Adm
 		return nil, &AdminsGroupExistsError{Members: named.Members}
 	case named != nil:
 		if named.Builtin {
-			return nil, invalid("%s is one of the domain's own groups; rename it back, or delete the group HardyOS should use and create it again", named.Name)
+			return nil, invalid("%s is one of the domain's own groups; rename it back, or delete the group HardlineOS should use and create it again", named.Name)
 		}
 		*out = AdminsGroup{Name: named.Name, SID: named.SID, Members: named.Members, Adopted: true}
 	default:
@@ -100,7 +100,7 @@ func (m *Manager) SetUpAdminsGroup(ctx context.Context, a AdminsGroupArgs) (*Adm
 		*out = AdminsGroup{Name: g.Name, SID: g.SID, Members: g.Members, Created: true}
 	}
 	if !strings.HasPrefix(out.SID, "S-1-5-21-") {
-		return nil, errors.New("the domain helper didn't say what the group's SID is; update HardyOS")
+		return nil, errors.New("the domain helper didn't say what the group's SID is; update HardlineOS")
 	}
 	if out.Members == nil {
 		out.Members = []string{}

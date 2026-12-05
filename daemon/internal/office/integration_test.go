@@ -187,7 +187,7 @@ func TestDocumentServerIntegration(t *testing.T) {
 	})
 
 	t.Run("commands", func(t *testing.T) {
-		// The command service takes HardyOS's signed commands...
+		// The command service takes HardlineOS's signed commands...
 		code, raw, err := svc.Command(ctx, map[string]any{"c": "version"})
 		if err != nil || code != 0 || !strings.Contains(string(raw), "version") {
 			t.Fatalf("version: %d %s %v", code, raw, err)

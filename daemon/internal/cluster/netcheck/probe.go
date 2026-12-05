@@ -358,7 +358,7 @@ func (p *Prober) one(ctx context.Context, cc *http2.ClientConn, self cluster.Nod
 		return nil, 0, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, 0, fmt.Errorf("%s answered %d (an older HardyOS?)", peer.ID, resp.StatusCode)
+		return nil, 0, fmt.Errorf("%s answered %d (an older HardlineOS?)", peer.ID, resp.StatusCode)
 	}
 	var a ProbeAnswer
 	if err := json.Unmarshal(raw, &a); err != nil {

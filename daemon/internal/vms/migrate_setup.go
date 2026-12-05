@@ -91,7 +91,7 @@ func (m *Manager) writeAllowRule(vm, uuid string) error {
 	return writeAtomic(filepath.Join(m.sys(PolkitRulesDir), polkitAllowFile), []byte(rules), 0o644)
 }
 
-// libvirtdBlock is HardyOS's managed block in libvirtd.conf.
+// libvirtdBlock is HardlineOS's managed block in libvirtd.conf.
 const (
 	libvirtdBegin = "# BEGIN HardyOS cluster (decision 351)"
 	libvirtdEnd   = "# END HardyOS cluster"
@@ -106,7 +106,7 @@ const (
 	qemuEnd   = "# END HardyOS cluster migration address"
 )
 
-// withMigrationAddress returns qemu.conf with HardyOS's block binding
+// withMigrationAddress returns qemu.conf with HardlineOS's block binding
 // incoming migrations to addr ("" removes the block), and no other
 // migration_address line.
 func withMigrationAddress(conf []byte, addr string) []byte {
@@ -142,7 +142,7 @@ func withMigrationAddress(conf []byte, addr string) []byte {
 	return []byte(s + qemuBegin + "\n# QEMU accepts incoming migrations on the storage network only.\nmigration_address = \"" + addr + "\"\n" + qemuEnd + "\n")
 }
 
-// withAccessDriver returns libvirtd.conf with HardyOS's block (and no
+// withAccessDriver returns libvirtd.conf with HardlineOS's block (and no
 // other access_drivers line).
 func withAccessDriver(conf []byte) []byte {
 	var out []string

@@ -22,7 +22,7 @@ const (
 	settingMLMode   = "photos.ml_applied"  // the mode last set on the app
 )
 
-// Account is how HardyOS signs in to Immich: its own administrator (made
+// Account is how HardlineOS signs in to Immich: its own administrator (made
 // with Immich's first sign-up, or linked with an administrator's API key)
 // and the family account. Kept sealed; never shown.
 type Account struct {
@@ -30,7 +30,7 @@ type Account struct {
 	AdminPassword string `json:"adminPassword,omitempty"`
 	AdminKey      string `json:"adminKey,omitempty"`
 	// Linked: the key came from an administrator (Immich was set up before
-	// Photos); HardyOS has no password for that account.
+	// Photos); HardlineOS has no password for that account.
 	Linked bool `json:"linked,omitempty"`
 	// AdminUserID is that account's Immich id.
 	AdminUserID string `json:"adminUserId,omitempty"`
@@ -41,13 +41,13 @@ type Account struct {
 	FamilyKey      string `json:"familyKey,omitempty"`
 }
 
-// ClientCreds is the sign-in client HardyOS keeps for Immich.
+// ClientCreds is the sign-in client HardlineOS keeps for Immich.
 type ClientCreds struct {
 	ID     string `json:"id"`
 	Secret string `json:"secret"`
 }
 
-// LibRecord is a library HardyOS made in Immich.
+// LibRecord is a library HardlineOS made in Immich.
 type LibRecord struct {
 	Key        string
 	ImmichID   string
@@ -57,13 +57,13 @@ type LibRecord struct {
 	Subject string
 }
 
-// AccountRec is an Immich account of a person HardyOS looks after.
+// AccountRec is an Immich account of a person HardlineOS looks after.
 type AccountRec struct {
 	ImmichID string
 	Subject  string
-	// Made: HardyOS made it ahead of the person's first sign-in.
+	// Made: HardlineOS made it ahead of the person's first sign-in.
 	Made bool
-	// Suspended: HardyOS soft-deleted it (the person may no longer use
+	// Suspended: HardlineOS soft-deleted it (the person may no longer use
 	// Photos).
 	Suspended bool
 }
@@ -81,7 +81,7 @@ type Store struct {
 }
 
 // ErrSealed: a sealed value can't be opened here (a settings backup from
-// another server): HardyOS forgets it and sets Immich up again.
+// another server): HardlineOS forgets it and sets Immich up again.
 var ErrSealed = errors.New("Photos' saved Immich keys can't be read on this server")
 
 func (s *Store) key(ctx context.Context) ([]byte, error) {
@@ -158,7 +158,7 @@ func (s *Store) SaveSettings(ctx context.Context, set Settings) (Settings, error
 	return set, s.DB.SetSetting(ctx, settingSettings, string(b))
 }
 
-// Account is HardyOS's Immich account (empty when there's none, or when
+// Account is HardlineOS's Immich account (empty when there's none, or when
 // the sealed one can't be opened here).
 func (s *Store) Account(ctx context.Context) (Account, error) {
 	var a Account
@@ -228,7 +228,7 @@ func (s *Store) SaveStatus(ctx context.Context, st *Status) error {
 	return s.DB.SetSetting(ctx, settingStatus, string(b))
 }
 
-// Libraries are the libraries HardyOS made, by key.
+// Libraries are the libraries HardlineOS made, by key.
 func (s *Store) Libraries(ctx context.Context) (map[string]LibRecord, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT key, immich_id, owner_id, import_path, subject FROM photos_libraries`)
 	if err != nil {
@@ -246,7 +246,7 @@ func (s *Store) Libraries(ctx context.Context) (map[string]LibRecord, error) {
 	return out, rows.Err()
 }
 
-// SaveLibrary records a library HardyOS made.
+// SaveLibrary records a library HardlineOS made.
 func (s *Store) SaveLibrary(ctx context.Context, r LibRecord) error {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO photos_libraries (key, immich_id, owner_id, import_path, subject, created_at) VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT(key) DO UPDATE SET immich_id = excluded.immich_id, owner_id = excluded.owner_id, import_path = excluded.import_path, subject = excluded.subject`,
@@ -254,7 +254,7 @@ func (s *Store) SaveLibrary(ctx context.Context, r LibRecord) error {
 	return err
 }
 
-// Accounts are the Immich accounts HardyOS looks after, by Immich id.
+// Accounts are the Immich accounts HardlineOS looks after, by Immich id.
 func (s *Store) Accounts(ctx context.Context) (map[string]AccountRec, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT immich_id, subject, made, suspended FROM photos_accounts`)
 	if err != nil {
@@ -272,7 +272,7 @@ func (s *Store) Accounts(ctx context.Context) (map[string]AccountRec, error) {
 	return out, rows.Err()
 }
 
-// SaveAccountRec records an account HardyOS looks after.
+// SaveAccountRec records an account HardlineOS looks after.
 func (s *Store) SaveAccountRec(ctx context.Context, r AccountRec) error {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO photos_accounts (immich_id, subject, made, suspended, created_at) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(immich_id) DO UPDATE SET subject = excluded.subject, made = excluded.made, suspended = excluded.suspended`,
@@ -292,7 +292,7 @@ func (s *Store) ForgetLibrary(ctx context.Context, key string) error {
 	return err
 }
 
-// Partners are the Immich accounts HardyOS made partners of the family
+// Partners are the Immich accounts HardlineOS made partners of the family
 // account.
 func (s *Store) Partners(ctx context.Context) (map[string]bool, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT immich_user_id FROM photos_partners`)
@@ -311,7 +311,7 @@ func (s *Store) Partners(ctx context.Context) (map[string]bool, error) {
 	return out, rows.Err()
 }
 
-// SavePartner records a partner HardyOS added.
+// SavePartner records a partner HardlineOS added.
 func (s *Store) SavePartner(ctx context.Context, id string) error {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO photos_partners (immich_user_id, created_at) VALUES (?, ?) ON CONFLICT DO NOTHING`, id, store.Now())
 	return err
@@ -323,7 +323,7 @@ func (s *Store) ForgetPartner(ctx context.Context, id string) error {
 	return err
 }
 
-// ForgetImmich drops everything HardyOS knew about the Immich it set up
+// ForgetImmich drops everything HardlineOS knew about the Immich it set up
 // (the app was removed with its data, or Immich was set up again).
 func (s *Store) ForgetImmich(ctx context.Context) error {
 	if _, err := s.DB.ExecContext(ctx, `DELETE FROM photos_libraries`); err != nil {

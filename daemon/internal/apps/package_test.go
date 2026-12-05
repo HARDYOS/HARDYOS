@@ -74,7 +74,7 @@ func TestReadPackage(t *testing.T) {
 			_ = tw.WriteHeader(&tar.Header{Name: "evil", Linkname: "/etc/shadow", Typeflag: tar.TypeSymlink})
 		}, want: "only regular files"},
 		"bad manifest": {files: merge(goodFiles(), "hardyapp.json", strings.Replace(testManifest, `"id":"notes"`, `"id":"Notes!"`, 1)), want: "id"},
-		"reserved var": {files: merge(goodFiles(), "hardyapp.json", strings.Replace(testManifest, `"env":"TITLE"`, `"env":"HARDY_HOST"`, 1)), want: "belong to HardyOS"},
+		"reserved var": {files: merge(goodFiles(), "hardyapp.json", strings.Replace(testManifest, `"env":"TITLE"`, `"env":"HARDY_HOST"`, 1)), want: "belong to HardlineOS"},
 		"http website": {files: merge(goodFiles(), "hardyapp.json", strings.Replace(testManifest, "https://", "http://", 1)), want: "https://"},
 		"low port":     {files: merge(goodFiles(), "hardyapp.json", strings.Replace(testManifest, `"default":8100`, `"default":80`, 1)), want: "1024-65535"},
 		"bad folder":   {files: merge(goodFiles(), "hardyapp.json", strings.Replace(testManifest, `"path":"db"`, `"path":"../etc"`, 1)), want: "folder"},

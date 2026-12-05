@@ -464,7 +464,7 @@ func (e *remoteEnv) setUp(t *testing.T) (secret string) {
 		e.api.Domains[i].SupportsPrivate = true
 	}
 	e.api.Unlock()
-	// The test accounts are HardyOS's own: let them use HardyOS sign-in.
+	// The test accounts are HardlineOS's own: let them use HardlineOS sign-in.
 	if err := e.server.OIDC().SetLocalAccounts(e.ctx, true); err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +516,7 @@ func TestGatewayOnlyTakesNetBirdsProxy(t *testing.T) {
 		}
 	}
 	b := e.browser(t, secret)
-	// sso.<base> is HardyOS's sign-in provider.
+	// sso.<base> is HardlineOS's sign-in provider.
 	if code, _, _ := b.nav(t, "GET", "https://sso.home.example.net/.well-known/openid-configuration", nil); code != 200 {
 		t.Fatalf("sso host = %d", code)
 	}

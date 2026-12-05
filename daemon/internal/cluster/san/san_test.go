@@ -259,7 +259,7 @@ func TestReconcileRecreatesOnSerialChangeAndLeavesForeignObjects(t *testing.T) {
 		t.Fatal("the LUN wasn't mapped again")
 	}
 	if !f.Exists("core/iblock_0/mydisk") || !f.Exists("iscsi/iqn.2003-01.org.linux-iscsi.host:sn.1234") {
-		t.Fatal("objects HardyOS didn't make were touched")
+		t.Fatal("objects HardlineOS didn't make were touched")
 	}
 }
 

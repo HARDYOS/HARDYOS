@@ -115,7 +115,7 @@ func Recommend(name string, disks []hw.Disk, ramBytes uint64) (*Recommendation, 
 	return rec, nil
 }
 
-// layoutFor picks vdevs for n same-size disks following the HardyOS table:
+// layoutFor picks vdevs for n same-size disks following the HardlineOS table:
 // 1 stripe, 2-3 mirror, 4-5 RAIDZ1, 6-11 RAIDZ2, 12+ several RAIDZ2 vdevs.
 func layoutFor(disks []hw.Disk) (vdevs []zfs.VdevSpec, survives int, spares []hw.Disk) {
 	paths := make([]string, len(disks))

@@ -332,7 +332,7 @@ type bucket struct {
 	last   time.Time
 }
 
-// Rates: HardyOS members 20 a second (bursts of 200, a drain's reports);
+// Rates: HardlineOS members 20 a second (bursts of 200, a drain's reports);
 // the witness only says hello when it starts or changes.
 const (
 	proposeRate    = 20.0

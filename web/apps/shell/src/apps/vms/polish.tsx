@@ -297,7 +297,7 @@ export function AnswerDiscNotice({ vm, onRemove }: { vm: VM; onRemove: () => Pro
       <div className="stack" style={{ gap: 8 }}>
         <span>
           {started
-            ? "Watch it on the VM's screen. When Windows has signed in and installed the guest tools, HardyOS sees the guest agent, takes the setup disc out and deletes it (it holds the account's password). The VM's passed-through devices join at the next start after that."
+            ? "Watch it on the VM's screen. When Windows has signed in and installed the guest tools, HardlineOS sees the guest agent, takes the setup disc out and deletes it (it holds the account's password). The VM's passed-through devices join at the next start after that."
             : "Start the VM and watch its screen: Setup picks the edition, wipes and partitions the VM's own new disk, loads the VirtIO drivers and signs in as your account once. Passed-through devices wait until Windows is installed, so Setup can't see them."}{" "}
           The setup disc is kept in the server's memory only: it's in no snapshot or backup, and a restart of the server loses it.
         </span>

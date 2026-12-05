@@ -48,8 +48,8 @@ export function Office() {
       <Card title="How it works">
         <ul className="small muted" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
           <li>
-            The editor is OnlyOffice Document Server Community Edition, a HardyOS-managed app that listens on this server only. Browsers reach it through
-            HardyOS, never directly.
+            The editor is OnlyOffice Document Server Community Edition, a HardlineOS-managed app that listens on this server only. Browsers reach it through
+            HardlineOS, never directly.
           </li>
           <li>Files are read and saved as the person who opened them, so folder permissions apply. A save is written as the last person who changed the file.</li>
           <li>

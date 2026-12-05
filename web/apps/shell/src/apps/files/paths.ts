@@ -25,7 +25,7 @@ export function crumbs(path: string): { name: string; path: string }[] {
   return parts.map((name, i) => ({ name, path: parts.slice(0, i + 1).join("/") }));
 }
 
-/** Names HardyOS never shows (the recycle bin, snapshots, its own files). */
+/** Names HardlineOS never shows (the recycle bin, snapshots, its own files). */
 export function hidden(name: string): boolean {
   const n = name.toLowerCase();
   return n === ".recycle" || n === ".zfs" || n.startsWith(".hardyos");
@@ -39,7 +39,7 @@ export function nameProblem(name: string, taken: string[] = []): string | null {
   if (n.includes("/")) return "Names can't contain /.";
   if (n.includes("\0")) return "That name isn't allowed.";
   if (new TextEncoder().encode(n).length > 255) return "That name is too long.";
-  if (hidden(n)) return "That name is kept for HardyOS.";
+  if (hidden(n)) return "That name is kept for HardlineOS.";
   if (taken.some((t) => t.toLowerCase() === n.toLowerCase())) return "Something with that name is already here.";
   return null;
 }

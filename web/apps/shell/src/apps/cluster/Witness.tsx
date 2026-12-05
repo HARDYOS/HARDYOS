@@ -10,7 +10,7 @@ import { PathChips } from "./Overview";
 
 /**
  * The witness setup page: the witness runs on the VPS (plain Ubuntu, in
- * the same NetBird network), votes only when the number of HardyOS voters
+ * the same NetBird network), votes only when the number of HardlineOS voters
  * is even and runs nothing. A one-time script installs and joins it.
  */
 export function Witness({ st }: { st: ClusterStatus }) {

@@ -1,4 +1,4 @@
-# HardyOS build entry points. Run `make help` for the list.
+# HardlineOS build entry points. Run `make help` for the list.
 
 SHELL := /bin/bash
 VERSION ?= $(shell scripts/version.sh)

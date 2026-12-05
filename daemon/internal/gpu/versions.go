@@ -11,7 +11,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/sysexec"
 )
 
-// The admin agrees to NVIDIA's licence of one driver version. HardyOS
+// The admin agrees to NVIDIA's licence of one driver version. HardlineOS
 // installs exactly the packages that were downloaded and shown (pkg=version,
 // from the download, apt --no-download) and an update that would bring
 // another driver version stops and asks for the agreement again.

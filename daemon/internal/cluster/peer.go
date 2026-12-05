@@ -19,7 +19,7 @@ import (
 
 // The peer API (ALPNPeer, HTTP/2, PeerPathPrefix): every request is
 // authenticated by the TLS client key's pin and authorized by the caller's
-// role. Handlers registered with Handle see only current, unfenced HardyOS
+// role. Handlers registered with Handle see only current, unfenced HardlineOS
 // members (never the witness); AllowFenced adds fenced members; part A's
 // own endpoints say per path whether the witness may call them. The join
 // endpoint is the only one open to keys that aren't members.
@@ -76,7 +76,7 @@ func (m *peerMux) handle(pattern string, a access, h http.Handler) {
 	}))
 }
 
-// Handle registers a handler for unfenced HardyOS members.
+// Handle registers a handler for unfenced HardlineOS members.
 func (m *peerMux) Handle(pattern string, h http.Handler) {
 	m.handle(withPrefix(pattern), access{}, h)
 }

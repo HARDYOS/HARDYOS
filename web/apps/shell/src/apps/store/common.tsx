@@ -52,7 +52,7 @@ const SOURCE: Record<string, { tone: Tone; label: string } | undefined> = {
   custom: { tone: "warn", label: "Custom" },
 };
 
-/** Labels anything that isn't from HardyOS's own catalog. */
+/** Labels anything that isn't from HardlineOS's own catalog. */
 export function SourceBadge({ source, sourceName }: { source: string; sourceName?: string }) {
   const s = SOURCE[source];
   if (!s) return null;
@@ -63,7 +63,7 @@ export function SourceBadge({ source, sourceName }: { source: string; sourceName
   );
 }
 
-/** Whether a package's extra permissions need ticking (anything but HardyOS's catalog). */
+/** Whether a package's extra permissions need ticking (anything but HardlineOS's catalog). */
 export function untrusted(pkg: Pick<AppPackage, "source">): boolean {
   return pkg.source !== "catalog";
 }

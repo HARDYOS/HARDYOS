@@ -1,5 +1,5 @@
 #!/bin/sh
-# HardyOS boot menu on the ISO: our name on the entries, no generic title
+# HardlineOS boot menu on the ISO: our name on the entries, no generic title
 # over the splash, and a timeout so headless servers start the installer
 # without anyone pressing Enter. Runs inside the binary/ directory.
 set -e
@@ -11,8 +11,8 @@ fi
 for f in boot/grub/grub.cfg isolinux/live.cfg; do
   [ -f "$f" ] || continue
   sed -i \
-    -e 's/Live system (\([a-z0-9]*\) fail-safe mode)/Install HardyOS (safe mode)/' \
-    -e 's/Live system (\([a-z0-9]*\))/Install HardyOS/' \
+    -e 's/Live system (\([a-z0-9]*\) fail-safe mode)/Install HardlineOS (safe mode)/' \
+    -e 's/Live system (\([a-z0-9]*\))/Install HardlineOS/' \
     "$f"
 done
 

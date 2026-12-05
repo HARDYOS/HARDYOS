@@ -13,22 +13,22 @@ import (
 
 // Immich links a first OAuth sign-in to the account that has the same
 // e-mail address, and lets people change their own address and unlink
-// OAuth (HardyOS's proxies refuse those two, decision 285). So that no
+// OAuth (HardlineOS's proxies refuse those two, decision 285). So that no
 // address can lead a sign-in to someone else's account, every sync:
 //
-//   - gives every address a HardyOS account could sign in with to an
-//     account HardyOS made for exactly that account (made ahead of the
+//   - gives every address a HardlineOS account could sign in with to an
+//     account HardlineOS made for exactly that account (made ahead of the
 //     first sign-in, recorded by subject), and renames any other unlinked
 //     account holding one (or any *hardyos.invalid address) to
 //     unlinked-<id>@hardyos.invalid, flagged in the status;
-//   - puts the address of every linked account back to its HardyOS one;
+//   - puts the address of every linked account back to its HardlineOS one;
 //   - soft-deletes (restorable) the Immich account of anyone who may no
 //     longer use Photos (account gone, turned off, off the access list),
 //     restores it when they may again, keeps administrators in step with
-//     HardyOS and, while Immich's passwords are off, gives linked accounts
+//     HardlineOS and, while Immich's passwords are off, gives linked accounts
 //     new random passwords.
 
-// UnlinkedDomain is where unlinked accounts that held a HardyOS address
+// UnlinkedDomain is where unlinked accounts that held a HardlineOS address
 // are moved.
 const UnlinkedDomain = "hardyos.invalid"
 
@@ -39,13 +39,13 @@ func unlinkedEmail(id string) string { return "unlinked-" + id + "@" + UnlinkedD
 // new one with the same address, can have a new account meanwhile.
 func suspendedEmail(id string) string { return "suspended-" + id + "@" + UnlinkedDomain }
 
-// hardyosAddress: an address in one of HardyOS's .invalid domains.
+// hardyosAddress: an address in one of HardlineOS's .invalid domains.
 func hardyosAddress(e string) bool {
 	e = strings.ToLower(e)
 	return strings.HasSuffix(e, "@hardyos.invalid") || strings.HasSuffix(e, ".hardyos.invalid")
 }
 
-// hosPerson is a HardyOS account as Photos sees it.
+// hosPerson is a HardlineOS account as Photos sees it.
 type hosPerson struct {
 	u    *auth.User
 	prof *oidc.AppProfile
@@ -61,8 +61,8 @@ type runState struct {
 	byEmail  map[string]string // address -> subject ("" when two accounts share it)
 	accounts map[string]string // subject -> its live Immich account
 	holder   map[string]string // address -> live Immich account holding it
-	flags    map[string]string // Immich id -> what HardyOS did about it
-	service  map[string]bool   // HardyOS's own Immich accounts
+	flags    map[string]string // Immich id -> what HardlineOS did about it
+	service  map[string]bool   // HardlineOS's own Immich accounts
 }
 
 func who(u *auth.User) appstore.Who {
@@ -85,7 +85,7 @@ func (r *Reconciler) loadPeople(ctx context.Context, p Plan, rs *runState, st *S
 		rs.bySub[prof.Subject] = hp
 		if s, dup := rs.byEmail[prof.Email]; dup && s != prof.Subject {
 			rs.byEmail[prof.Email] = ""
-			st.Notes = append(st.Notes, "Two HardyOS accounts have the address "+prof.Email+": neither gets an Immich account until one is changed (Users)")
+			st.Notes = append(st.Notes, "Two HardlineOS accounts have the address "+prof.Email+": neither gets an Immich account until one is changed (Users)")
 		} else {
 			rs.byEmail[prof.Email] = prof.Subject
 		}
@@ -98,7 +98,7 @@ func (r *Reconciler) loadPeople(ctx context.Context, p Plan, rs *runState, st *S
 
 // guard runs the account rules above. Then rs.accounts maps each subject
 // that may use Immich to its account (pre-made ones included, when
-// sign-in with HardyOS is on).
+// sign-in with HardlineOS is on).
 func (r *Reconciler) guard(ctx context.Context, p Plan, rs *runState, st *Status) error {
 	rotate := p.Wanted.OAuth != nil && !p.Wanted.PasswordLogin
 	live := func(u *User) bool { return u.DeletedAt == "" }
@@ -109,7 +109,7 @@ func (r *Reconciler) guard(ctx context.Context, p Plan, rs *runState, st *Status
 		}
 	}
 
-	// Accounts HardyOS suspended whose person may use Immich again.
+	// Accounts HardlineOS suspended whose person may use Immich again.
 	for i := range rs.users {
 		u := &rs.users[i]
 		rec, ok := rs.recs[u.ID]
@@ -136,7 +136,7 @@ func (r *Reconciler) guard(ctx context.Context, p Plan, rs *runState, st *Status
 		}
 	}
 
-	// 1. Unlinked accounts HardyOS didn't make that hold a HardyOS address.
+	// 1. Unlinked accounts HardlineOS didn't make that hold a HardlineOS address.
 	for i := range rs.users {
 		u := &rs.users[i]
 		if !live(u) || rs.service[u.ID] || u.OAuthID != "" || rs.recs[u.ID].Made {
@@ -154,11 +154,11 @@ func (r *Reconciler) guard(ctx context.Context, p Plan, rs *runState, st *Status
 			}
 			delete(rs.holder, e)
 			rs.holder[want] = u.ID
-			r.audit(ctx, "photos.account.unlink", u.Email, "an Immich account not linked to HardyOS held a HardyOS address; now "+want)
-			st.Notes = append(st.Notes, "An Immich account HardyOS didn't make had the address "+u.Email+"; it's now "+want+" (Immich › Administration › Users)")
+			r.audit(ctx, "photos.account.unlink", u.Email, "an Immich account not linked to HardlineOS held a HardlineOS address; now "+want)
+			st.Notes = append(st.Notes, "An Immich account HardlineOS didn't make had the address "+u.Email+"; it's now "+want+" (Immich › Administration › Users)")
 			u.Email = want
 		}
-		rs.flags[u.ID] = "held a HardyOS address: renamed"
+		rs.flags[u.ID] = "held a HardlineOS address: renamed"
 	}
 
 	suspend := func(u *User, sub, why string) error {
@@ -190,7 +190,7 @@ func (r *Reconciler) guard(ctx context.Context, p Plan, rs *runState, st *Status
 		u.Email = suspendedEmail(u.ID)
 		return nil
 	}
-	// keep puts a person's account in step with their HardyOS account.
+	// keep puts a person's account in step with their HardlineOS account.
 	keep := func(u *User, hp *hosPerson) error {
 		fields := map[string]any{}
 		if want := hp.prof.Email; !strings.EqualFold(u.Email, want) {
@@ -225,7 +225,7 @@ func (r *Reconciler) guard(ctx context.Context, p Plan, rs *runState, st *Status
 		return nil
 	}
 
-	// 2. Accounts signed in with HardyOS.
+	// 2. Accounts signed in with HardlineOS.
 	for i := range rs.users {
 		u := &rs.users[i]
 		if !live(u) || rs.service[u.ID] || u.OAuthID == "" {
@@ -236,17 +236,17 @@ func (r *Reconciler) guard(ctx context.Context, p Plan, rs *runState, st *Status
 		var err error
 		switch {
 		case ok && rec.Made && rec.Subject != u.OAuthID:
-			err = suspend(u, u.OAuthID, "made for one HardyOS account but signed in to by another")
+			err = suspend(u, u.OAuthID, "made for one HardlineOS account but signed in to by another")
 		case hp == nil:
 			if _, rerr := r.Dir.UserForSubject(ctx, u.OAuthID); rerr != nil {
-				err = suspend(u, u.OAuthID, "its HardyOS account is gone or turned off")
+				err = suspend(u, u.OAuthID, "its HardlineOS account is gone or turned off")
 			} else {
-				err = suspend(u, u.OAuthID, "its HardyOS account has no e-mail address")
+				err = suspend(u, u.OAuthID, "its HardlineOS account has no e-mail address")
 			}
 		case !hp.may:
-			err = suspend(u, u.OAuthID, "its HardyOS account may no longer use Photos")
+			err = suspend(u, u.OAuthID, "its HardlineOS account may no longer use Photos")
 		case rs.accounts[u.OAuthID] != "":
-			err = suspend(u, u.OAuthID, "a second Immich account signed in as the same HardyOS account")
+			err = suspend(u, u.OAuthID, "a second Immich account signed in as the same HardlineOS account")
 		default:
 			rs.accounts[u.OAuthID] = u.ID
 			err = keep(u, hp)
@@ -256,7 +256,7 @@ func (r *Reconciler) guard(ctx context.Context, p Plan, rs *runState, st *Status
 		}
 	}
 
-	// 3. Accounts HardyOS made that nobody has signed in to yet.
+	// 3. Accounts HardlineOS made that nobody has signed in to yet.
 	for i := range rs.users {
 		u := &rs.users[i]
 		rec, ok := rs.recs[u.ID]
@@ -267,7 +267,7 @@ func (r *Reconciler) guard(ctx context.Context, p Plan, rs *runState, st *Status
 		var err error
 		switch {
 		case hp == nil || !hp.may:
-			err = suspend(u, rec.Subject, "its HardyOS account may no longer use Photos")
+			err = suspend(u, rec.Subject, "its HardlineOS account may no longer use Photos")
 		case rs.accounts[rec.Subject] != "":
 			err = suspend(u, rec.Subject, "the person signed in to another Immich account")
 		default:
@@ -302,13 +302,13 @@ func (r *Reconciler) guard(ctx context.Context, p Plan, rs *runState, st *Status
 }
 
 // person is the Immich account for someone who may use Immich: theirs, or
-// one HardyOS makes now. Accounts are only ever found by subject.
+// one HardlineOS makes now. Accounts are only ever found by subject.
 func (r *Reconciler) person(ctx context.Context, p Plan, rs *runState, hp *hosPerson, st *Status) (string, error) {
 	if id := rs.accounts[hp.prof.Subject]; id != "" {
 		return id, nil
 	}
 	if rs.byEmail[hp.prof.Email] != hp.prof.Subject {
-		return "", fmt.Errorf("another HardyOS account has the address %s", hp.prof.Email)
+		return "", fmt.Errorf("another HardlineOS account has the address %s", hp.prof.Email)
 	}
 	return r.makePerson(ctx, p, rs, hp, st)
 }

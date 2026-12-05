@@ -16,15 +16,15 @@ import (
 )
 
 // Cloudflare DNS (decision 243, optional): with an API token limited to
-// "Zone › DNS › Edit" on the mail domains' zones, HardyOS publishes the
+// "Zone › DNS › Edit" on the mail domains' zones, HardlineOS publishes the
 // records it shows and answers ACME DNS-01 challenges for the mail
 // server's certificate. The token is sealed in hardyd's database and never
-// returned. HardyOS only adds records and changes the ones it owns (its
+// returned. HardlineOS only adds records and changes the ones it owns (its
 // DKIM selector, the single SPF and DMARC records, its MX); it never
 // deletes a record it didn't create, and marks what it creates with the
 // comment "hardyos".
 
-// CFComment marks records HardyOS made.
+// CFComment marks records HardlineOS made.
 const CFComment = "hardyos"
 
 // Cloudflare is a minimal API v4 client.
@@ -173,7 +173,7 @@ func (c *Cloudflare) Update(ctx context.Context, zoneID, id string, r CFRecord) 
 	return c.call(ctx, http.MethodPut, "/zones/"+url.PathEscape(zoneID)+"/dns_records/"+url.PathEscape(id), nil, r, nil)
 }
 
-// Delete removes a record (only ever one HardyOS made: ACME challenges).
+// Delete removes a record (only ever one HardlineOS made: ACME challenges).
 func (c *Cloudflare) Delete(ctx context.Context, zoneID, id string) error {
 	return c.call(ctx, http.MethodDelete, "/zones/"+url.PathEscape(zoneID)+"/dns_records/"+url.PathEscape(id), nil, nil, nil)
 }
@@ -252,7 +252,7 @@ func (c *Cloudflare) Publish(ctx context.Context, recs []mail.Record) []SyncResu
 			res.Action = "unchanged"
 		case owned != nil:
 			if r.Match == "spf" {
-				// Keep the senders already listed; add HardyOS's.
+				// Keep the senders already listed; add HardlineOS's.
 				want.Content = MergeSPF(strings.Trim(owned.Content, `"`), r.Value)
 			}
 			if err := c.Update(ctx, zid, owned.ID, want); err != nil {
@@ -295,7 +295,7 @@ func sameRecord(r mail.Record, e CFRecord) bool {
 	}
 }
 
-// owns reports whether HardyOS may change e into r: records it made, the
+// owns reports whether HardlineOS may change e into r: records it made, the
 // one SPF and DMARC record, and its own DKIM selector.
 func owns(r mail.Record, e CFRecord) bool {
 	if e.Comment == CFComment {

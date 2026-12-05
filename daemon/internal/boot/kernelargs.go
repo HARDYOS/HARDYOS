@@ -33,7 +33,7 @@ type KernelArgs struct {
 // would read as syntax: no spaces, quotes, $, ; or braces.
 var kernelArgRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,63}(=[A-Za-z0-9_.,:+-]{1,128})?$`)
 
-// baseArgs are the arguments HardyOS always sets itself; the extra list
+// baseArgs are the arguments HardlineOS always sets itself; the extra list
 // can't change them.
 var baseArgs = map[string]bool{"root": true, "boot": true, "console": true, "quiet": true, "init": true, "ro": true, "rw": true, "rootfstype": true}
 
@@ -52,7 +52,7 @@ func ValidateKernelArg(a string) error {
 		return fmt.Errorf("kernel argument %q isn't allowed (letters, digits and _.-, optionally =value)", a)
 	}
 	if baseArgs[ArgKey(a)] {
-		return fmt.Errorf("kernel argument %q is set by HardyOS itself", ArgKey(a))
+		return fmt.Errorf("kernel argument %q is set by HardlineOS itself", ArgKey(a))
 	}
 	return nil
 }

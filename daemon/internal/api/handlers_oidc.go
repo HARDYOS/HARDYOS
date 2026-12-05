@@ -17,7 +17,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/store"
 )
 
-// OIDC returns HardyOS's sign-in provider (nil in the live installer or
+// OIDC returns HardlineOS's sign-in provider (nil in the live installer or
 // without a database). Remote Access uses its Clients.Ensure.
 func (s *Server) OIDC() *oidc.Provider { return s.oidc }
 
@@ -100,9 +100,9 @@ func (s *Server) oidcUser(ctx context.Context, id int64) (*auth.User, error) {
 }
 
 // passwordSet: the directory says u's password was set at. What was signed
-// in before (desktop sessions, HardyOS sign-in sessions, app sign-ins and
+// in before (desktop sessions, HardlineOS sign-in sessions, app sign-ins and
 // with them published apps' sessions) ends: a password changed on a
-// computer in the domain otherwise reaches HardyOS only here.
+// computer in the domain otherwise reaches HardlineOS only here.
 func (s *Server) passwordSet(ctx context.Context, u *auth.User, at time.Time) {
 	var n int64
 	if s.cfg.DB != nil {
@@ -305,13 +305,13 @@ func (s *Server) registerOIDCJobs(m *jobs.Manager) {
 			if err := s.oidc.SetLocalAccounts(ctx, *p.LocalAccounts); err != nil {
 				return nil, err
 			}
-			notes = append(notes, "HardyOS accounts may sign in to apps: "+boolWord(*p.LocalAccounts))
+			notes = append(notes, "HardlineOS accounts may sign in to apps: "+boolWord(*p.LocalAccounts))
 		}
 		if p.PublicAdmins != nil {
 			if err := s.oidc.SetPublicAdmins(ctx, *p.PublicAdmins); err != nil {
 				return nil, err
 			}
-			notes = append(notes, "administrators may sign in through public HardyOS sign-in: "+boolWord(*p.PublicAdmins))
+			notes = append(notes, "administrators may sign in through public HardlineOS sign-in: "+boolWord(*p.PublicAdmins))
 		}
 		return &oidcJobOutcome{Detail: strings.Join(notes, "; ")}, nil
 	})
@@ -434,10 +434,10 @@ func (s *Server) handleOIDCStatus(w http.ResponseWriter, r *http.Request, _ *aut
 }
 
 type oidcSettingsRequest struct {
-	// Issuer: "" goes back to the address HardyOS works out; nil leaves it.
+	// Issuer: "" goes back to the address HardlineOS works out; nil leaves it.
 	Issuer        *string `json:"issuer"`
 	LocalAccounts *bool   `json:"localAccounts"`
-	// PublicAdmins lets administrators sign in through HardyOS sign-in from
+	// PublicAdmins lets administrators sign in through HardlineOS sign-in from
 	// the internet (off by default).
 	PublicAdmins *bool `json:"publicAdmins"`
 }
@@ -451,7 +451,7 @@ func (s *Server) handleOIDCSettings(w http.ResponseWriter, r *http.Request, u *a
 		s.handleOIDCStatus(w, r, u)
 		return
 	}
-	out, ok := s.runOIDCJob(w, r, u, JobKindOIDCSettings, "Change HardyOS sign-in's settings",
+	out, ok := s.runOIDCJob(w, r, u, JobKindOIDCSettings, "Change HardlineOS sign-in's settings",
 		oidcJobParams{Issuer: req.Issuer, LocalAccounts: req.LocalAccounts, PublicAdmins: req.PublicAdmins})
 	if !ok {
 		return
@@ -514,7 +514,7 @@ func (s *Server) handleOIDCCreateClient(w http.ResponseWriter, r *http.Request, 
 	if !decodeJSON(w, r, &spec) {
 		return
 	}
-	out, ok := s.runOIDCJob(w, r, u, JobKindOIDCClientCreate, "Add "+clip(spec.Name, 64)+" to HardyOS sign-in", oidcJobParams{Spec: &spec})
+	out, ok := s.runOIDCJob(w, r, u, JobKindOIDCClientCreate, "Add "+clip(spec.Name, 64)+" to HardlineOS sign-in", oidcJobParams{Spec: &spec})
 	if !ok {
 		return
 	}
@@ -528,7 +528,7 @@ func (s *Server) handleOIDCUpdateClient(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	id := r.PathValue("id")
-	out, ok := s.runOIDCJob(w, r, u, JobKindOIDCClientUpdate, "Change "+clip(spec.Name, 64)+" in HardyOS sign-in", oidcJobParams{ClientID: id, Spec: &spec})
+	out, ok := s.runOIDCJob(w, r, u, JobKindOIDCClientUpdate, "Change "+clip(spec.Name, 64)+" in HardlineOS sign-in", oidcJobParams{ClientID: id, Spec: &spec})
 	if !ok {
 		return
 	}
@@ -547,7 +547,7 @@ func (s *Server) handleOIDCDeleteClient(w http.ResponseWriter, r *http.Request, 
 		writeOIDCError(s, w, oidc.ErrManaged)
 		return
 	}
-	if _, ok := s.runOIDCJob(w, r, u, JobKindOIDCClientDelete, "Remove "+c.Name+" from HardyOS sign-in", oidcJobParams{ClientID: id}); !ok {
+	if _, ok := s.runOIDCJob(w, r, u, JobKindOIDCClientDelete, "Remove "+c.Name+" from HardlineOS sign-in", oidcJobParams{ClientID: id}); !ok {
 		return
 	}
 	s.record(r, u, "oidc.client.delete", c.Name+" ("+c.ID+")", audit.Success, "its sign-ins and tokens were revoked")

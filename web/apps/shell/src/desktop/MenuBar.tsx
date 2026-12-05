@@ -247,8 +247,8 @@ export function MenuBar({ user, connection }: { user: User; connection: string }
   });
   return (
     <header className="menubar glass">
-      <BrandMark size={18} label="HardyOS" />
-      <span className="menubar__app">{focusedApp ?? "HardyOS"}</span>
+      <BrandMark size={18} label="HardlineOS" />
+      <span className="menubar__app">{focusedApp ?? "HardlineOS"}</span>
       <span className="menubar__spacer" />
       {connection === "closed" && (
         <span className="menubar__offline" role="status">

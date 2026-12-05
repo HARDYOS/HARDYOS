@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// State files come from datasets HardyOS may not have written (a restore
+// State files come from datasets HardlineOS may not have written (a restore
 // from another server): no links anywhere, no FIFOs, a size cap.
 func TestReadStateFile(t *testing.T) {
 	dir := t.TempDir()

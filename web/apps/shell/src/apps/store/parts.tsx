@@ -131,7 +131,7 @@ export function GrantChecks({ grants, value, onChange, name }: { grants: AppEntr
       <div className="grant-warning" role="alert">
         <AlertIcon size={15} />
         <span>
-          {name} isn't from HardyOS's catalog, so nobody has checked it. It asks for more than a plain app gets. Only allow these if you trust whoever made
+          {name} isn't from HardlineOS's catalog, so nobody has checked it. It asks for more than a plain app gets. Only allow these if you trust whoever made
           it: it can't be installed without them.
         </span>
       </div>
@@ -230,7 +230,7 @@ export function AccessEditor({ draft, onChange }: { draft: AccessDraft; onChange
   const set = (principals: AppPrincipal[]) => onChange({ everyone: false, principals });
   const toggle = (p: AppPrincipal, on: boolean) => set(on ? [...value, p] : value.filter((x) => principalKey(x) !== principalKey(p)));
   const options: { label: string; items: AppPrincipal[] }[] = [
-    { label: "HardyOS accounts", items: (users.data ?? []).filter((u) => !u.disabled).map((u) => ({ kind: "user", name: u.username })) },
+    { label: "HardlineOS accounts", items: (users.data ?? []).filter((u) => !u.disabled).map((u) => ({ kind: "user", name: u.username })) },
   ];
   if (netbios) {
     options.push(
@@ -245,7 +245,7 @@ export function AccessEditor({ draft, onChange }: { draft: AccessDraft; onChange
   return (
     <div className="stack" style={{ gap: 10 }}>
       <Toggle
-        label="Everyone signed in to HardyOS"
+        label="Everyone signed in to HardlineOS"
         description="Administrators can always use every app."
         checked={everyone}
         onChange={(on) => onChange({ everyone: on, principals: value })}

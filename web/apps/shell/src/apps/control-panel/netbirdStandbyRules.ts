@@ -95,7 +95,7 @@ export function formProblems(f: StandbyForm): string[] {
   if (f.publicIPv6.trim() && !isPublicIPv6(f.publicIPv6)) out.push("The public IPv6 address must be a global address.");
   const iv = Number(f.intervalMinutes || "15");
   if (!Number.isInteger(iv) || iv < 5 || iv > 1440) out.push("Sync every 5 to 1440 minutes.");
-  if (addressList(f.connectFrom).length > 8) out.push("At most 8 addresses HardyOS connects from.");
+  if (addressList(f.connectFrom).length > 8) out.push("At most 8 addresses HardlineOS connects from.");
   return out;
 }
 
@@ -104,12 +104,12 @@ export function takeoverBlockers(st: NBStandbyStatus): string[] {
   const c = st.connection;
   const out: string[] = [];
   if (!c || !c.configured) return ["Set up the VPS connection first."];
-  if (c.mode === "takenover") return ["HardyOS has already taken over."];
+  if (c.mode === "takenover") return ["HardlineOS has already taken over."];
   if (!st.app.installed) out.push("Install the standby (step 3).");
   if (c.snapshots.length === 0) out.push("There is no copy of the VPS yet.");
   if (!isPublicIPv4(c.publicIPv4)) out.push("Enter this server's public IPv4 address (step 1).");
   if (!st.dns.tokenSet) out.push("Save a Cloudflare token in Control Panel › Hostnames.");
-  else if (st.dns.name !== c.hostname) out.push(`Let HardyOS manage ${c.hostname} in Cloudflare (step 4).`);
+  else if (st.dns.name !== c.hostname) out.push(`Let HardlineOS manage ${c.hostname} in Cloudflare (step 4).`);
   else if (st.dns.adopted.some((r) => r.type === "AAAA") && !c.publicIPv6) out.push(`${c.hostname} has an AAAA record: enter this server's public IPv6 address.`);
   else if (st.dns.needsRebind) out.push(`The public address or the VPS changed since ${c.hostname} was allowed: confirm the new values with the Cloudflare token (step 4).`);
   return out;

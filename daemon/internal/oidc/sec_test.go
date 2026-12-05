@@ -148,7 +148,7 @@ func TestAdministratorsDontSignInFromTheInternet(t *testing.T) {
 	}
 }
 
-// Someone signed in to HardyOS sign-in as alice; alice is deleted and the
+// Someone signed in to HardlineOS sign-in as alice; alice is deleted and the
 // name given to someone else. The old browser session doesn't become the
 // new person's: it ends, as does everything else of the old one.
 func TestReplacedAccountEndsTheOldSessions(t *testing.T) {

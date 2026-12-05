@@ -35,7 +35,7 @@ const LAYOUT_LABEL: Record<Layout, string> = {
   raidz3: "RAIDZ3 (3 parity disks)",
 };
 
-/** Default layout for n data disks, following the HardyOS table. */
+/** Default layout for n data disks, following the HardlineOS table. */
 export function defaultLayout(n: number): Layout {
   if (n <= 1) return "stripe";
   if (n <= 3) return "mirror";
@@ -205,7 +205,7 @@ export function CreatePool({ onCreated }: { onCreated: (pool: string) => void })
 
   return (
     <>
-      <PageHeader title="Create a pool" subtitle="HardyOS suggested a layout for your disks. Change any disk's role if you want something different." />
+      <PageHeader title="Create a pool" subtitle="HardlineOS suggested a layout for your disks. Change any disk's role if you want something different." />
 
       {rec.isError ? (
         <Alert tone="warn">{errorMessage(rec.error)}</Alert>

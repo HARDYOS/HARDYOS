@@ -117,7 +117,7 @@ func TestCreateJoinAndVoters(t *testing.T) {
 			t.Fatalf("%s is %s", id, s.Nodes[id].State)
 		}
 	}
-	// Two HardyOS voters: the witness votes.
+	// Two HardlineOS voters: the witness votes.
 	d := DesiredSuffrage(s)
 	if d["nas"] != cluster.Voter || d["c1"] != cluster.Voter || d["witness"] != cluster.Voter {
 		t.Fatalf("suffrage %v", d)

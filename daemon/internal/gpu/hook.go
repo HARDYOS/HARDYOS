@@ -15,9 +15,9 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/sysexec"
 )
 
-// PrepareNewRoot is the update hook: a new HardyOS version is a fresh
+// PrepareNewRoot is the update hook: a new HardlineOS version is a fresh
 // system image without the NVIDIA driver, so before it's added to the boot
-// menu the driver HardyOS installed here is installed into it again and
+// menu the driver HardlineOS installed here is installed into it again and
 // built (DKMS) for each of its kernels, and root's GPU directory (the
 // admin's agreement, the vGPU driver file) is copied over. newRoot is
 // where the new system is mounted (a path on the server). Any failure

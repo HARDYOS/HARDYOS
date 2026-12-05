@@ -201,7 +201,7 @@ func (s *Service) checkVMs(ctx context.Context, now time.Time) {
 		case "stopped":
 			if base && prev[v.ID] == "running" && !s.intended(ctx, v.ID, nil, vmIntentKinds, now) {
 				s.conds.Set(ctx, Condition{Key: k, Kind: "vm.stopped", Severity: notify.SeverityWarning, Link: link,
-					Title: "VM " + name + " stopped unexpectedly", Body: "It wasn't stopped from HardyOS. If someone shut it down from inside, start it again or ignore this."})
+					Title: "VM " + name + " stopped unexpectedly", Body: "It wasn't stopped from HardlineOS. If someone shut it down from inside, start it again or ignore this."})
 			}
 		}
 	}

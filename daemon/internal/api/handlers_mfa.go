@@ -67,9 +67,9 @@ func (s *Server) totpIssuer() string {
 		host = s.cfg.PublicHost()
 	}
 	if host == "" {
-		return "HardyOS"
+		return "HardlineOS"
 	}
-	return "HardyOS (" + host + ")"
+	return "HardlineOS (" + host + ")"
 }
 
 func (s *Server) mfaRoutes() {
@@ -892,7 +892,7 @@ func (s *Server) handleUserAppPasswordDelete(w http.ResponseWriter, r *http.Requ
 
 // errAppPasswordRequired: the account's own password isn't accepted here
 // (from outside, or the account has two-factor sign-in).
-var errAppPasswordRequired = errors.New("use an app password: this account's own password doesn't work here (Two-factor sign-in > App passwords on the HardyOS desktop)")
+var errAppPasswordRequired = errors.New("use an app password: this account's own password doesn't work here (Two-factor sign-in > App passwords on the HardlineOS desktop)")
 
 // servicePassword decides a sign-in by a service that can't ask for a code
 // (WebDAV, mail, calendars) for a domain account named typed. An app
@@ -979,7 +979,7 @@ func outsideNote(outside bool) string {
 
 // secondFactorSet ends everything signed in before an authenticator was
 // set up or replaced: desktop sessions and app windows, WebDAV's
-// remembered sign-ins, Office sessions, HardyOS sign-in sessions and every
+// remembered sign-ins, Office sessions, HardlineOS sign-in sessions and every
 // app sign-in and refresh token (decision 442).
 func (s *Server) secondFactorSet(ctx context.Context, uid int64) {
 	s.endUserEverywhere(ctx, uid)

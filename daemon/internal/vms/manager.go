@@ -878,7 +878,7 @@ type CreateArgs struct {
 	Spec     Spec   `json:"spec"`
 	Password string `json:"password,omitempty"`
 	// StreamingPassword is the Sunshine web UI account's password when
-	// HardyOS sets game streaming up (hardyd makes it and keeps it
+	// HardlineOS sets game streaming up (hardyd makes it and keeps it
 	// sealed); it's only ever on the streaming disc (streaming.go).
 	StreamingPassword string `json:"streamingPassword,omitempty"`
 	// AllowOvercommit makes the VM even when its disks are bigger than
@@ -983,7 +983,7 @@ func (m *Manager) checkMedia(ctx context.Context, s *Spec) error {
 		// A disc from the library can't pose as the game streaming disc
 		// (whose setup step finds it by its label; decision 402).
 		if slices.Contains(discs, name) && isoHasLabel(file, StreamingLabel) {
-			p = append(p, fmt.Sprintf("%s is labelled %s, the name of HardyOS's game streaming disc; it can't be attached to a VM", name, StreamingLabel))
+			p = append(p, fmt.Sprintf("%s is labelled %s, the name of HardlineOS's game streaming disc; it can't be attached to a VM", name, StreamingLabel))
 		}
 		file.Close()
 	}
@@ -1523,7 +1523,7 @@ func (m *Manager) define(ctx context.Context, st *stored, devs []devices.Prepare
 	if _, err := m.virsh(ctx, "define", "--validate", filepath.Join("/run/hardyos/vms", st.spec.ID+".xml")); err != nil {
 		return fmt.Errorf("libvirt refused the VM's definition: %w", err)
 	}
-	// HardyOS starts VMs itself, in order (Autostart).
+	// HardlineOS starts VMs itself, in order (Autostart).
 	if _, err := m.virsh(ctx, "autostart", "--disable", st.spec.ID); err != nil {
 		m.log().Debug("vms: turning off libvirt's autostart", "id", st.spec.ID, "err", err)
 	}
@@ -1627,7 +1627,7 @@ func (m *Manager) memoryWarnings(ctx context.Context, s *Spec, alreadyRunning bo
 			committed += st.spec.Memory.MB
 		}
 	}
-	// Leave room for ZFS, Docker apps and HardyOS itself.
+	// Leave room for ZFS, Docker apps and HardlineOS itself.
 	if committed > total*85/100 {
 		return []string{fmt.Sprintf("Running VMs would use %d GB of the server's %d GB of memory; the server, its storage cache and apps may slow down.", (committed+512)/1024, (total+512)/1024)}
 	}

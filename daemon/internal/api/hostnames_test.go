@@ -279,7 +279,7 @@ func TestHostnamesRouting(t *testing.T) {
 		{"https://files.home.example.net/api/v1/health", 404, "share links"},
 		{"https://files.home.example.net/s/-/ds/web-apps/x", 404, "share links"},
 		{"https://office.home.example.net/", 404, "office suite is off"},
-		{"https://nothing.home.example.net/api/v1/health", 404, "No HardyOS app"},
+		{"https://nothing.home.example.net/api/v1/health", 404, "No HardlineOS app"},
 		{"https://immich.home.example.net/x", 200, "app:photos.home.example.net/x"}, // by app id too (NetBird's name): one origin
 	} {
 		r, b := admin.req("GET", x.url, nil)
@@ -295,7 +295,7 @@ func TestHostnamesRouting(t *testing.T) {
 		t.Fatalf("%d %s", r.StatusCode, b)
 	}
 	// Signed in to the desktop, the bounce gives the app its own session;
-	// HardyOS's cookies never reach it and its cookies stay on its host.
+	// HardlineOS's cookies never reach it and its cookies stay on its host.
 	r, b = admin.req("GET", "https://photos.home.example.net/library", nil)
 	if r.StatusCode != 200 || b != "app:photos.home.example.net/library" {
 		t.Fatalf("%d %s", r.StatusCode, b)
@@ -305,7 +305,7 @@ func TestHostnamesRouting(t *testing.T) {
 		got = <-e.seen
 	}
 	if c := got.Header.Get("Cookie"); strings.Contains(c, "hardyos") {
-		t.Fatalf("HardyOS cookie reached the app: %s", c)
+		t.Fatalf("HardlineOS cookie reached the app: %s", c)
 	}
 	if got.Header.Get("X-Forwarded-Proto") != "https" || got.Header.Get("X-Forwarded-For") == "" {
 		t.Fatalf("%v", got.Header)
@@ -609,7 +609,7 @@ func TestHostnamesMemberLabelNotAnApp(t *testing.T) {
 	h.members, h.membersAt = map[string]bool{"immich": true, "photos": true}, time.Now().Add(time.Hour)
 	h.mu.Unlock()
 	r, b := admin.req("GET", "https://immich.home.example.net/x", nil)
-	if r.StatusCode != http.StatusNotFound || !strings.Contains(b, "another HardyOS server") {
+	if r.StatusCode != http.StatusNotFound || !strings.Contains(b, "another HardlineOS server") {
 		t.Fatalf("an app at a member's desktop name: %d %s", r.StatusCode, b)
 	}
 	if u := h.hostURL(photos.AppID); u != "" {

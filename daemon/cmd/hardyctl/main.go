@@ -1,4 +1,4 @@
-// Command hardyctl is the HardyOS command-line tool for scripting and recovery.
+// Command hardyctl is the HardlineOS command-line tool for scripting and recovery.
 package main
 
 import (
@@ -32,7 +32,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/version"
 )
 
-const usage = `hardyctl: manage a HardyOS system
+const usage = `hardyctl: manage a HardlineOS system
 
 Usage:
   hardyctl [flags] <command> [args]
@@ -70,7 +70,7 @@ SFTP (run by sshd's PAM stack, not by hand):
   pam-sftp app|own|after|fail ask hardyd about a domain account's SFTP sign-in (app passwords,
                              own passwords at home only; decision 514)
 NetBird standby (run as root):
-  netbird-standby fingerprint  show HardyOS's VPS key and the VPS host key it trusts,
+  netbird-standby fingerprint  show HardlineOS's VPS key and the VPS host key it trusts,
                                to compare with what the VPS script prints
   netbird-standby address|rebind|dns-preview|adopt|forget-dns
                                change the standby's addresses and Cloudflare name from
@@ -264,7 +264,7 @@ func reset2FA(dbPath string, args []string, keepAppPasswords bool) error {
 		return err
 	}
 	_ = (&auth.Sessions{DB: db}).RevokeUser(ctx, u.ID)
-	// HardyOS sign-in sessions end and every app sign-in and refresh token
+	// HardlineOS sign-in sessions end and every app sign-in and refresh token
 	// is revoked.
 	grants, err := oidc.EndUserIn(ctx, db, u.ID)
 	if err != nil {
@@ -353,7 +353,7 @@ func bootSync(args []string) error {
 	cfg, err := boot.LoadConfig(boot.ConfigPath)
 	if errors.Is(err, boot.ErrNoConfig) {
 		// The live ISO, an image build, or a package on plain Debian.
-		fmt.Println("hardyctl boot-sync: not a HardyOS install; nothing to do")
+		fmt.Println("hardyctl boot-sync: not a HardlineOS install; nothing to do")
 		return nil
 	}
 	if err != nil {

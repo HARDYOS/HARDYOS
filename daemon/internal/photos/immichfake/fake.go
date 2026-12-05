@@ -1,5 +1,5 @@
 // Package immichfake is a stand-in for the part of Immich's API that
-// HardyOS's Photos uses, for tests. It follows Immich's rules where they
+// HardlineOS's Photos uses, for tests. It follows Immich's rules where they
 // matter: the first sign-up only while there's no administrator, password
 // sign-in refused while it's off, administrator-only endpoints, API key
 // permissions, one owner per library, partners per signed-in account,
@@ -65,7 +65,7 @@ type Fake struct {
 }
 
 // SetOwnEmail is a person changing their own address (PUT /api/users/me,
-// which HardyOS's proxies refuse but Immich allows).
+// which HardlineOS's proxies refuse but Immich allows).
 func (f *Fake) SetOwnEmail(id, email string) {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
@@ -102,7 +102,7 @@ func (f *Fake) Get(id string) User {
 }
 
 // New starts a fake Immich with Immich's default configuration (the parts
-// HardyOS touches, and one it doesn't: trash.days). Close it with Close.
+// HardlineOS touches, and one it doesn't: trash.days). Close it with Close.
 func New() *Fake {
 	f := &Fake{Password: map[string]string{}, Keys: map[string]Key{}, Sessions: map[string]string{},
 		Partners: map[string][]string{}}
@@ -457,7 +457,7 @@ func anySlice(v any) []any {
 	return s
 }
 
-// SignInWithOAuth is a person's sign-in with HardyOS as Immich does it:
+// SignInWithOAuth is a person's sign-in with HardlineOS as Immich does it:
 // the account with that subject, else link the one with that e-mail
 // address, else register a new one. It returns the account's id.
 func (f *Fake) SignInWithOAuth(sub, email, name string) string {

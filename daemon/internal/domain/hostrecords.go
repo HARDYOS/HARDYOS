@@ -15,12 +15,12 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/sysexec"
 )
 
-// Hostnames on the LAN (decision 459): with HardyOS's own domain controller,
+// Hostnames on the LAN (decision 459): with HardlineOS's own domain controller,
 // devices that use it for DNS find <name>.<base> at this server's address.
 // The records go in the AD zone when the base is the domain or inside it,
 // else in a zone for the base made on the DC (which then answers for the
-// whole base on the LAN: the base is HardyOS's, as Remote Access's wildcard
-// already says). HardyOS remembers what it added in the DC's own data
+// whole base on the LAN: the base is HardlineOS's, as Remote Access's wildcard
+// already says). HardlineOS remembers what it added in the DC's own data
 // folder and only ever removes those; a name another record holds is
 // skipped.
 
@@ -33,11 +33,11 @@ const MaxHostRecords = 200
 type HostRecordsArgs struct {
 	Base    string   `json:"base"`
 	Address string   `json:"address"`
-	Labels  []string `json:"labels"` // empty: remove every record HardyOS added
+	Labels  []string `json:"labels"` // empty: remove every record HardlineOS added
 	// Desktop is the desktop's label (Remote Access's desktop name).
 	Desktop string `json:"desktop,omitempty"`
 	// Allowed and PublicApex are set by root (never decoded from hardyd):
-	// the labels root itself knows HardyOS serves, and whether the base is
+	// the labels root itself knows HardlineOS serves, and whether the base is
 	// the apex of its Cloudflare zone.
 	Allowed    []string `json:"-"`
 	PublicApex bool     `json:"-"`
@@ -60,7 +60,7 @@ type hostRecord struct {
 
 type hostRecordsState struct {
 	Records []hostRecord `json:"records"`
-	// Zones HardyOS created on the DC.
+	// Zones HardlineOS created on the DC.
 	Zones []string `json:"zones,omitempty"`
 }
 
@@ -133,7 +133,7 @@ func zoneFor(c *Config, base string) (zone, suffix string) {
 var deniedHostLabels = map[string]bool{"wpad": true, "isatap": true}
 
 // SetHostRecords makes the DC's DNS hold <label>.<base> A address for every
-// label, and drops the records HardyOS added earlier that aren't wanted.
+// label, and drops the records HardlineOS added earlier that aren't wanted.
 // Only labels in a.Allowed (root's own list) are published; wpad, isatap
 // and names a computer or service in the directory uses are skipped.
 func (m *Manager) SetHostRecords(ctx context.Context, a HostRecordsArgs) (*HostRecordsResult, error) {
@@ -212,7 +212,7 @@ func (m *Manager) SetHostRecords(ctx context.Context, a HostRecordsArgs) (*HostR
 	for _, l := range res0 {
 		res.Skipped = append(res.Skipped, l+suffix+"."+zone)
 	}
-	// Records of another zone or base HardyOS added before: no longer wanted.
+	// Records of another zone or base HardlineOS added before: no longer wanted.
 	var keep []hostRecord
 	have := map[string]hostRecord{}
 	for _, r := range st.Records {
@@ -286,7 +286,7 @@ func (m *Manager) deleteHostRecord(ctx context.Context, r hostRecord) bool {
 	return err == nil || strings.Contains(err.Error(), "NOT_EXIST") || strings.Contains(err.Error(), "not exist")
 }
 
-// dropEmptyZones deletes the zones HardyOS made on the DC that hold none
+// dropEmptyZones deletes the zones HardlineOS made on the DC that hold none
 // of its records any more (keep: a zone just being used).
 func (m *Manager) dropEmptyZones(ctx context.Context, st *hostRecordsState, keep string) {
 	used := map[string]bool{keep: true}
@@ -306,7 +306,7 @@ func (m *Manager) dropEmptyZones(ctx context.Context, st *hostRecordsState, keep
 	st.Zones = zones
 }
 
-// RemoveHostRecords removes every record HardyOS added and the zones it
+// RemoveHostRecords removes every record HardlineOS added and the zones it
 // made, from its own list (no base, address or token needed).
 func (m *Manager) RemoveHostRecords(ctx context.Context) (*HostRecordsResult, error) {
 	m.mu.Lock()

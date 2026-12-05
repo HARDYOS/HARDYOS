@@ -186,7 +186,7 @@ func TestSetVFsRefusesCriticalCard(t *testing.T) {
 	}
 }
 
-// --- vGPU slices made outside HardyOS ---------------------------------------
+// --- vGPU slices made outside HardlineOS ---------------------------------------
 
 func TestRemoveSliceChecksUsers(t *testing.T) {
 	f := server(t)

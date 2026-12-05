@@ -19,8 +19,8 @@ const standbyUsage = `usage: hardyctl netbird-standby <command>
   address <ipv4> [ipv6]  set this server's public addresses (then: rebind)
   rebind                 allow the current addresses and VPS for the adopted name
   dns-preview <name>     list the Cloudflare records at name
-  adopt <name> <id>...   let HardyOS manage exactly these records at name
-  forget-dns             stop HardyOS managing the adopted name`
+  adopt <name> <id>...   let HardlineOS manage exactly these records at name
+  forget-dns             stop HardlineOS managing the adopted name`
 
 // standbyCmd runs the NetBird standby's console commands. They read and
 // write root's own state, not through hardyd, so they work when hardyd is
@@ -114,7 +114,7 @@ func standbyCmd(args []string) error {
 		}
 		name := priv.StandbyDNSName(zfs.KeyDir)
 		if name == "" {
-			return errors.New("HardyOS doesn't manage a standby name")
+			return errors.New("HardlineOS doesn't manage a standby name")
 		}
 		if err := confirmName(name); err != nil {
 			return err
@@ -132,7 +132,7 @@ func standbyFingerprint(dir string) error {
 	if st.PublicKey == "" {
 		return errors.New("the NetBird standby isn't set up")
 	}
-	fmt.Printf("HardyOS's key:     %s\n", nbstandby.KeyFingerprint(st.PublicKey))
+	fmt.Printf("HardlineOS's key:     %s\n", nbstandby.KeyFingerprint(st.PublicKey))
 	if st.HostKeyFP != "" {
 		fmt.Printf("VPS host key:      %s (%s)\n", st.HostKeyFP, st.VPSHost)
 	}

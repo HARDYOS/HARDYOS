@@ -95,7 +95,7 @@ func TestSFTPSignInRule(t *testing.T) {
 		t.Fatal("app password with two-factor sign-in refused")
 	}
 
-	// An account that never signed in to HardyOS: after winbind said yes,
+	// An account that never signed in to HardlineOS: after winbind said yes,
 	// its row is made from the directory (like a desktop sign-in) ...
 	e.dc.add("bob", "B0b-Passw0rd!x", "Family")
 	if !askAs(`HOME\bob`, sftpauth.OpOwn, home, "") || !askAs(`HOME\bob`, sftpauth.OpAfter, home, "") {

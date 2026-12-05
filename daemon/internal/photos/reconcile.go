@@ -18,7 +18,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/shares"
 )
 
-// Directory is what Photos needs from HardyOS's accounts and sign-in
+// Directory is what Photos needs from HardlineOS's accounts and sign-in
 // provider.
 type Directory interface {
 	// UserByID loads an account (nil, nil when it's gone).
@@ -29,7 +29,7 @@ type Directory interface {
 	// UserForSubject is the account behind a sign-in subject (an error
 	// when it's gone or turned off).
 	UserForSubject(ctx context.Context, sub string) (*auth.User, error)
-	// People lists HardyOS's accounts, turned-off ones included.
+	// People lists HardlineOS's accounts, turned-off ones included.
 	People(ctx context.Context) ([]*auth.User, error)
 }
 
@@ -53,12 +53,12 @@ type Plan struct {
 	// discovery document, so a provider it can't reach shows up here.
 	CheckOAuthFrom string
 	// FreshInstall: this Immich was installed with new data while Photos
-	// was there, so HardyOS made (or is about to make) its first
+	// was there, so HardlineOS made (or is about to make) its first
 	// administrator: another one is an incident, not a link to ask for.
 	FreshInstall bool
 }
 
-// Permissions of the API keys HardyOS makes: the administrator's for
+// Permissions of the API keys HardlineOS makes: the administrator's for
 // configuration, accounts and libraries; the family account's for
 // partners only.
 var (
@@ -70,7 +70,7 @@ var (
 	FamilyKeyPermissions = []string{"partner.read", "partner.create", "partner.delete"}
 )
 
-// Account e-mail addresses HardyOS gives its own Immich accounts (never
+// Account e-mail addresses HardlineOS gives its own Immich accounts (never
 // signed in to by people). No placeholder (local.hardyos.invalid) or moved
 // account (unlinked-*@hardyos.invalid) can have them.
 const (
@@ -89,18 +89,18 @@ type Reconciler struct {
 	Store  *Store
 	Dir    Directory
 	Log    *slog.Logger
-	// Audit records what HardyOS changed in Immich's accounts.
+	// Audit records what HardlineOS changed in Immich's accounts.
 	Audit func(ctx context.Context, action, target, detail string)
 	// Ready bounds the wait for Immich to answer (default 3 minutes).
 	Ready time.Duration
 }
 
-// ErrNeedsLink: Immich already has an administrator HardyOS doesn't know.
+// ErrNeedsLink: Immich already has an administrator HardlineOS doesn't know.
 var ErrNeedsLink = errors.New("Immich was set up before Photos: link it with an API key from one of its administrators (Control Panel > Photos)")
 
-// ErrUnexpectedAdmin: an Immich HardyOS installed got an administrator
-// before HardyOS made its own (someone signed Immich up first).
-var ErrUnexpectedAdmin = errors.New("Immich got an administrator HardyOS didn't make, before Photos set it up: someone signed up on Immich's page first. Photos won't use it. Remove Immich with its data and install it again, or link it with an API key if you made that administrator yourself")
+// ErrUnexpectedAdmin: an Immich HardlineOS installed got an administrator
+// before HardlineOS made its own (someone signed Immich up first).
+var ErrUnexpectedAdmin = errors.New("Immich got an administrator HardlineOS didn't make, before Photos set it up: someone signed up on Immich's page first. Photos won't use it. Remove Immich with its data and install it again, or link it with an API key if you made that administrator yourself")
 
 func (r *Reconciler) log() *slog.Logger {
 	if r.Log != nil {
@@ -115,7 +115,7 @@ func (r *Reconciler) audit(ctx context.Context, action, target, detail string) {
 	}
 }
 
-// EnsureAdmin makes HardyOS's administrator account in a fresh Immich (or
+// EnsureAdmin makes HardlineOS's administrator account in a fresh Immich (or
 // a new key for it) as soon as Immich answers. The sync runs it first, and
 // hardyd runs it on its own right after an install.
 func (r *Reconciler) EnsureAdmin(ctx context.Context, fresh bool, st *Status) (*Immich, error) {
@@ -161,7 +161,7 @@ func (r *Reconciler) Run(ctx context.Context, p Plan, st *Status) error {
 		}
 	}
 
-	// Immich's configuration: HardyOS's part only.
+	// Immich's configuration: HardlineOS's part only.
 	cur, err := admin.SystemConfig(ctx)
 	if err != nil {
 		return err
@@ -177,13 +177,13 @@ func (r *Reconciler) Run(ctx context.Context, p Plan, st *Status) error {
 		u, err := admin.OAuthAuthorize(ctx, p.CheckOAuthFrom)
 		switch {
 		case err != nil:
-			st.SSO.Why = "Immich can't reach HardyOS's sign-in at " + p.Wanted.OAuth.Issuer + " (" + err.Error() + "): check in Control Panel > Remote Access that it is published, and that this server can look its name up"
+			st.SSO.Why = "Immich can't reach HardlineOS's sign-in at " + p.Wanted.OAuth.Issuer + " (" + err.Error() + "): check in Control Panel > Remote Access that it is published, and that this server can look its name up"
 		case !strings.HasPrefix(u, strings.TrimSuffix(p.Wanted.OAuth.Issuer, "/")+"/"):
-			st.SSO.Why = "Immich sends people to " + host(u) + " to sign in, not to HardyOS"
+			st.SSO.Why = "Immich sends people to " + host(u) + " to sign in, not to HardlineOS"
 		default:
 			st.SSO.Active = true
 			// What Immich's sign-in page offers now, as Immich says
-			// (HardyOS trusts its publishing without a gateway sign-in
+			// (HardlineOS trusts its publishing without a gateway sign-in
 			// only while its own passwords are off: decision 441).
 			if f, ferr := admin.Features(ctx); ferr == nil {
 				st.SSO.PasswordLoginOff = f.OAuth && !f.PasswordLogin
@@ -245,7 +245,7 @@ func host(u string) string {
 	return h
 }
 
-// ensureAdmin returns a client authenticated as HardyOS's administrator
+// ensureAdmin returns a client authenticated as HardlineOS's administrator
 // account, making it (Immich's first sign-up) or a new API key for it
 // when needed.
 func (r *Reconciler) ensureAdmin(ctx context.Context, acct *Account, st *Status, fresh bool) (*Immich, error) {
@@ -258,7 +258,7 @@ func (r *Reconciler) ensureAdmin(ctx context.Context, acct *Account, st *Status,
 		if !IsStatus(err, http.StatusUnauthorized) && !IsStatus(err, http.StatusForbidden) {
 			return nil, err
 		}
-		r.log().Warn("photos: Immich refused HardyOS's API key; making a new one", "err", err)
+		r.log().Warn("photos: Immich refused HardlineOS's API key; making a new one", "err", err)
 		acct.AdminKey = ""
 		if acct.Linked {
 			acct.Linked = false
@@ -272,7 +272,7 @@ func (r *Reconciler) ensureAdmin(ctx context.Context, acct *Account, st *Status,
 		return nil, err
 	}
 	if !cfg.IsInitialized {
-		// A fresh Immich: HardyOS's account is its first administrator.
+		// A fresh Immich: HardlineOS's account is its first administrator.
 		// The password is saved before the sign-up, so a crash between the
 		// two can't leave an administrator nobody knows.
 		acct.AdminEmail, acct.AdminPassword, acct.Linked, acct.AdminUserID = AdminEmail, RandomPassword(), false, ""
@@ -280,11 +280,11 @@ func (r *Reconciler) ensureAdmin(ctx context.Context, acct *Account, st *Status,
 		if err := r.Store.SaveAccount(ctx, *acct); err != nil {
 			return nil, err
 		}
-		if err := r.Immich.AdminSignUp(ctx, acct.AdminEmail, "HardyOS", acct.AdminPassword); err != nil {
-			return nil, fmt.Errorf("creating HardyOS's Immich account: %w", err)
+		if err := r.Immich.AdminSignUp(ctx, acct.AdminEmail, "HardlineOS", acct.AdminPassword); err != nil {
+			return nil, fmt.Errorf("creating HardlineOS's Immich account: %w", err)
 		}
-		r.audit(ctx, "photos.account.create", AdminEmail, "HardyOS's administrator account in Immich")
-		st.Notes = append(st.Notes, "Made HardyOS's administrator account in Immich")
+		r.audit(ctx, "photos.account.create", AdminEmail, "HardlineOS's administrator account in Immich")
+		st.Notes = append(st.Notes, "Made HardlineOS's administrator account in Immich")
 	} else if acct.AdminPassword == "" {
 		if fresh {
 			st.Incident = ErrUnexpectedAdmin.Error()
@@ -293,9 +293,9 @@ func (r *Reconciler) ensureAdmin(ctx context.Context, acct *Account, st *Status,
 		st.NeedsLink = true
 		return nil, ErrNeedsLink
 	}
-	key, uid, err := r.keyWithPassword(ctx, acct.AdminEmail, acct.AdminPassword, "HardyOS", AdminKeyPermissions)
+	key, uid, err := r.keyWithPassword(ctx, acct.AdminEmail, acct.AdminPassword, "HardlineOS", AdminKeyPermissions)
 	if err != nil {
-		return nil, fmt.Errorf("signing in to Immich as HardyOS: %w", err)
+		return nil, fmt.Errorf("signing in to Immich as HardlineOS: %w", err)
 	}
 	acct.AdminKey, acct.AdminUserID = key, uid
 	if err := r.Store.SaveAccount(ctx, *acct); err != nil {
@@ -335,7 +335,7 @@ func (r *Reconciler) keyWithPassword(ctx context.Context, email, password, name 
 func (r *Reconciler) passwordLogin(ctx context.Context) (func(), error) {
 	acct, err := r.Store.Account(ctx)
 	if err != nil || acct.AdminKey == "" {
-		return nil, errors.New("Immich's password sign-in is off and HardyOS has no key to turn it on")
+		return nil, errors.New("Immich's password sign-in is off and HardlineOS has no key to turn it on")
 	}
 	admin := r.Immich.WithAPIKey(acct.AdminKey)
 	set := func(on bool) error {
@@ -362,7 +362,7 @@ func (r *Reconciler) passwordLogin(ctx context.Context) (func(), error) {
 }
 
 // ensureFamilyAccount makes the family account and its partner-only key.
-// The account is the one whose id HardyOS recorded, never one found by its
+// The account is the one whose id HardlineOS recorded, never one found by its
 // address.
 func (r *Reconciler) ensureFamilyAccount(ctx context.Context, admin *Immich, acct *Account, name string) error {
 	users, err := admin.Users(ctx)
@@ -384,13 +384,13 @@ func (r *Reconciler) ensureFamilyAccount(ctx context.Context, admin *Immich, acc
 		fam = nil
 	}
 	// Another account with the family address (someone made it in Immich)
-	// is moved aside: HardyOS signs in to the family account by address.
+	// is moved aside: HardlineOS signs in to the family account by address.
 	for _, u := range users {
 		if strings.EqualFold(u.Email, FamilyEmail) && (fam == nil || u.ID != fam.ID) {
 			if err := admin.UpdateUser(ctx, u.ID, map[string]any{"email": unlinkedEmail(u.ID)}); err != nil {
 				return fmt.Errorf("moving an account with the family address aside: %w", err)
 			}
-			r.audit(ctx, "photos.account.unlink", FamilyEmail, "an account HardyOS didn't make had the family account's address; now "+unlinkedEmail(u.ID))
+			r.audit(ctx, "photos.account.unlink", FamilyEmail, "an account HardlineOS didn't make had the family account's address; now "+unlinkedEmail(u.ID))
 		}
 	}
 	if fam == nil {
@@ -425,7 +425,7 @@ func (r *Reconciler) ensureFamilyAccount(ctx context.Context, admin *Immich, acc
 	if err := admin.UpdateUser(ctx, fam.ID, map[string]any{"email": FamilyEmail, "password": pw}); err != nil {
 		return fmt.Errorf("resetting the family account's password: %w", err)
 	}
-	key, uid, err := r.keyWithPassword(ctx, acct.FamilyEmail, acct.FamilyPassword, "HardyOS family sharing", FamilyKeyPermissions)
+	key, uid, err := r.keyWithPassword(ctx, acct.FamilyEmail, acct.FamilyPassword, "HardlineOS family sharing", FamilyKeyPermissions)
 	if err == nil && uid != "" && uid != fam.ID {
 		return errors.New("signing in to Immich's family account reached another account")
 	}
@@ -463,7 +463,7 @@ func linkExclusions(p Plan, share, mount, importPath string) ([]string, string) 
 		if why == "" {
 			why = "it wasn't checked"
 		}
-		return nil, "HardyOS couldn't check the shared folder for links that lead out of it (" + why + "), so the library isn't made"
+		return nil, "HardlineOS couldn't check the shared folder for links that lead out of it (" + why + "), so the library isn't made"
 	case scan.Truncated:
 		return nil, "the shared folder is too big to check for links that lead out of it, so the library isn't made"
 	case scan.Count > MaxEscapingLinks:
@@ -481,7 +481,7 @@ func linkExclusions(p Plan, share, mount, importPath string) ([]string, string) 
 }
 
 // libraries keeps the personal libraries of existing photos and the
-// family library, and removes the ones HardyOS made that are no longer
+// family library, and removes the ones HardlineOS made that are no longer
 // asked for (or whose owner's sign-in changed).
 func (r *Reconciler) libraries(ctx context.Context, p Plan, rs *runState, acct *Account, family bool, st *Status) error {
 	admin := rs.admin
@@ -516,7 +516,7 @@ func (r *Reconciler) libraries(ctx context.Context, p Plan, rs *runState, acct *
 		}
 		u, err := r.Dir.UserByID(ctx, l.OwnerID)
 		if err != nil || u == nil {
-			problem("its owner's HardyOS account is gone")
+			problem("its owner's HardlineOS account is gone")
 			continue
 		}
 		ls.Owner = u.IdentityPrincipal()
@@ -612,7 +612,7 @@ func (r *Reconciler) libraries(ctx context.Context, p Plan, rs *runState, acct *
 		}
 		if _, exists := byID[rec.ImmichID]; exists {
 			if err := admin.DeleteLibrary(ctx, rec.ImmichID); err != nil {
-				st.Notes = append(st.Notes, "Couldn't remove a library HardyOS made ("+rec.ImportPath+"): "+err.Error())
+				st.Notes = append(st.Notes, "Couldn't remove a library HardlineOS made ("+rec.ImportPath+"): "+err.Error())
 				continue
 			}
 			if refused[key] {
@@ -648,8 +648,8 @@ func (r *Reconciler) noteLibrary(st *Status, key, problem string) {
 }
 
 // partners shares the family account with each Immich account (signed in
-// with HardyOS, or made by HardyOS for someone) whose person may use Immich
-// and is a family member, and stops sharing with those HardyOS added that
+// with HardlineOS, or made by HardlineOS for someone) whose person may use Immich
+// and is a family member, and stops sharing with those HardlineOS added that
 // no longer are.
 func (r *Reconciler) partners(ctx context.Context, p Plan, rs *runState, acct *Account, family bool, st *Status) error {
 	mine, err := r.Store.Partners(ctx)
@@ -742,8 +742,8 @@ func memberOf(list []appstore.Principal, u *auth.User) bool {
 	return false
 }
 
-// people lists Immich's accounts other than HardyOS's own, with what
-// HardyOS did about each.
+// people lists Immich's accounts other than HardlineOS's own, with what
+// HardlineOS did about each.
 func (r *Reconciler) people(rs *runState, st *Status) {
 	st.People = []PersonState{}
 	subOf := map[string]string{}

@@ -74,7 +74,7 @@ function NetBirdCard({ st }: { st: RemoteStatus }) {
     return (
       <Card title="NetBird">
         <EmptyState icon={<GlobeIcon size={30} />} title="NetBird isn't installed">
-          This HardyOS build doesn't include the NetBird client. Install the latest update to get it.
+          This HardlineOS build doesn't include the NetBird client. Install the latest update to get it.
         </EmptyState>
       </Card>
     );
@@ -142,7 +142,7 @@ function NetBirdCard({ st }: { st: RemoteStatus }) {
           onConfirm={() => passkeyGuard.guard((acknowledge) => leave.mutateAsync({ confirm: host, acknowledge }))}
           onClose={() => setConfirmLeave(false)}
         >
-          HardyOS removes its published services from NetBird, signs this server out and turns NetBird off. Devices can't reach it over NetBird any
+          HardlineOS removes its published services from NetBird, signs this server out and turns NetBird off. Devices can't reach it over NetBird any
           more.
         </ConfirmDialog>
       )}
@@ -201,12 +201,12 @@ function PublishingCard({ st }: { st: RemoteStatus }) {
     <Card title="Publishing">
       <div className="stack">
         <span className="small muted">
-          HardyOS adds, changes and removes its own services in NetBird's reverse proxy (named <span className="mono">hardyos-{s.instance || "…"}-…</span>
+          HardlineOS adds, changes and removes its own services in NetBird's reverse proxy (named <span className="mono">hardyos-{s.instance || "…"}-…</span>
           ) with an access token, and never touches the others.
         </span>
         <Toggle
           label="Publish the desktop and apps"
-          description="Each app with a web page gets https://<app>.<base domain>; off removes HardyOS's services from NetBird."
+          description="Each app with a web page gets https://<app>.<base domain>; off removes HardlineOS's services from NetBird."
           checked={enabled}
           onChange={setEnabled}
         />
@@ -226,7 +226,7 @@ function PublishingCard({ st }: { st: RemoteStatus }) {
           {(id) => (
             <Select id={id} value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
               <option value="netbird">NetBird devices only</option>
-              <option value="public">Public, with HardyOS sign-in in front</option>
+              <option value="public">Public, with HardlineOS sign-in in front</option>
               <option value="off">Not published</option>
             </Select>
           )}
@@ -436,7 +436,7 @@ function PublishedCard({ st }: { st: RemoteStatus }) {
     >
       <div className="stack">
         <span className="small muted">
-          HardyOS checks NetBird every 10 minutes and puts back anything changed on its services; IP and country rules you set in NetBird's dashboard
+          HardlineOS checks NetBird every 10 minutes and puts back anything changed on its services; IP and country rules you set in NetBird's dashboard
           stay. {last && <>Last checked {dateTime(last.at)}.</>}
         </span>
         {last?.problem && <Alert tone="warn">{last.problem}</Alert>}

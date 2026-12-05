@@ -81,7 +81,7 @@ func (b *bootOps) env() boot.Env {
 func (b *bootOps) config() (*boot.Config, error) {
 	cfg, err := boot.LoadConfig(b.configPath)
 	if errors.Is(err, boot.ErrNoConfig) {
-		return nil, Errorf(CodeForbidden, "this system wasn't installed by the HardyOS installer, so its boot disks can't be managed here")
+		return nil, Errorf(CodeForbidden, "this system wasn't installed by the HardlineOS installer, so its boot disks can't be managed here")
 	}
 	if err != nil {
 		return nil, Errorf(CodeFailed, "%v", err)

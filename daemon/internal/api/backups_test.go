@@ -206,7 +206,7 @@ func TestRestoreRefusesNewerDatabase(t *testing.T) {
 	var up map[string]string
 	admin.uploadTo("/api/v1/system/backups/upload", b, &up)
 	var e ErrorResponse
-	if code := admin.do("POST", "/api/v1/system/backups/restore", map[string]string{"upload": up["upload"]}, &e); code != 400 || !strings.Contains(e.Message, "newer HardyOS") {
+	if code := admin.do("POST", "/api/v1/system/backups/restore", map[string]string{"upload": up["upload"]}, &e); code != 400 || !strings.Contains(e.Message, "newer HardlineOS") {
 		t.Fatalf("future backup = %d %+v", code, e)
 	}
 	// Not a backup at all.

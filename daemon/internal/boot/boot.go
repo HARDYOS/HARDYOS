@@ -1,4 +1,4 @@
-// Package boot manages how HardyOS boots: ZFS boot environments (one root
+// Package boot manages how HardlineOS boots: ZFS boot environments (one root
 // dataset per installed version under <pool>/ROOT) and the GRUB setup on each
 // boot disk's EFI system partition.
 //
@@ -29,7 +29,7 @@ import (
 // It sits on the shared state dataset so every boot environment sees it.
 const ConfigPath = "/var/lib/hardyos/boot.json"
 
-// VersionProp is the ZFS user property recording which HardyOS version a boot
+// VersionProp is the ZFS user property recording which HardlineOS version a boot
 // environment holds.
 const VersionProp = "org.hardyos:version"
 
@@ -77,9 +77,9 @@ func (c *Config) Save(path string) error {
 	return writeAtomic(path, append(b, '\n'), 0o644)
 }
 
-// ErrNoConfig means the system wasn't installed by the HardyOS installer (for
+// ErrNoConfig means the system wasn't installed by the HardlineOS installer (for
 // example the live ISO, or a package installed on plain Debian).
-var ErrNoConfig = errors.New("no HardyOS boot configuration")
+var ErrNoConfig = errors.New("no HardlineOS boot configuration")
 
 // Environment is one boot environment.
 type Environment struct {
@@ -109,7 +109,7 @@ func (e Env) mountDir() string {
 	return e.MountDir
 }
 
-// BEName turns a HardyOS version into a boot environment name:
+// BEName turns a HardlineOS version into a boot environment name:
 // "0.1.0~dev.20261024.gabc" -> "hardyos-0.1.0-dev.20261024.gabc".
 func BEName(version string) string {
 	clean := regexp.MustCompile(`[^A-Za-z0-9._-]+`).ReplaceAllString(version, "-")
@@ -321,7 +321,7 @@ func Sync(ctx context.Context, env Env, cfg *Config, opts SyncOptions) ([]MenuEn
 			}
 			continue
 		}
-		title := "HardyOS"
+		title := "HardlineOS"
 		if be.Version != "" {
 			title += " " + be.Version
 		} else {

@@ -1,8 +1,8 @@
 #!/bin/sh
-# live-build configuration for the HardyOS live/installer ISO.
+# live-build configuration for the HardlineOS live/installer ISO.
 set -e
 
-# Archive areas: non-free is in the image's apt sources so HardyOS can
+# Archive areas: non-free is in the image's apt sources so HardlineOS can
 # install Debian's NVIDIA driver on request (after the admin agrees to
 # NVIDIA's licence); nothing from it is installed in the image itself.
 
@@ -21,9 +21,9 @@ lb config noauto \
   --firmware-chroot false \
   --memtest none \
   --linux-packages "linux-image linux-headers" \
-  --iso-application "HardyOS" \
-  --iso-publisher "HardyOS" \
-  --iso-volume "HARDYOS" \
+  --iso-application "HardlineOS" \
+  --iso-publisher "HardlineOS" \
+  --iso-volume "HARDLINEOS" \
   --image-name "hardyos" \
   --bootappend-live "boot=live components hostname=hardyos live-config.noautologin quiet" \
   "${@}"

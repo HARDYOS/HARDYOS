@@ -366,7 +366,7 @@ func TestStreamingValidation(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	// A spec without HardyOS's streaming can't smuggle in the disc or the hook.
+	// A spec without HardlineOS's streaming can't smuggle in the disc or the hook.
 	e := streamEnv(t)
 	e.seedStreaming(t)
 	s := winSpec(t, "windows11")

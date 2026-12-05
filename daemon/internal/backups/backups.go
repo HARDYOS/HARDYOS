@@ -54,7 +54,7 @@ type Service struct {
 	Jobs    *jobs.Manager
 	Notify  *notify.Center
 	Log     *slog.Logger
-	Current string // running HardyOS version
+	Current string // running HardlineOS version
 	// Dir is hardyd's work directory (default /var/lib/hardyos/backups);
 	// it must match backup.WorkDir on a real system.
 	Dir string
@@ -394,7 +394,7 @@ func (s *Service) Stage(ctx context.Context, src RestoreSource) (*backup.Staged,
 		return nil, errors.New("the backup's database can't be read")
 	}
 	if info.Schema > store.SchemaVersion() {
-		return nil, fmt.Errorf("this backup was made by a newer HardyOS (%s); update this server first", c.Manifest.Version)
+		return nil, fmt.Errorf("this backup was made by a newer HardlineOS (%s); update this server first", c.Manifest.Version)
 	}
 	if info.Users == 0 {
 		return nil, errors.New("the backup has no user accounts, so nobody could sign in after restoring it")

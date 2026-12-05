@@ -154,14 +154,15 @@ func (s *Store) fetch(ctx context.Context, u *url.URL, limit int64, allowLocal b
 func ParseIndex(b []byte, base *url.URL) (idx *CatalogIndex, skipped []string, err error) {
 	var raw CatalogIndex
 	if err := json.Unmarshal(b, &raw); err != nil {
-		return nil, nil, apps.Problems{"the catalog isn't a HardyOS index.json: " + err.Error()}
+		return nil, nil, apps.Problems{"the catalog isn't a HardlineOS index.json: " + err.Error()}
 	}
 	name := strings.TrimSpace(raw.Name)
 	if name == "" || len(name) > 60 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return nil, nil, apps.Problems{"the catalog needs a name of 1-60 characters"}
 	}
-	if strings.EqualFold(name, "HardyOS") {
-		return nil, nil, apps.Problems{`a third-party catalog can't be called "HardyOS"`}
+	if strings.EqualFold(name, "HardlineOS") || strings.EqualFold(name, "HardyOS") {
+		// The built-in catalog's names, now and before the rename (decision 570).
+		return nil, nil, apps.Problems{`a third-party catalog can't be called "HardlineOS" (or "HardyOS")`}
 	}
 	if len(raw.Apps) > MaxCatalogApps {
 		return nil, nil, apps.Problems{fmt.Sprintf("the catalog lists %d apps; at most %d are allowed", len(raw.Apps), MaxCatalogApps)}

@@ -73,12 +73,12 @@ func (s *SignIn) CheckDomainAccount(ctx context.Context, u *User) error {
 	return nil
 }
 
-// ErrLocalAccount refuses a HardyOS account where only domain accounts may
+// ErrLocalAccount refuses a HardlineOS account where only domain accounts may
 // sign in (WebDAV).
 var ErrLocalAccount = errors.New("only domain accounts can use WebDAV; sign in with your domain account (HOME\\name)")
 
 // AuthenticateDomain is Authenticate for domain accounts only. A name that
-// is a local HardyOS account is refused without its password being checked
+// is a local HardlineOS account is refused without its password being checked
 // (so WebDAV can't be used to guess the administrator's), after the same
 // dummy work an unknown name costs.
 func (s *SignIn) AuthenticateDomain(ctx context.Context, typed, pw string) (*User, error) {

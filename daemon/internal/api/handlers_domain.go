@@ -104,7 +104,7 @@ func registerDomainJobs(m *jobs.Manager, pc *priv.Client) {
 			}
 			pw, ok := jobSecrets.take(p.PasswordRef)
 			if !ok {
-				return nil, errors.New("the Administrator password was lost (HardyOS restarted); start the setup again")
+				return nil, errors.New("the Administrator password was lost (HardlineOS restarted); start the setup again")
 			}
 			args := p.ProvisionArgs
 			args.AdminPassword = pw
@@ -142,7 +142,7 @@ func registerDomainJobs(m *jobs.Manager, pc *priv.Client) {
 }
 
 func registerDomainMoreJobs(m *jobs.Manager, pc *priv.Client) {
-	lost := errors.New("the Administrator password was lost (HardyOS restarted); try again")
+	lost := errors.New("the Administrator password was lost (HardlineOS restarted); try again")
 	m.Register(jobs.Kind{
 		Name:      JobKindDomainJoin,
 		AdminOnly: true,
@@ -231,7 +231,7 @@ func registerDomainAdminsJob(m *jobs.Manager, pc *priv.Client) {
 			if err := pc.Call(ctx, priv.OpDomainAdminsGroupCreate, p, &g); err != nil {
 				return nil, err
 			}
-			jc.Progress(100, g.Name+" makes its members HardyOS administrators")
+			jc.Progress(100, g.Name+" makes its members HardlineOS administrators")
 			return g, nil
 		},
 	})
@@ -306,7 +306,7 @@ func (s *Server) handleDomainProvision(w http.ResponseWriter, r *http.Request, u
 		return
 	}
 	if !st.Available {
-		writeError(w, http.StatusConflict, "unavailable", "this HardyOS build doesn't include the domain controller")
+		writeError(w, http.StatusConflict, "unavailable", "this HardlineOS build doesn't include the domain controller")
 		return
 	}
 	if st.Provisioned {
@@ -491,7 +491,7 @@ type adminsGroupRequest struct {
 
 // handleDomainAdminsGroup creates the HardyOS Admins group and records its
 // SID (a job, audited). A group that already has the name but wasn't made
-// by HardyOS is refused (409 admins_group_exists, with its members) unless
+// by HardlineOS is refused (409 admins_group_exists, with its members) unless
 // the request says adopt: true.
 func (s *Server) handleDomainAdminsGroup(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	var req adminsGroupRequest
@@ -523,7 +523,7 @@ func (s *Server) handleDomainAdminsGroup(w http.ResponseWriter, r *http.Request,
 	}
 	title, target := "Create "+domain.AdminsGroupName, domain.AdminsGroupName
 	if named != nil {
-		title = "Use the existing " + named.Name + " group for HardyOS administrators"
+		title = "Use the existing " + named.Name + " group for HardlineOS administrators"
 		target = named.Name + " " + named.SID + " (adopted)"
 	}
 	s.submit(w, r, u, JobKindDomainAdmins, title, domain.AdminsGroupArgs{Adopt: req.Adopt}, "domain.admins_group.create", target, nil)
@@ -556,7 +556,7 @@ func (s *Server) handleDomainJoin(w http.ResponseWriter, r *http.Request, u *aut
 		return
 	}
 	if !st.Available {
-		writeError(w, http.StatusConflict, "unavailable", "this HardyOS build doesn't include the domain controller")
+		writeError(w, http.StatusConflict, "unavailable", "this HardlineOS build doesn't include the domain controller")
 		return
 	}
 	if st.Provisioned {

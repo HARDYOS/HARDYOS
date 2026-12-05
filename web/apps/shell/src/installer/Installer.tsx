@@ -64,7 +64,7 @@ function UnlockScreen() {
     <div className="lock-screen wallpaper">
       <div className="setup-intro">
         <BrandIcon size={72} />
-        <h1>Install HardyOS</h1>
+        <h1>Install HardlineOS</h1>
         <p>To make sure it's you, enter the code shown on the server's screen. Connect a monitor if you don't see one.</p>
       </div>
       <form className="lock-card glass" onSubmit={submit} aria-label="Unlock the installer">
@@ -252,8 +252,8 @@ function Welcome({ hw, version }: { hw: InstallerHardware; version: string }) {
   const nicsWithIP = hw.nics.filter((n) => n.addresses.length > 0);
   return (
     <>
-      <StepHeader title={`Install HardyOS${version ? ` ${version}` : ""}`}>
-        This puts HardyOS on one or two small disks (the boot disks). Your data goes on separate disks in a storage pool you
+      <StepHeader title={`Install HardlineOS${version ? ` ${version}` : ""}`}>
+        This puts HardlineOS on one or two small disks (the boot disks). Your data goes on separate disks in a storage pool you
         create afterwards, so the system can be reinstalled or updated without touching it.
       </StepHeader>
       <div className="inst__facts">
@@ -268,7 +268,7 @@ function Welcome({ hw, version }: { hw: InstallerHardware; version: string }) {
       </div>
       {hw.virtual && (
         <Alert tone="info" title="Running in a virtual machine">
-          That's fine for trying HardyOS. Give each virtual disk a SATA or NVMe controller so it has a stable ID.
+          That's fine for trying HardlineOS. Give each virtual disk a SATA or NVMe controller so it has a stable ID.
         </Alert>
       )}
       <p className="small muted">It takes about 5–15 minutes. You'll choose disks and settings first; nothing is changed until the last step.</p>
@@ -295,7 +295,7 @@ function DisksStep({ hw, selected, onChange }: { hw: InstallerHardware; selected
   return (
     <>
       <StepHeader title="Choose the boot disks">
-        Pick one or two small SSDs. With two, HardyOS mirrors itself so the server keeps running if one fails. Everything on
+        Pick one or two small SSDs. With two, HardlineOS mirrors itself so the server keeps running if one fails. Everything on
         the disks you pick is erased.
       </StepHeader>
       <div className="inst__disks" role="group" aria-label="Disks">
@@ -324,7 +324,7 @@ function DisksStep({ hw, selected, onChange }: { hw: InstallerHardware; selected
         {hw.disks.length === 0 && <Alert tone="bad" title="No disks found">Check the cables or the disk controller settings.</Alert>}
       </div>
       {selected.length === 1 && (
-        <Alert tone="info">With one boot disk, a disk failure means reinstalling HardyOS. Your data pool isn't affected either way.</Alert>
+        <Alert tone="info">With one boot disk, a disk failure means reinstalling HardlineOS. Your data pool isn't affected either way.</Alert>
       )}
       {selected.length >= 2 && (
         <Alert tone="good">
@@ -602,7 +602,7 @@ function Installing({ job }: { job: Job }) {
     <div className="lock-screen wallpaper">
       <div className="inst__progress glass" aria-live="polite">
         <BrandMark size={52} />
-        <h1>Installing HardyOS</h1>
+        <h1>Installing HardlineOS</h1>
         <p className="muted">Keep the server on. This takes about 5–15 minutes.</p>
         <Progress value={job.progress ?? 0} label="Install progress" />
         <div className="inst__progress-meta small muted">
@@ -654,7 +654,7 @@ function Finished({ job }: { job: Job }) {
         <span className="inst__done-badge">
           <CheckIcon size={26} />
         </span>
-        <h1>HardyOS is installed</h1>
+        <h1>HardlineOS is installed</h1>
         {rebooting ? (
           <>
             <p className="muted">

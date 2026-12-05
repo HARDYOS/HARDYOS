@@ -1,12 +1,12 @@
 package api
 
-// Photos (docs/photos.md): HardyOS sets up the Immich catalog app as the
+// Photos (docs/photos.md): HardlineOS sets up the Immich catalog app as the
 // desktop's Photos. Every change to Immich runs in a photos.* job (locked
 // with the app's own jobs, "app:immich"), started by an administrator's
 // request or by RunPhotos when something it depends on changed (the app
 // was installed or changed, publishing changed, a VM gave a GPU back, a
 // new person signed in to Immich). internal/photos does the Immich side;
-// this file gathers what it needs from the rest of HardyOS.
+// this file gathers what it needs from the rest of HardlineOS.
 
 import (
 	"context"
@@ -46,7 +46,7 @@ const (
 
 var (
 	errPhotosNotInstalled = errors.New("Immich isn't installed: install it from the App Store (Discover > Immich)")
-	errPhotosNotCatalog   = errors.New("the installed Immich didn't come from HardyOS's catalog; Photos only sets up the catalog's Immich")
+	errPhotosNotCatalog   = errors.New("the installed Immich didn't come from HardlineOS's catalog; Photos only sets up the catalog's Immich")
 	errPhotosAccess       = errors.New("your account isn't one of the people who may use Photos; ask an administrator")
 )
 
@@ -84,7 +84,7 @@ func (s *Server) newPhotos() {
 }
 
 // photosAccess lets only the people who may use the Immich app sign in to
-// it with HardyOS (oidc.Config.ManagedAccess).
+// it with HardlineOS (oidc.Config.ManagedAccess).
 func (s *Server) photosAccess(ctx context.Context, key string, u *auth.User) error {
 	if key != photos.ClientKey {
 		return nil
@@ -172,7 +172,7 @@ func (s *Server) photosOverview(ctx context.Context) (*apps.Overview, error) {
 	return &o, nil
 }
 
-// photosNudge asks RunPhotos for a sync soon: a HardyOS account, its
+// photosNudge asks RunPhotos for a sync soon: a HardlineOS account, its
 // role, or who may use Immich changed, and Immich must follow.
 func (s *Server) photosNudge() {
 	if s.photos == nil || s.photosRun.nudge == nil {
@@ -185,7 +185,7 @@ func (s *Server) photosNudge() {
 }
 
 // photosConfirmRedirect: a sign-in for Immich's phone app (its mobile
-// redirect) is always confirmed on HardyOS's page.
+// redirect) is always confirmed on HardlineOS's page.
 func photosConfirmRedirect(key, uri string) bool {
 	return key == photos.ClientKey && strings.HasSuffix(uri, "/api/oauth/mobile-redirect")
 }
@@ -248,7 +248,7 @@ func (s *Server) photosSync(jc *jobs.Context) (*photos.Status, error) {
 		s.recordSystem(context.WithoutCancel(jc), "photos.incident", photos.AppID, st.Incident)
 		if s.cfg.Alerts != nil {
 			s.cfg.Alerts.Notify(context.WithoutCancel(jc), notify.Event{Kind: "security.photos", Severity: notify.SeverityCritical,
-				Title: "Photos: Immich has an administrator HardyOS didn't make", Body: st.Incident, Link: "control/photos"})
+				Title: "Photos: Immich has an administrator HardlineOS didn't make", Body: st.Incident, Link: "control/photos"})
 		}
 	}
 	if err != nil && !errors.Is(err, photos.ErrNeedsLink) && !errors.Is(err, errPhotosNotInstalled) && !errors.Is(err, errPhotosNotCatalog) {
@@ -273,7 +273,7 @@ func (s *Server) photosSyncInto(jc *jobs.Context, st *photos.Status) error {
 	if a == nil {
 		kept := slices.ContainsFunc(o.KeptData, func(k apps.KeptAppData) bool { return k.ID == photos.AppID })
 		if !kept {
-			// Removed with its data: the accounts HardyOS made there are
+			// Removed with its data: the accounts HardlineOS made there are
 			// gone, and so is what its sign-in client was for.
 			if err := s.photos.ForgetImmich(ctx); err != nil {
 				return err
@@ -294,7 +294,7 @@ func (s *Server) photosSyncInto(jc *jobs.Context, st *photos.Status) error {
 	if err != nil {
 		return err
 	}
-	// HardyOS's administrator account first, before anything slow: in a
+	// HardlineOS's administrator account first, before anything slow: in a
 	// fresh Immich nobody else may make one.
 	fresh := false
 	if v, err := s.cfg.DB.GetSetting(ctx, AppNewDataSetting(a.ID)); err == nil && v == "1" {
@@ -306,7 +306,7 @@ func (s *Server) photosSyncInto(jc *jobs.Context, st *photos.Status) error {
 		return err
 	}
 
-	// Machine learning on the GPU HardyOS finds, the processor otherwise.
+	// Machine learning on the GPU HardlineOS finds, the processor otherwise.
 	jc.Progress(10, "Choosing where machine learning runs")
 	st.ML = photos.ChooseML(set.MLAcceleration, s.photosGPUs(ctx), runtime.GOARCH)
 	if err := s.photosApplyML(jc, a, st.ML, st); err != nil {
@@ -331,7 +331,7 @@ func (s *Server) photosSyncInto(jc *jobs.Context, st *photos.Status) error {
 				st.PhoneReady = it.Published && !it.Config.HardyOSSignIn &&
 					(it.Config.Mode == publish.ModeNetBird || it.Config.Auth == publish.AuthNone)
 				if it.Published && !st.PhoneReady {
-					st.Notes = append(st.Notes, "Immich's published address asks for a sign-in in front (HardyOS sign-in or NetBird SSO), which the Immich phone app can't do: publish it with \"Phone backup from anywhere\" in Control Panel > Photos")
+					st.Notes = append(st.Notes, "Immich's published address asks for a sign-in in front (HardlineOS sign-in or NetBird SSO), which the Immich phone app can't do: publish it with \"Phone backup from anywhere\" in Control Panel > Photos")
 				}
 			}
 		}
@@ -347,7 +347,7 @@ func (s *Server) photosSyncInto(jc *jobs.Context, st *photos.Status) error {
 		}
 	}
 
-	// Sign-in with HardyOS: only with the provider at sso.<base>, whose
+	// Sign-in with HardlineOS: only with the provider at sso.<base>, whose
 	// certificate Immich's server can check (the desktop's own is
 	// self-signed).
 	issuer := s.oidc.Issuer(ctx)
@@ -395,13 +395,13 @@ func (s *Server) photosSyncInto(jc *jobs.Context, st *photos.Status) error {
 		if published != "" {
 			o.MobileRedirect = photos.MobileRedirect(published)
 		} else {
-			st.Notes = append(st.Notes, "Immich isn't published, so the phone app can only sign in with HardyOS once it is (Control Panel > Photos > Phone backup from anywhere)")
+			st.Notes = append(st.Notes, "Immich isn't published, so the phone app can only sign in with HardlineOS once it is (Control Panel > Photos > Phone backup from anywhere)")
 		}
 		w.OAuth = o
 		st.SSO = photos.SSOState{Issuer: issuer, ClientID: id, RedirectURIs: uris}
 		plan.CheckOAuthFrom = uris[0]
 	case set.SSO:
-		st.SSO.Why = "Sign-in with HardyOS needs Remote Access publishing with a base domain: Immich's server signs people in through https://sso.<base>, whose certificate it can check (the desktop's own is self-signed)"
+		st.SSO.Why = "Sign-in with HardlineOS needs Remote Access publishing with a base domain: Immich's server signs people in through https://sso.<base>, whose certificate it can check (the desktop's own is self-signed)"
 		s.photosForgetClient(ctx)
 	default:
 		s.photosForgetClient(ctx)
@@ -525,7 +525,7 @@ func mlWords(mode string) string {
 
 // photosClient keeps the sign-in client for Immich with exactly these
 // redirect URIs and returns its id and secret (sealed in Photos' store; a
-// lost secret is replaced). Changes are audited as HardyOS's own.
+// lost secret is replaced). Changes are audited as HardlineOS's own.
 func (s *Server) photosClient(ctx context.Context, uris []string) (string, string, error) {
 	before, err := s.oidc.Clients.Managed(ctx, photos.ClientKey)
 	if err != nil && !errors.Is(err, oidc.ErrNotFound) {
@@ -567,7 +567,7 @@ func (s *Server) photosClient(ctx context.Context, uris []string) (string, strin
 	return id, secret, nil
 }
 
-// photosForgetClient removes the sign-in client when sign-in with HardyOS
+// photosForgetClient removes the sign-in client when sign-in with HardlineOS
 // is off (Immich's configuration loses the secret in the same sync).
 func (s *Server) photosForgetClient(ctx context.Context) {
 	c, err := s.oidc.Clients.Managed(ctx, photos.ClientKey)
@@ -579,7 +579,7 @@ func (s *Server) photosForgetClient(ctx context.Context) {
 		return
 	}
 	_ = s.photos.SaveClient(ctx, photos.ClientCreds{})
-	s.recordSystem(ctx, "oidc.client.delete", "Photos (Immich) ("+c.ID+")", "sign-in with HardyOS is off for Photos")
+	s.recordSystem(ctx, "oidc.client.delete", "Photos (Immich) ("+c.ID+")", "sign-in with HardlineOS is off for Photos")
 }
 
 // ---- background -----------------------------------------------------------
@@ -678,7 +678,7 @@ func photosTrigger(e events.Event) bool {
 }
 
 // photosAccessPrint sums up what decides who has an Immich account and
-// who is an Immich administrator: every HardyOS account's state, role and
+// who is an Immich administrator: every HardlineOS account's state, role and
 // groups, and Immich's access list. A change starts a sync.
 func (s *Server) photosAccessPrint(ctx context.Context) string {
 	users, err := s.users.List(ctx)
@@ -733,7 +733,7 @@ func (s *Server) photosNeedsSync(ctx context.Context) bool {
 		return true
 	}
 	if !last.Linked && !last.NeedsLink && last.Incident == "" {
-		// HardyOS hasn't made its administrator yet: keep trying.
+		// HardlineOS hasn't made its administrator yet: keep trying.
 		return true
 	}
 	if fp := s.photosAccessPrint(ctx); fp != "" {
@@ -809,7 +809,7 @@ type PhotosInfo struct {
 	// MayUse: this person may open it.
 	MayUse bool   `json:"mayUse"`
 	AppID  string `json:"appId"`
-	// SSO: Immich signs people in with HardyOS.
+	// SSO: Immich signs people in with HardlineOS.
 	SSO bool `json:"sso"`
 	// PublishedURL is Immich's address for phones ("" when not published).
 	PublishedURL string `json:"publishedUrl"`

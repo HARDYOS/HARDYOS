@@ -255,7 +255,7 @@ func (n *Core) checkJoin(req *JoinRequest, role Role) (problems, warnings []stri
 		problems = append(problems, fmt.Sprintf("this code admits a %s node, not a %s node", role, nd.Role))
 	}
 	if !versionWindow(req.Version, n.cfg.Version) {
-		problems = append(problems, fmt.Sprintf("HardyOS %s is too far from this cluster's %s: update first", req.Version, n.cfg.Version))
+		problems = append(problems, fmt.Sprintf("HardlineOS %s is too far from this cluster's %s: update first", req.Version, n.cfg.Version))
 	}
 	if PinOfKey(nd.PublicKey) != nd.Pin {
 		problems = append(problems, "the new server's key doesn't match its pin")

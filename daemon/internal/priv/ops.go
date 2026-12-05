@@ -9,7 +9,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/version"
 )
 
-// Operation names. Every privileged action HardyOS can take is listed here.
+// Operation names. Every privileged action HardlineOS can take is listed here.
 const (
 	OpPing = "system.ping"
 )

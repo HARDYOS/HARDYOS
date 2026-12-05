@@ -1,4 +1,4 @@
-// HardyOS editor page: starts the OnlyOffice editor with the config hardyd
+// HardlineOS editor page: starts the OnlyOffice editor with the config hardyd
 // signed for this person and file. The config travels in a data attribute
 // (base64 JSON), so this file is the page's only script besides api.js.
 (function () {

@@ -6,7 +6,7 @@
 	workgroup = HOME
 	realm = HOME.EXAMPLE.NET
 	netbios name = HARDYOS
-	server string = HardyOS
+	server string = HardlineOS
 	password server = 192.168.1.20 192.168.1.21 *
 	kerberos method = secrets and keytab
 	dedicated keytab file = /var/lib/hardyos-files/samba/krb5.keytab

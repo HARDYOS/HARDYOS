@@ -34,7 +34,7 @@ func TestRelayedRequestsSkipHostRouting(t *testing.T) {
 	}
 	// The entry node's desktop is c9.home.example.net; this one's is nas.
 	r := httptest.NewRequest("GET", "https://c9.home.example.net/api/v1/health", nil)
-	if code, body := serve(r); code != 404 || !strings.Contains(body, "No HardyOS app") {
+	if code, body := serve(r); code != 404 || !strings.Contains(body, "No HardlineOS app") {
 		t.Fatalf("a browser at another name: %d %s", code, body)
 	}
 	if code, body := serve(relayedForTest(httptest.NewRequest("GET", "https://c9.home.example.net/api/v1/health", nil))); code != 200 || !strings.Contains(body, "ok") {

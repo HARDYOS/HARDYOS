@@ -14,7 +14,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/zfs"
 )
 
-// serviceProps are HardyOS's own properties that make a dataset something
+// serviceProps are HardlineOS's own properties that make a dataset something
 // (a shared folder, a VM, an app's kept disk). A replica must never become
 // one of those on the receiving server, whatever the stream says.
 var serviceProps = []string{
@@ -28,7 +28,7 @@ var serviceProps = []string{
 
 // receiveArgs are the zfs receive arguments for a replica: never mounted
 // (canmount=off, a mountpoint under the pool's replicas folder), read
-// only, no NFS/SMB sharing and none of HardyOS's service properties,
+// only, no NFS/SMB sharing and none of HardlineOS's service properties,
 // volumes without device nodes (volmode=none: the host never looks at a
 // guest's partitions), resumable (-s) and not mounted after (-u).
 func receiveArgs(t Target, label string, objset uint32) []string {
@@ -109,7 +109,7 @@ func (m *Manager) ensureLayout(ctx context.Context, t Target, quota uint64) erro
 	if sys := t.Pool + "/system"; m.prop(ctx, sys, "type") == "filesystem" {
 		if n, _ := strconv.ParseUint(m.prop(ctx, sys, "reservation"), 10, 64); n < SystemReserve {
 			if _, err := m.zfs(ctx, "set", "reservation="+strconv.Itoa(SystemReserve), sys); err != nil {
-				return fmt.Errorf("%s keeps HardyOS's own data and needs 2 GiB kept free before it can hold replicas: %w", t.Pool, err)
+				return fmt.Errorf("%s keeps HardlineOS's own data and needs 2 GiB kept free before it can hold replicas: %w", t.Pool, err)
 			}
 			m.log().Info("replication: reserved space for the system dataset", "dataset", sys)
 		}
@@ -121,7 +121,7 @@ func (m *Manager) ensureLayout(ctx context.Context, t Target, quota uint64) erro
 			return fmt.Errorf("creating %s: %w", root, err)
 		}
 	} else if v := m.prop(ctx, root, PropRole); v != "replicas" {
-		return fmt.Errorf("%s exists but isn't HardyOS's replicas dataset; rename it first", root)
+		return fmt.Errorf("%s exists but isn't HardlineOS's replicas dataset; rename it first", root)
 	}
 	src := SourceDataset(t.Pool, t.Source)
 	if _, ok := m.exists(ctx, src); !ok {

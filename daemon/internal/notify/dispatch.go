@@ -140,7 +140,7 @@ type Dispatcher struct {
 	// Now is the clock (tests).
 	Now func() time.Time
 	// LoopbackTLS is the TLS configuration for an SMTP channel on this
-	// server (127.0.0.1, ::1, localhost): HardyOS's own mail server, whose
+	// server (127.0.0.1, ::1, localhost): HardlineOS's own mail server, whose
 	// certificate is for its public name, pinned instead (nil: verified
 	// like any other server).
 	LoopbackTLS func(ctx context.Context) *tls.Config
@@ -199,7 +199,7 @@ func (d *Dispatcher) hostname() string {
 	}
 	h, err := osHostname()
 	if err != nil || h == "" {
-		return "HardyOS"
+		return "HardlineOS"
 	}
 	return h
 }
@@ -560,7 +560,7 @@ func (d *Dispatcher) Test(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	e := Event{Kind: "system.test", Severity: SeverityInfo, Title: "Test alert from HardyOS",
+	e := Event{Kind: "system.test", Severity: SeverityInfo, Title: "Test alert from HardlineOS",
 		Body: "If you can read this, alerts reach this channel (" + ch.Name + ").", Link: "control/notifications"}.normalize()
 	if ch.Type == TypeDesktop {
 		return d.Center.Store(ctx, Notification{At: e.Time, Level: Info, Title: e.Title, Body: e.Body, Source: "system", AdminOnly: true, Kind: e.Kind, Link: e.Link})

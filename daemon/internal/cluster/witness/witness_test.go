@@ -135,7 +135,7 @@ func TestWitnessJoinsAndSaysHello(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	// With one HardyOS voter the witness stays a non-voter; its key file is
+	// With one HardlineOS voter the witness stays a non-voter; its key file is
 	// private; its status file says it joined.
 	if fi, err := os.Stat(filepath.Join(dir, "identity.json")); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("identity file: %v %v", fi, err)

@@ -55,7 +55,7 @@ func LevelOf(t CommandType) int {
 
 // MayLead reports whether a member may act as the cluster's leader: send
 // Raft's AppendEntries, InstallSnapshot, TimeoutNow and vote requests, and
-// sign heartbeat answers. Only HardyOS servers that are active (or
+// sign heartbeat answers. Only HardlineOS servers that are active (or
 // rejoining after a fence, or in maintenance and handing over); never the
 // witness, a joining server, a dead or fenced one (decision 365).
 func MayLead(n Node) bool {

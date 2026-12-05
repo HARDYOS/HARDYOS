@@ -72,7 +72,7 @@ type Config struct {
 	// catalogs and window proxy ports; nil uses the default folders and DB.
 	Apps *appstore.Store
 	// AppPrincipals says who a signed-in person is for app access (domain
-	// sign-in plugs in here); nil treats every account as a HardyOS user.
+	// sign-in plugs in here); nil treats every account as a HardlineOS user.
 	AppPrincipals AppPrincipals
 	Root          fs.FS // filesystem rooted at "/" for system info; nil uses the real one
 	Logger        *slog.Logger
@@ -94,7 +94,7 @@ type Config struct {
 	// Remote publishes the desktop and apps through NetBird's reverse
 	// proxy (Control Panel › Remote Access); nil leaves publishing out.
 	Remote *publish.Publisher
-	// SSOIssuer is HardyOS's own OIDC provider's issuer, for the setup
+	// SSOIssuer is HardlineOS's own OIDC provider's issuer, for the setup
 	// check (part B, internal/oidc, plugs in here; nil: none yet).
 	SSOIssuer publish.SSOIssuer
 	// Resolver looks up the base domain's CNAME (nil: the system's DNS).
@@ -115,7 +115,7 @@ type Config struct {
 	// PublicHost is the desktop's own HTTPS name (the issuer without a base
 	// domain); nil uses the hostname.
 	PublicHost func() string
-	// Replication sends replicas to and receives them from other HardyOS
+	// Replication sends replicas to and receives them from other HardlineOS
 	// servers (nil leaves it out).
 	Replication *replication.Service
 	// GPUUploadDir is where uploaded vGPU driver files are saved for
@@ -189,7 +189,7 @@ type Server struct {
 	waits jobWaits
 	// office is the office suite (Control Panel › Office, the editor).
 	office *officeRuntime
-	// photos keeps Photos (Immich set up by HardyOS) state; nil without
+	// photos keeps Photos (Immich set up by HardlineOS) state; nil without
 	// a database or the sign-in provider.
 	photos    *photos.Store
 	photosRun photosState

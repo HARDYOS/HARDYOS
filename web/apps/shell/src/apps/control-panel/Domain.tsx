@@ -28,7 +28,7 @@ export function Domain() {
       <>
         <PageHeader title="Domain" subtitle="One sign-in for every computer and app in the house." />
         <Alert tone="warn" title="Not available in this build">
-          This HardyOS build doesn't include the domain controller. Install the latest update to get it.
+          This HardlineOS build doesn't include the domain controller. Install the latest update to get it.
         </Alert>
       </>
     );
@@ -109,7 +109,7 @@ function Setup({ onDone }: { onDone: () => void }) {
         <Card>
           <EmptyState icon={<DomainIcon size={30} />} title="No domain on this server">
             A domain gives everyone one account that works on every Windows PC in the house, on the NAS's shared folders and, later, in every app.
-            HardyOS runs it as an Active Directory domain controller with its own address on your network.
+            HardlineOS runs it as an Active Directory domain controller with its own address on your network.
           </EmptyState>
           <div className="grid-2" style={{ marginTop: 8 }}>
             <ChoiceCard
@@ -123,7 +123,7 @@ function Setup({ onDone }: { onDone: () => void }) {
             />
             <ChoiceCard
               title="Join an existing domain"
-              body="Another HardyOS server already runs the domain: make this one a second domain controller, so sign-ins and DNS keep working when either is off."
+              body="Another HardlineOS server already runs the domain: make this one a second domain controller, so sign-ins and DNS keep working when either is off."
               action={<Button onClick={() => setMode("join")}>Join a domain</Button>}
             />
           </div>
@@ -256,7 +256,7 @@ function SetupFields({ mode, sug, onStarted, onCancel }: { mode: Mode; sug: Doma
               <>
                 Its own address on your network (the NAS is <span className="mono">{ip(sug.hostAddress)}</span>). Pick one outside your router's DHCP
                 range, or reserve it in the router.
-                {sug.address ? " This one looked free just now." : " HardyOS couldn't find a free one by itself."}
+                {sug.address ? " This one looked free just now." : " HardlineOS couldn't find a free one by itself."}
               </>
             }
           >
@@ -413,7 +413,7 @@ function Overview({ st }: { st: DomainStatus }) {
             {others.length === 0 && (
               <p className="small muted" style={{ margin: 0 }}>
                 This is the only domain controller. To keep sign-ins and DNS working when this server is off, open <strong>Control Panel → Domain</strong> on
-                a second HardyOS server and choose <strong>Join an existing domain</strong> with address <span className="mono">{ip(c.address)}</span>.
+                a second HardlineOS server and choose <strong>Join an existing domain</strong> with address <span className="mono">{ip(c.address)}</span>.
               </p>
             )}
           </div>
@@ -483,7 +483,7 @@ function Overview({ st }: { st: DomainStatus }) {
   );
 }
 
-/** The group HardyOS creates for desktop administrators. */
+/** The group HardlineOS creates for desktop administrators. */
 const HARDYOS_ADMINS = "HardyOS Admins";
 
 const sameSid = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
@@ -491,7 +491,7 @@ const sameSid = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.
 /**
  * Who signs in to the desktop with a domain account, and who's an
  * administrator. Administrators are members of Domain Admins or of the
- * HardyOS Admins group HardyOS recorded by its SID: a group that merely has
+ * HardyOS Admins group HardlineOS recorded by its SID: a group that merely has
  * the name (anyone allowed to create groups could make one) counts only
  * after an administrator checks its members and adopts it.
  */
@@ -533,9 +533,9 @@ function DesktopSignIn({ c }: { c: DomainConfig }) {
       }
     >
       <p className="small" style={{ marginTop: 0 }}>
-        Everyone with a domain account can sign in to the HardyOS desktop with their domain password, as <span className="mono">name</span>,{" "}
-        <span className="mono">{c.netbios}\name</span> or <span className="mono">name@{c.domain}</span>. A local HardyOS account with the same name comes
-        first. Passwords are checked only with the domain controller on this server; while it's stopped, sign in with a HardyOS account.
+        Everyone with a domain account can sign in to the HardlineOS desktop with their domain password, as <span className="mono">name</span>,{" "}
+        <span className="mono">{c.netbios}\name</span> or <span className="mono">name@{c.domain}</span>. A local HardlineOS account with the same name comes
+        first. Passwords are checked only with the domain controller on this server; while it's stopped, sign in with a HardlineOS account.
       </p>
       <p className="small muted" style={{ margin: 0 }}>
         Members of <strong>Domain Admins</strong>
@@ -546,11 +546,11 @@ function DesktopSignIn({ c }: { c: DomainConfig }) {
             {recorded.name.toLowerCase() !== HARDYOS_ADMINS.toLowerCase() && <> (the {HARDYOS_ADMINS} group, renamed)</>}
           </>
         )}{" "}
-        are HardyOS administrators; everyone else is a user.
+        are HardlineOS administrators; everyone else is a user.
         {groups.isSuccess && !recorded && !lookalike && (
           <>
             {" "}
-            {gone ? `The ${HARDYOS_ADMINS} group was deleted. ` : ""}Create {HARDYOS_ADMINS} to make someone a HardyOS administrator without making them a
+            {gone ? `The ${HARDYOS_ADMINS} group was deleted. ` : ""}Create {HARDYOS_ADMINS} to make someone a HardlineOS administrator without making them a
             domain administrator.
           </>
         )}
@@ -558,27 +558,27 @@ function DesktopSignIn({ c }: { c: DomainConfig }) {
       {lookalike && !job && (
         <Alert
           tone="warn"
-          title={`${lookalike.name} wasn't created by HardyOS`}
+          title={`${lookalike.name} wasn't created by HardlineOS`}
           action={
             <Button size="sm" onClick={() => setAdopting(true)}>
               Use this group
             </Button>
           }
         >
-          A group with this name already exists, so its members aren't HardyOS administrators: anyone allowed to create groups could have made it.
+          A group with this name already exists, so its members aren't HardlineOS administrators: anyone allowed to create groups could have made it.
           Members: <strong>{lookalike.members.length ? lookalike.members.join(", ") : "nobody"}</strong>.
         </Alert>
       )}
       {job && <JobProgress id={job} onDone={finished} />}
       {adopting && lookalike && (
         <ConfirmDialog
-          title={`Use ${lookalike.name} for HardyOS administrators?`}
+          title={`Use ${lookalike.name} for HardlineOS administrators?`}
           confirmLabel="Use this group"
           onClose={() => setAdopting(false)}
           onConfirm={() => start(true)}
         >
           <p>
-            Everyone in it becomes a HardyOS administrator, with a root terminal: {lookalike.members.length ? lookalike.members.join(", ") : "nobody yet"}.
+            Everyone in it becomes a HardlineOS administrator, with a root terminal: {lookalike.members.length ? lookalike.members.join(", ") : "nobody yet"}.
             So does anyone added to it later, by whoever may change its members. If you don't know why it exists, delete it on the Groups tab and create{" "}
             {HARDYOS_ADMINS} here instead.
           </p>

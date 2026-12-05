@@ -194,7 +194,7 @@ func (s *Service) stage(jc *jobs.Context, path string) (any, error) {
 		_ = os.Remove(path)
 		return nil, err
 	}
-	jc.Progress(100, fmt.Sprintf("HardyOS %s is ready. Restart to start using it.", res.Version))
+	jc.Progress(100, fmt.Sprintf("HardlineOS %s is ready. Restart to start using it.", res.Version))
 	return res, nil
 }
 

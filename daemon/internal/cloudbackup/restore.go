@@ -638,7 +638,7 @@ func (r *Root) vmFill(ctx context.Context, tc taskCtx, repo *Repo, snap *Snapsho
 					return f, fmt.Errorf("the version has two images of %s", d)
 				}
 				if s.Paths == nil || len(s.Paths) != 1 || s.Paths[0] != "/"+DiskName(it.ID, d) {
-					return f, fmt.Errorf("the version's image of %s isn't one HardyOS made", d)
+					return f, fmt.Errorf("the version's image of %s isn't one HardlineOS made", d)
 				}
 				disks[d] = s.ID
 				if s.Summary != nil {
@@ -742,7 +742,7 @@ func (r *Root) restoreSettings(ctx context.Context, tc taskCtx, repo *Repo, snap
 		return nil, err
 	}
 	if maxSchema > 0 && c.Manifest.Schema > maxSchema {
-		return nil, fmt.Errorf("these settings were saved by a newer HardyOS (%s); update this server first", c.Manifest.Version)
+		return nil, fmt.Errorf("these settings were saved by a newer HardlineOS (%s); update this server first", c.Manifest.Version)
 	}
 	if c.Manifest.Users == 0 {
 		return nil, errors.New("the settings have no user accounts, so nobody could sign in after restoring them")

@@ -2,7 +2,7 @@ package ha
 
 // Failover history and alerts (docs/plans/make-ha.md, decision 484): the
 // leader that coordinated a recovery records it in its own database and
-// raises an alert; the history the desktop shows is every HardyOS
+// raises an alert; the history the desktop shows is every HardlineOS
 // member's, merged (leadership moves).
 
 import (
@@ -94,7 +94,7 @@ func (s *Service) LocalFailovers(ctx context.Context, limit int) ([]Failover, er
 	return out, rows.Err()
 }
 
-// Failovers merges every reachable HardyOS member's history (newest
+// Failovers merges every reachable HardlineOS member's history (newest
 // first, at most limit).
 func (s *Service) Failovers(ctx context.Context, limit int) ([]Failover, error) {
 	if limit <= 0 || limit > 500 {
@@ -222,7 +222,7 @@ func (s *Service) ApproveInstallsOnce(ctx context.Context) {
 			ack = append(ack, d.ID)
 			continue
 		}
-		actor := cluster.Actor{Kind: "system", Name: "HardyOS (Windows install finished)", Via: self.ID}
+		actor := cluster.Actor{Kind: "system", Name: "HardlineOS (Windows install finished)", Via: self.ID}
 		err = s.propose(ctx, cluster.CmdWorkloadSpec, stateSpec(w, p.Generation, h), actor)
 		s.auditOutcome("cluster.spec.install", "vm:"+d.ID, "the unattended install's own change of the settings, approved", err)
 		if err == nil {

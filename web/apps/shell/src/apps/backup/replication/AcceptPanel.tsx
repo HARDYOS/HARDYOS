@@ -46,7 +46,7 @@ export function AcceptPanel() {
         }
       >
         <p className="small muted" style={{ marginTop: 0 }}>
-          Another HardyOS server can keep its replicas here. They live in <span className="mono">&lt;pool&gt;/replicas</span>, read only, never mounted
+          Another HardlineOS server can keep its replicas here. They live in <span className="mono">&lt;pool&gt;/replicas</span>, read only, never mounted
           or shared, and a server can only add to its own (it can't delete them). Other servers connect to{" "}
           <span className="mono">
             {st.hostname}:{st.port}

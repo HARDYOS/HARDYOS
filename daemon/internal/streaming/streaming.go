@@ -1,5 +1,5 @@
 // Package streaming is hardyd's side of game streaming in a VM (decisions
-// 400-409, docs/plans/streaming.md): the Sunshine account HardyOS made
+// 400-409, docs/plans/streaming.md): the Sunshine account HardlineOS made
 // (sealed at rest) and a small client for Sunshine's API that pairs and
 // unpairs Moonlight devices.
 //
@@ -40,8 +40,8 @@ import (
 // KeyPurpose is the secretbox purpose of Sunshine passwords.
 const KeyPurpose = "vm-streaming"
 
-// ErrNoAccount: HardyOS has no Sunshine account for the VM.
-var ErrNoAccount = errors.New("HardyOS has no Sunshine account for this VM")
+// ErrNoAccount: HardlineOS has no Sunshine account for the VM.
+var ErrNoAccount = errors.New("HardlineOS has no Sunshine account for this VM")
 
 const passwordAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
 
@@ -170,8 +170,8 @@ type Client struct {
 // Client errors.
 var (
 	ErrUnreachable = errors.New("Sunshine isn't answering in the VM (is the VM running and Sunshine installed?)")
-	ErrPin         = errors.New("Sunshine's certificate isn't the one HardyOS made for this VM; nothing was sent")
-	ErrAuth        = errors.New("Sunshine refused HardyOS's account (was its password changed in the VM?)")
+	ErrPin         = errors.New("Sunshine's certificate isn't the one HardlineOS made for this VM; nothing was sent")
+	ErrAuth        = errors.New("Sunshine refused HardlineOS's account (was its password changed in the VM?)")
 )
 
 type pinError struct{}
@@ -342,7 +342,7 @@ func (c *Client) BasePort(ctx context.Context, t Target) (int, error) {
 // own port; the caller waits for it there.
 func (c *Client) SetBasePort(ctx context.Context, t Target, base int) error {
 	if _, ok := ports.StreamingSlotOfBase(base); !ok {
-		return errors.New("that isn't one of HardyOS's streaming port sets")
+		return errors.New("that isn't one of HardlineOS's streaming port sets")
 	}
 	cfg, err := c.config(ctx, t)
 	if err != nil {

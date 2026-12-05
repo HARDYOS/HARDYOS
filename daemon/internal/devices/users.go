@@ -11,7 +11,7 @@ import (
 )
 
 // hostHelpers keep GPU device files open on the server's behalf and are
-// stopped (and started again) by HardyOS itself while a GPU changes hands.
+// stopped (and started again) by HardlineOS itself while a GPU changes hands.
 var hostHelpers = map[string]string{"nvidia-persistenced": "nvidia-persistenced.service"}
 
 // gpuNodes are the device files that belong to the card in addr's slot.
@@ -44,7 +44,7 @@ func (h *Host) gpuNodes(addr string) []string {
 var appSliceRE = regexp.MustCompile(`hardyos-app-([^/]+)\.slice`)
 
 // deviceUsers lists processes that have one of the card's device files
-// open (HardyOS's own helpers aside).
+// open (HardlineOS's own helpers aside).
 func (h *Host) deviceUsers(addr string) []DeviceUser {
 	out := []DeviceUser{}
 	nodes := h.gpuNodes(addr)

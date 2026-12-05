@@ -39,9 +39,9 @@ func (s *Server) savePhotosSignIn(ctx context.Context, only bool) {
 	}
 }
 
-// signsInWithHardyOS reports whether an app's own sign-in is HardyOS's
+// signsInWithHardyOS reports whether an app's own sign-in is HardlineOS's
 // (review M5): Photos (Immich) when the last successful sync saw, from
-// Immich itself, sign-in with HardyOS working and Immich's own passwords
+// Immich itself, sign-in with HardlineOS working and Immich's own passwords
 // off, and the settings still ask for that. The settings alone aren't
 // enough; nothing seen, or anything unreadable, fails closed. Its sessions
 // start at sso.<base>, where outside needs a code, so it may be published
@@ -519,7 +519,7 @@ func (s *Server) noteRouter(ctx context.Context) {
 	_ = s.cfg.DB.SetSetting(context.WithoutCancel(ctx), settingRouterSeen, store.FormatTime(now))
 	if first {
 		s.adminNotice(ctx, "security.2fa", "Requests through the router's address",
-			"HardyOS saw a request from your router's own address: hairpin NAT, a port forward or a VPN/tunnel on the router. Such requests count as outside (two-factor sign-in). See Control Panel › Security.")
+			"HardlineOS saw a request from your router's own address: hairpin NAT, a port forward or a VPN/tunnel on the router. Such requests count as outside (two-factor sign-in). See Control Panel › Security.")
 		s.recordSystem(ctx, "auth.2fa.router_seen", "", "a request came from the router's own address")
 	}
 }

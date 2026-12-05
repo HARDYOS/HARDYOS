@@ -104,7 +104,7 @@ func (h *Host) plan(ctx context.Context, vm string, ds []Device, st *state, inv 
 			if display {
 				g := gpuAt(inv.GPUs, d.ID)
 				if g == nil {
-					add(d.ID, "%s isn't a graphics card HardyOS can hand over.", d.ID)
+					add(d.ID, "%s isn't a graphics card HardlineOS can hand over.", d.ID)
 					continue
 				}
 				it.gpu = g.Address

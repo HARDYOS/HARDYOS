@@ -836,7 +836,7 @@ func (s *Server) handleMailCertUpload(w http.ResponseWriter, r *http.Request, u 
 
 // ---- the person's own mailbox ----
 
-// accountOf is a domain account's name for a HardyOS user ("" for local
+// accountOf is a domain account's name for a HardlineOS user ("" for local
 // accounts).
 func accountOf(u *auth.User) string {
 	if u == nil || u.IdentitySource() != auth.SourceDomain {
@@ -874,7 +874,7 @@ func (s *Server) handleMailMe(w http.ResponseWriter, r *http.Request, u *auth.Us
 	}
 	acct := accountOf(u)
 	if acct == "" {
-		out.Reason = "Mailboxes belong to domain accounts; you're signed in with a HardyOS account."
+		out.Reason = "Mailboxes belong to domain accounts; you're signed in with a HardlineOS account."
 		writeJSON(w, http.StatusOK, out)
 		return
 	}

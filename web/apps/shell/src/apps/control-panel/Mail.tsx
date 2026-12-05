@@ -201,7 +201,7 @@ function SetupTab({ o }: { o: MailOverview }) {
                 <TextInput id={id} className="input mono" inputMode="numeric" value={Math.round((s.storageLimitMb ?? 0) / 1024)} onChange={(e) => edit({ storageLimitMb: (Number(e.target.value) || 0) * 1024 })} />
               )}
             </Field>
-            <Field label="Notifications from" hint="An address of its own, not anyone's mailbox, alias or group. HardyOS's alerts can be sent through this server from it (Control Panel › Notifications: “HardyOS Mail”)">
+            <Field label="Notifications from" hint="An address of its own, not anyone's mailbox, alias or group. HardlineOS's alerts can be sent through this server from it (Control Panel › Notifications: “HardlineOS Mail”)">
               {(id) => <TextInput id={id} className="input mono" value={s.notifyFrom ?? ""} placeholder="hardyos@example.net" onChange={(e) => edit({ notifyFrom: e.target.value.trim().toLowerCase() })} />}
             </Field>
           </div>
@@ -234,7 +234,7 @@ function SetupTab({ o }: { o: MailOverview }) {
             <Field label="Access key ID" hint="An IAM user allowed ses:SendRawEmail and the identity actions (docs/mail.md)">
               {(id) => <TextInput id={id} className="input mono" value={s.sesAccessKeyId ?? ""} onChange={(e) => edit({ sesAccessKeyId: e.target.value.trim() })} />}
             </Field>
-            <Field label="Secret access key" hint={o.sesSecretSet ? "Saved. Leave empty to keep it." : "Sealed; HardyOS derives the SMTP password from it"}>
+            <Field label="Secret access key" hint={o.sesSecretSet ? "Saved. Leave empty to keep it." : "Sealed; HardlineOS derives the SMTP password from it"}>
               {(id) => <TextInput id={id} type="password" autoComplete="off" value={sesSecret} placeholder={o.sesSecretSet ? "••••••••" : ""} onChange={(e) => setSesSecret(e.target.value)} />}
             </Field>
           </div>

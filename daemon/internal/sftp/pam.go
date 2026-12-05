@@ -54,7 +54,7 @@ func pamHelper(helper, op string, withPassword bool) string {
 	return args + helper + " pam-sftp " + op
 }
 
-// pamBlock is one of HardyOS's blocks. Jumps (default=N) count the lines
+// pamBlock is one of HardlineOS's blocks. Jumps (default=N) count the lines
 // after the condition, so each block is self-contained and never jumps
 // over an @include (whose length PAM decides).
 func pamBlock(kind string) []string { return pamBlockWith(kind, PAMHelper) }
@@ -101,11 +101,11 @@ func pamBlockWith(kind, helper string) []string {
 }
 
 // ErrPAMLayout: /etc/pam.d/sshd doesn't include common-auth,
-// common-account and common-session the way Debian's does, so HardyOS
+// common-account and common-session the way Debian's does, so HardlineOS
 // can't place its lines.
 var ErrPAMLayout = fmt.Errorf("the SSH server's PAM settings (%s) were changed by hand: they don't @include common-auth, common-account and common-session, so SFTP sign-in can't be added", PAMFile)
 
-// EditPAM takes HardyOS's blocks out of an sshd PAM file and, with on, puts
+// EditPAM takes HardlineOS's blocks out of an sshd PAM file and, with on, puts
 // them back in front of the common-auth, common-account and common-session
 // includes. A domain account in hardyos-sftp then signs in with an app
 // password hardyd accepts, or with its domain password where hardyd allows
@@ -197,12 +197,12 @@ func pamModule(l string) (typ, module string) {
 }
 
 // ErrPAMSession: something in sshd's session stack would run for a domain
-// account before HardyOS's session block takes over.
+// account before HardlineOS's session block takes over.
 type ErrPAMSession struct{ Msg string }
 
 func (e *ErrPAMSession) Error() string { return e.Msg }
 
-// CheckPAMSession checks an sshd PAM file that has HardyOS's blocks: no
+// CheckPAMSession checks an sshd PAM file that has HardlineOS's blocks: no
 // session line a domain account still reaches before the session block
 // (directly or through an @include) may use pam_systemd, and the block
 // must be there. read returns an included file's text (nil: not found).
@@ -212,7 +212,7 @@ func CheckPAMSession(text string, read func(name string) ([]byte, error)) error 
 	check = func(text, where string, depth int) error {
 		for _, l := range strings.Split(text, "\n") {
 			t := strings.TrimSpace(l)
-			// HardyOS's session block ends the part a domain account goes
+			// HardlineOS's session block ends the part a domain account goes
 			// through.
 			if depth == 0 && t == "session\t[success=ignore default=2]\t"+pamCond {
 				begun = true
@@ -234,7 +234,7 @@ func CheckPAMSession(text string, read func(name string) ([]byte, error)) error 
 			}
 			typ, mod := pamModule(t)
 			if typ == "session" && mod == "pam_systemd.so" {
-				return &ErrPAMSession{Msg: fmt.Sprintf("pam_systemd is in the SSH server's session stack (%s) ahead of HardyOS's lines; it would start a systemd user manager for domain accounts outside their SFTP view", where)}
+				return &ErrPAMSession{Msg: fmt.Sprintf("pam_systemd is in the SSH server's session stack (%s) ahead of HardlineOS's lines; it would start a systemd user manager for domain accounts outside their SFTP view", where)}
 			}
 		}
 		return nil
@@ -243,7 +243,7 @@ func CheckPAMSession(text string, read func(name string) ([]byte, error)) error 
 		return err
 	}
 	if !begun {
-		return &ErrPAMSession{Msg: "HardyOS's session lines are missing from " + PAMFile}
+		return &ErrPAMSession{Msg: "HardlineOS's session lines are missing from " + PAMFile}
 	}
 	return nil
 }

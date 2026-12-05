@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-// DefaultBinary is the restic HardyOS ships (a release binary pinned by its
+// DefaultBinary is the restic HardlineOS ships (a release binary pinned by its
 // SHA-256, installed by the image's 0160-restic hook; decision 160). Only
 // this path is ever run.
 const DefaultBinary = "/usr/lib/hardyos/restic"
@@ -602,7 +602,7 @@ func (s *Snapshot) Tag(key string) string {
 	return ""
 }
 
-// Snapshots lists HardyOS's snapshots in the repository.
+// Snapshots lists HardlineOS's snapshots in the repository.
 func (r *Restic) Snapshots(ctx context.Context, repo *Repo) ([]Snapshot, error) {
 	out, err := r.run(ctx, repo, call{args: []string{"snapshots", "--json", "--no-lock", "--tag", "hardyos"}})
 	if err != nil {

@@ -412,7 +412,7 @@ func (m *Manager) networkProblem(ctx context.Context, c *Config) string {
 // mapping the domain to its realm (without it, Kerberos asks DNS which realm
 // a host is in, walking up to the internet, and replication stalls whenever
 // the internet is down). The unit binds both over /etc; files in
-// /etc/netns/<namespace>/ do the same for commands HardyOS runs there.
+// /etc/netns/<namespace>/ do the same for commands HardlineOS runs there.
 func (m *Manager) writeResolv(c *Config) error {
 	var r strings.Builder
 	r.WriteString("# Written by HardyOS for the domain controller.\n")

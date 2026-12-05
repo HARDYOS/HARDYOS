@@ -15,7 +15,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/publish"
 )
 
-// Photos end to end against a fake Immich: the sign-in client HardyOS
+// Photos end to end against a fake Immich: the sign-in client HardlineOS
 // keeps for it (exact redirect URIs, secret sealed), Immich's
 // configuration, who may sign in, the machine learning setting, and SSO
 // going off again.
@@ -42,7 +42,7 @@ func TestPhotosSync(t *testing.T) {
 			{Name: "FAMILY", Share: "family", Access: "read"}}}
 	e.stub.mu.Unlock()
 
-	// Without Remote Access there's no sign-in with HardyOS: Immich keeps
+	// Without Remote Access there's no sign-in with HardlineOS: Immich keeps
 	// its passwords, and the status says why.
 	j, _ := e.submit(t, "POST", "/api/v1/photos/sync", nil)
 	if j["state"] != "succeeded" {
@@ -86,7 +86,7 @@ func TestPhotosSync(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Remote Access with a base domain: sign-in with HardyOS at sso.<base>.
+	// Remote Access with a base domain: sign-in with HardlineOS at sso.<base>.
 	e.submit(t, "POST", "/api/v1/remote/join", RemoteJoinRequest{ManagementURL: "https://vpn.hardynetworks.net", SetupKey: "A1B2C3D4-0000-1111-2222-333344445555"})
 	tok := testToken
 	if j, _ := e.submit(t, "PUT", "/api/v1/remote/publishing", RemotePublishingRequest{Enabled: true, BaseDomain: "home.example.net",
@@ -94,17 +94,17 @@ func TestPhotosSync(t *testing.T) {
 		t.Fatalf("publishing = %v", j)
 	}
 	// Its own sign-in only is refused until a sync saw, from Immich
-	// itself, sign-in with HardyOS working and Immich's passwords off
+	// itself, sign-in with HardlineOS working and Immich's passwords off
 	// (re-review M5).
 	var er ErrorResponse
 	if code := e.admin.do("PUT", "/api/v1/apps/immich/publish", PublishRequest{Mode: publish.ModePublic, Auth: publish.AuthNone, ConfirmOpen: true}, &er); code != 400 || er.Code != "signin_required" {
-		t.Fatalf("publish before a sync saw sign-in with HardyOS = %d %+v", code, er)
+		t.Fatalf("publish before a sync saw sign-in with HardlineOS = %d %+v", code, er)
 	}
 	if j, _ := e.submit(t, "POST", "/api/v1/photos/sync", nil); j["state"] != "succeeded" {
 		t.Fatalf("sync = %v", j)
 	}
 	if !e.server.signsInWithHardyOS(ctx, photos.AppID) {
-		t.Fatal("Immich's sign-in as the sync saw it isn't HardyOS's")
+		t.Fatal("Immich's sign-in as the sync saw it isn't HardlineOS's")
 	}
 	// Published for the phone app: public, its own sign-in only.
 	if j, _ := e.submit(t, "PUT", "/api/v1/apps/immich/publish", PublishRequest{Mode: publish.ModePublic, Auth: publish.AuthNone, ConfirmOpen: true}); j["state"] != "succeeded" {
@@ -145,7 +145,7 @@ func TestPhotosSync(t *testing.T) {
 		t.Fatal("client creation not audited")
 	}
 	// Everyone who may use Immich has an account holding their address
-	// before their first sign-in (HardyOS's own accounts: placeholders).
+	// before their first sign-in (HardlineOS's own accounts: placeholders).
 	imm.Mu.Lock()
 	var emails []string
 	for _, u := range imm.Users {
@@ -159,7 +159,7 @@ func TestPhotosSync(t *testing.T) {
 		t.Fatalf("account creation audit %v", a)
 	}
 
-	// Only people who may use Immich sign in to it with HardyOS.
+	// Only people who may use Immich sign in to it with HardlineOS.
 	kid, err := e.server.users.GetByName(ctx, "kid")
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +190,7 @@ func TestPhotosSync(t *testing.T) {
 		t.Fatal("the sign-in client stayed with SSO off")
 	}
 	if imm.Lookup("oauth.enabled") != false || imm.Lookup("passwordLogin.enabled") != true || imm.Lookup("oauth.clientSecret") != "" {
-		t.Fatal("Immich still signs in with HardyOS")
+		t.Fatal("Immich still signs in with HardlineOS")
 	}
 
 	// An API key to link an Immich set up earlier never shows up in a job.
@@ -201,8 +201,8 @@ func TestPhotosSync(t *testing.T) {
 	}
 }
 
-// An Immich HardyOS installed with new data that already has an
-// administrator HardyOS didn't make is an incident, not a link prompt.
+// An Immich HardlineOS installed with new data that already has an
+// administrator HardlineOS didn't make is an incident, not a link prompt.
 func TestPhotosUnexpectedAdmin(t *testing.T) {
 	e := newRemoteEnv(t)
 	imm := immichfake.New()

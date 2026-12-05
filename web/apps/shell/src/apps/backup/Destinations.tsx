@@ -265,7 +265,7 @@ export function TargetDialog({ target, onClose, onCreated }: { target: BackupTar
             )}
             <Toggle
               label="Connect to existing backups"
-              description="The bucket already holds HardyOS backups (from this server before a reinstall, or another one): enter the key from their recovery kit."
+              description="The bucket already holds HardlineOS backups (from this server before a reinstall, or another one): enter the key from their recovery kit."
               checked={existing}
               onChange={setExisting}
             />
@@ -330,7 +330,7 @@ export function KitDialog({ target, fresh, onClose }: { target: BackupTarget; fr
         <div className="bk-kit">
           <KeyIcon size={22} />
           <p>
-            The backups at <strong>{target.name}</strong> are encrypted with a key HardyOS made. The recovery kit holds it, with the bucket's address and how to restore onto
+            The backups at <strong>{target.name}</strong> are encrypted with a key HardlineOS made. The recovery kit holds it, with the bucket's address and how to restore onto
             a new server. <strong>Without it, a lost server's backups can't be opened by anyone.</strong>
           </p>
         </div>

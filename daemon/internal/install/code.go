@@ -73,14 +73,14 @@ func PublishCode(root, code string, gid int) error {
 	}
 	banner := fmt.Sprintf(`
   =====================================================
-   HardyOS installer
+   HardlineOS installer
 
    Open the address above in a browser on another
    computer and enter this code:  %s
   =====================================================
 
 `, code)
-	motd := fmt.Sprintf("\n  HardyOS installer: open https://<this server's address> in a browser\n  and enter the code %s\n\n", code)
+	motd := fmt.Sprintf("\n  HardlineOS installer: open https://<this server's address> in a browser\n  and enter the code %s\n\n", code)
 	for p, content := range map[string]string{
 		"/etc/issue.d/50-hardyos-installer.issue": banner, // read by agetty after /etc/issue
 		"/run/motd.d/50-hardyos-installer":        motd,

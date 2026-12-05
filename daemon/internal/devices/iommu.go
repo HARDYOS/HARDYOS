@@ -34,7 +34,7 @@ func (h *Host) EnableIOMMU(ctx context.Context) (*IOMMUResult, error) {
 	}
 	cfg, err := boot.LoadConfig(h.path(boot.ConfigPath))
 	if errors.Is(err, boot.ErrNoConfig) {
-		return nil, errors.New("the boot settings can only be changed on a system installed with the HardyOS installer")
+		return nil, errors.New("the boot settings can only be changed on a system installed with the HardlineOS installer")
 	}
 	if err != nil {
 		return nil, err

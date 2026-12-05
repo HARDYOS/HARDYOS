@@ -564,7 +564,7 @@ func (s *Service) auditOutcome(action, target, detail string, err error) {
 			via = " (via " + string(n.ID) + ")"
 		}
 	}
-	_ = s.Audit.Record(context.Background(), audit.Entry{Actor: "HardyOS HA" + via, Action: action, Target: target, Outcome: out, Detail: detail})
+	_ = s.Audit.Record(context.Background(), audit.Entry{Actor: "HardlineOS HA" + via, Action: action, Target: target, Outcome: out, Detail: detail})
 }
 
 // ActorFor is the cluster actor for a person using this node.

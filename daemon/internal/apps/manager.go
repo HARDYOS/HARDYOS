@@ -35,7 +35,7 @@ import (
 //	  compose.yaml              the compose file as packaged
 //	  compose.json              the checked, resolved compose file that runs
 //	  package.hardyapp          the package as installed (its bytes decide the source)
-//	  app.env                   HardyOS variables, settings and generated secrets (0600)
+//	  app.env                   HardlineOS variables, settings and generated secrets (0600)
 //	  state.json                ports, non-secret settings, dates
 //	  icon.svg / icon.png
 //	<mountpoint>/data/          ${HARDY_APP_DATA}: the only place apps can mount
@@ -61,12 +61,12 @@ var ErrNotInstalled = errors.New("that app isn't installed")
 // ErrNoEngine means apps haven't been set up on a pool yet.
 var ErrNoEngine = errors.New("apps aren't set up yet: install an app to choose the pool they live on")
 
-// reservedPorts are used by HardyOS itself or by services it runs.
+// reservedPorts are used by HardlineOS itself or by services it runs.
 var reservedPorts = map[int]bool{
 	1080: true, 2049: true, 3260: true, 3268: true, 3269: true, 5353: true, 8443: true,
 }
 
-// keptPort reports whether port p is kept from app id: HardyOS's own ports,
+// keptPort reports whether port p is kept from app id: HardlineOS's own ports,
 // except the fixed ports registered as that app's (internal/ports.OwnedBy).
 func keptPort(p int, id string) bool {
 	if reservedPorts[p] {
@@ -624,7 +624,7 @@ func summarize(cs []Container, engine bool) string {
 	}
 }
 
-// containers lists every HardyOS app container in one call.
+// containers lists every HardlineOS app container in one call.
 func (m *Manager) containers(ctx context.Context) map[string][]Container {
 	out, err := m.run(ctx, "docker", "ps", "-a", "--filter", "label=org.hardyos.app", "--format", "{{json .}}")
 	res := map[string][]Container{}
@@ -774,7 +774,7 @@ type PrepareResult struct {
 // files, and checks the resolved compose file against the policy.
 func (m *Manager) Prepare(ctx context.Context, a PrepareArgs) (*PrepareResult, error) {
 	if !m.Available() {
-		return nil, errors.New("this HardyOS build doesn't include Docker")
+		return nil, errors.New("this HardlineOS build doesn't include Docker")
 	}
 	pkg, err := ReadPackage(a.Package)
 	if err != nil {
@@ -1028,7 +1028,7 @@ func (m *Manager) prepare(ctx context.Context, pkg *Package, a PrepareArgs, reco
 	if err := resolved.check(mf, project, dataDir, ports, binds, src == SourceCatalog); err != nil {
 		return nil, err
 	}
-	// After the check: what HardyOS itself adds.
+	// After the check: what HardlineOS itself adds.
 	res.Warnings = appendNew(res.Warnings, resolved.adaptGPU(m.detectGPU(), m.sys, mf.Name)...)
 	resolved.setCgroupParent(SliceName(mf.ID))
 	if err := writeFileAtomic(filepath.Join(meta, resolvedFile), mustJSON(resolved), 0o600); err != nil {
@@ -1037,7 +1037,7 @@ func (m *Manager) prepare(ctx context.Context, pkg *Package, a PrepareArgs, reco
 
 	for _, f := range mf.Folders {
 		// Without an owner, folders belong to the app's own user, but only
-		// when HardyOS creates them: a container may have changed the owner
+		// when HardlineOS creates them: a container may have changed the owner
 		// since (a database does), and an update mustn't undo that.
 		own := dirOwner{UID: uid, GID: uid, OnlyIfNew: true}
 		if f.Owner != "" {
@@ -1303,7 +1303,7 @@ func (m *Manager) choosePorts(ctx context.Context, mf Manifest, asked, prev map[
 		case portreg.OwnedBy(pt.Default) == mf.ID && port != pt.Default:
 			p.addf("%s: %s's ports are fixed at %d (the router forwards to them)", pt.Label, mf.Name, pt.Default)
 		case keptPort(port, mf.ID):
-			p.addf("%s: port %d is kept for HardyOS", pt.Label, port)
+			p.addf("%s: port %d is kept for HardlineOS", pt.Label, port)
 		case used[key]:
 			p.addf("%s: port %d is already in use", pt.Label, port)
 		case mine[key]:

@@ -12,7 +12,7 @@ export function ReplicationPage() {
     <>
       <PageHeader
         title="Replication"
-        subtitle="Let another HardyOS server send its shared folders, apps and VMs here. To send this server's to another one, use the Backup app."
+        subtitle="Let another HardlineOS server send its shared folders, apps and VMs here. To send this server's to another one, use the Backup app."
       />
       <p className="small">
         <Button variant="ghost" size="sm" onClick={() => shell.openApp("os.hardy.backup", { tab: "replication" })}>

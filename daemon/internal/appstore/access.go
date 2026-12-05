@@ -17,7 +17,7 @@ const (
 	KindEveryone = "everyone"
 )
 
-// Principal may use an app: a HardyOS user ("alice"), a domain user
+// Principal may use an app: a HardlineOS user ("alice"), a domain user
 // ("HOME\alice"), a domain group ("HOME\Family") or everyone signed in.
 type Principal struct {
 	Kind string `json:"kind"`
@@ -56,7 +56,7 @@ func NormalizePrincipals(in []Principal) ([]Principal, error) {
 			}
 			n := strings.ToLower(p.Name)
 			if !localUserRE.MatchString(n) {
-				return nil, fmt.Errorf("%q isn't a HardyOS user name or a domain user written DOMAIN\\name", p.Name)
+				return nil, fmt.Errorf("%q isn't a HardlineOS user name or a domain user written DOMAIN\\name", p.Name)
 			}
 			p.Name = n
 		case KindGroup:
@@ -84,7 +84,7 @@ func NormalizePrincipals(in []Principal) ([]Principal, error) {
 
 // Who is a signed-in person, for access checks.
 type Who struct {
-	// Username: "alice" for a HardyOS account, "HOME\alice" for a domain one.
+	// Username: "alice" for a HardlineOS account, "HOME\alice" for a domain one.
 	Username string
 	// Groups the person is in, as "HOME\Family" (domain accounts only).
 	Groups []string
@@ -266,7 +266,7 @@ func ProxyPortUsable(p int, r ports.Range) bool {
 
 // AllocateProxyPort gives an app the lowest free port of the window proxy
 // range r (ports.AppProxy in production; skipping avoid, ports that turned
-// out to be taken, every fixed HardyOS port and every other registered
+// out to be taken, every fixed HardlineOS port and every other registered
 // range) and records it. Windows never leave the range, so they never take
 // the replication or the cluster port (decisions 371, 510).
 func (s *Store) AllocateProxyPort(ctx context.Context, appID string, r ports.Range, avoid map[int]bool) (int, error) {

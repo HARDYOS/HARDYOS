@@ -18,7 +18,7 @@ const useBootDisks = () =>
     retry: false,
   });
 
-/** The system pool: HardyOS itself, mirrored across the boot disks. */
+/** The system pool: HardlineOS itself, mirrored across the boot disks. */
 export function SystemPoolCard({ pool }: { pool: Pool }) {
   const qc = useQueryClient();
   const boot = useBootDisks();
@@ -49,7 +49,7 @@ export function SystemPoolCard({ pool }: { pool: Pool }) {
     >
       <div className="row row--between">
         <span className="small muted">
-          <span className="mono">{pool.name}</span> holds HardyOS itself on the boot disks. Updates manage what's on it; the disks are
+          <span className="mono">{pool.name}</span> holds HardlineOS itself on the boot disks. Updates manage what's on it; the disks are
           managed here.
         </span>
         <Badge tone={healthTone(pool.health)}>{pool.health.toLowerCase()}</Badge>
@@ -59,15 +59,15 @@ export function SystemPoolCard({ pool }: { pool: Pool }) {
         {bytes(pool.allocBytes)} used of {bytes(pool.sizeBytes)}
       </span>
 
-      {boot.isError && <span className="small muted">Boot disks can't be managed on this system (it wasn't installed with the HardyOS installer).</span>}
+      {boot.isError && <span className="small muted">Boot disks can't be managed on this system (it wasn't installed with the HardlineOS installer).</span>}
       {single && (
         <Alert tone="warn" title="Only one boot disk">
-          If it fails, HardyOS won't start until it's reinstalled. Add a second disk to mirror it; your data pools aren't affected either way.
+          If it fails, HardlineOS won't start until it's reinstalled. Add a second disk to mirror it; your data pools aren't affected either way.
         </Alert>
       )}
       {b && working.length < leaves.length && (
         <Alert tone="bad" title="A boot disk has failed">
-          HardyOS is still running from the other {working.length === 1 ? "disk" : "disks"}. Replace the failed one with a new disk of at least{" "}
+          HardlineOS is still running from the other {working.length === 1 ? "disk" : "disks"}. Replace the failed one with a new disk of at least{" "}
           {bytes(b.minBytes, 0)} to restore the mirror.
         </Alert>
       )}
@@ -142,7 +142,7 @@ export function SystemPoolCard({ pool }: { pool: Pool }) {
       {adding && b && (
         <DiskPickerDialog
           title="Add a boot disk"
-          description="The new disk is erased and becomes a copy of the boot disks, so HardyOS keeps running if one of them fails."
+          description="The new disk is erased and becomes a copy of the boot disks, so HardlineOS keeps running if one of them fails."
           disks={b.candidates}
           confirmLabel="Add"
           onPick={async (d) => {

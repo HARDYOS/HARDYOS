@@ -203,7 +203,7 @@ func TestDockerIntegration(t *testing.T) {
 	sim := &zfsSim{base: t.TempDir(), ds: map[string]bool{"tank": true}, real: sysexec.Exec{}}
 	m := &Manager{Runner: sim, Root: root, CatalogDir: t.TempDir()}
 	pkg := catalogPackage(t, "kincast")
-	// Shipped with HardyOS: root recognises the bytes as a catalog package.
+	// Shipped with HardlineOS: root recognises the bytes as a catalog package.
 	must(t, os.WriteFile(filepath.Join(m.CatalogDir, "kincast.hardyapp"), pkg, 0o644))
 
 	ports, err := m.SuggestPorts(ctx, []PortCheck{{Name: "WEB", Default: 18095}, {Name: "RTMP", Default: 11935}}, "")
@@ -257,7 +257,7 @@ func TestDockerIntegration(t *testing.T) {
 		t.Errorf("status: %+v", app)
 	}
 
-	// The app got its settings and HardyOS's variables; secrets were generated.
+	// The app got its settings and HardlineOS's variables; secrets were generated.
 	env := readEnv(t, sim, "kincast")
 	if env["TRANSCODE_RENDITIONS"] != "720,360" || env["HARDY_HOST"] != "127.0.0.1" || len(env["SESSION_SECRET"]) != 64 {
 		t.Errorf("env: %v", env)

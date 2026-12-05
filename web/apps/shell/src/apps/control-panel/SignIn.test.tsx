@@ -17,7 +17,7 @@ const presets = [
   {
     id: "netbird",
     name: "NetBird",
-    description: "Sign in to NetBird with HardyOS.",
+    description: "Sign in to NetBird with HardlineOS.",
     client: { name: "NetBird", kind: "confidential", firstParty: true, preset: "netbird", redirectUris: [nb + "/oauth2/callback"], postLogoutRedirectUris: [] },
     redirectFromApp: nb + "/oauth2/callback/",
     steps: [
@@ -72,7 +72,7 @@ describe("SignIn", () => {
     );
     expect(await screen.findByText(status.issuer)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /add app/i }));
-    expect(await screen.findByText("Sign in to NetBird with HardyOS.")).toBeTruthy();
+    expect(await screen.findByText("Sign in to NetBird with HardlineOS.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^add$/i }));
     await waitFor(() => expect(calls.map((c) => c.method + " " + c.path)).toContain("POST /oidc/clients"));
     expect((await screen.findAllByText("s3cret")).length).toBe(2); // the details and the NetBird step

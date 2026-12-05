@@ -154,7 +154,7 @@ func TestDomainAdminsGroupAPI(t *testing.T) {
 		t.Errorf("user = %d", code)
 	}
 
-	// A group with the name that HardyOS didn't make: say who's in it.
+	// A group with the name that HardlineOS didn't make: say who's in it.
 	var e ErrorResponse
 	if code := admin.do("POST", "/api/v1/domain/admins-group", map[string]any{}, &e); code != 409 || e.Code != "admins_group_exists" ||
 		!strings.Contains(e.Message, "mallory") {
@@ -192,7 +192,7 @@ func TestDomainAdminsGroupAPI(t *testing.T) {
 		t.Errorf("member of the recorded group = %d %+v", code, me)
 	}
 
-	// No group yet: HardyOS creates it.
+	// No group yet: HardlineOS creates it.
 	dc.mu.Lock()
 	dc.adminsSID, dc.groups = "", nil
 	dc.mu.Unlock()

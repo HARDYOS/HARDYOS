@@ -56,7 +56,7 @@ func (s *Server) shareLinkRoutes() {
 	pub.Register(m)
 }
 
-// whoFor is who files are read and written as for a HardyOS account.
+// whoFor is who files are read and written as for a HardlineOS account.
 func whoFor(u *auth.User) files.Who {
 	return files.Who{Principal: u.IdentityPrincipal(), Local: u.IdentitySource() == auth.SourceLocal, Admin: u.IsAdmin()}
 }

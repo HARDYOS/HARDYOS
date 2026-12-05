@@ -359,7 +359,7 @@ func (r *Root) StageContents(c *Contents) (*Staged, error) {
 	}
 	for _, f := range c.Files {
 		if !AllowedPath(f.Path) {
-			return nil, fmt.Errorf("the backup holds %s, which HardyOS never restores", f.Path)
+			return nil, fmt.Errorf("the backup holds %s, which HardlineOS never restores", f.Path)
 		}
 	}
 	pending := r.p(PendingDir)
