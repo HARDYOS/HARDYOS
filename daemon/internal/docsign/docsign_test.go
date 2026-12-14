@@ -335,3 +335,31 @@ func TestExternalTools(t *testing.T) {
 		t.Fatalf("openssl accepted changed content:\n%s", res)
 	}
 }
+
+func TestPDFSafeStrings(t *testing.T) {
+	if got := PDFSafe("Plain (ASCII) \\ text\n"); got != "Plain (ASCII) \\ text" {
+		t.Fatalf("ascii = %q", got)
+	}
+	// In UTF-16 these would put a ')' or '(' byte into the PDF string.
+	if got := PDFSafe("Zoë) /ByteRange [0 0 0 0] ("); strings.ContainsAny(got, "()") {
+		t.Fatalf("non-ascii = %q", got)
+	}
+	if got := PDFSafe("Zoë"); got != "Zoë" {
+		t.Fatalf("accents lost: %q", got)
+	}
+	// A reason that tries to write into the signature dictionary leaves a
+	// signature that still verifies.
+	a := testAuthority(t)
+	info, caPEM, _, _ := a.Cert(cade, true)
+	cert, _ := ParseCertPEM(info.CertPEM)
+	ca, _ := ParseCertPEM(caPEM)
+	out, err := SignPDF(Request{PDF: docsigntest.PDF(1), Cert: cert, CA: ca, Name: "Zoë", Reason: "ok é) /Contents <00> /X (", Time: time.Now(),
+		Signer: &RemoteSigner{Ctx: context.Background(), Pub: cert.PublicKey, Fn: func(_ context.Context, d []byte) ([]byte, error) { return a.SignDigest(cade.UserID, info.Serial, d) }}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := Verify(out, ca, nil)
+	if err != nil || !v.Unchanged || len(v.Signatures) != 1 || v.Signatures[0].Trust != TrustThisServer {
+		t.Fatalf("verify = %+v %v", v, err)
+	}
+}

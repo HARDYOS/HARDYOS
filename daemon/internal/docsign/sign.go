@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/digitorus/pdf"
 	"github.com/digitorus/pdfsign/revocation"
@@ -64,6 +66,41 @@ type Request struct {
 	StampPNG  []byte     // the visible stamp's image (with Placement)
 }
 
+// PDFSafe makes text safe for the signing library's PDF strings. It
+// escapes parentheses and backslashes only in ASCII text; text with other
+// characters is written as UTF-16 between parentheses unescaped, so any
+// character whose UTF-16 bytes include '(' ')' '\\' or a line break (ASCII
+// punctuation among accented letters, some CJK) could end the string and
+// write into the signature dictionary. Those become '?'; control
+// characters go.
+func PDFSafe(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, s)
+	ascii := true
+	for _, r := range s {
+		if r >= 0x80 {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return s
+	}
+	bad := func(b byte) bool { return b == '(' || b == ')' || b == '\\' || b == '\r' || b == '\n' }
+	return strings.Map(func(r rune) rune {
+		for _, u := range utf16.Encode([]rune{r}) {
+			if bad(byte(u>>8)) || bad(byte(u)) {
+				return '?'
+			}
+		}
+		return r
+	}, s)
+}
+
 // ErrNotPDF is returned for input that doesn't parse as a PDF.
 var ErrNotPDF = errors.New("this file isn't a PDF that can be signed")
 
@@ -105,7 +142,7 @@ func SignPDF(req Request) (out []byte, err error) {
 		Signature: sign.SignDataSignature{
 			CertType: sign.ApprovalSignature,
 			Info: sign.SignDataSignatureInfo{
-				Name: req.Name, Reason: req.Reason, Location: req.Location, ContactInfo: req.Contact, Date: req.Time,
+				Name: PDFSafe(req.Name), Reason: PDFSafe(req.Reason), Location: PDFSafe(req.Location), ContactInfo: PDFSafe(req.Contact), Date: req.Time,
 			},
 		},
 		Signer:            req.Signer,

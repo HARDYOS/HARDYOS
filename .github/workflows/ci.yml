@@ -42,6 +42,11 @@ jobs:
           sudo apt-get install -y -qq sqlite3 jq
           go test -c -o "$RUNNER_TEMP/nbstandby.test" ./internal/nbstandby
           sudo "$RUNNER_TEMP/nbstandby.test" -test.run TestVPSRootScript -test.v
+      - name: PDF signing checked by independent tools (poppler pdfsig, qpdf, openssl cms)
+        working-directory: daemon
+        run: |
+          sudo apt-get install -y -qq poppler-utils qpdf openssl
+          HARDYOS_PDF_TOOLS=1 go test ./internal/docsign -run TestExternalTools -v -count 1
       - name: build
         run: make build-daemon
 

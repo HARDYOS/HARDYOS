@@ -88,10 +88,24 @@ var Allowed = []string{
 	"var/lib/hardyos/tls/server.crt",
 	"var/lib/hardyos/tls/server.key",
 	"var/lib/hardyos/keys/", // *.key
-	"etc/ssh/ssh_host_",     // host keys
+	// The document signing CA and its list of issued certificates
+	// (decision 599), so a restored server's old signatures are still its
+	// own. People's signing keys aren't kept: a new certificate is issued
+	// at their next signing.
+	DocSignCAKey,
+	DocSignCACert,
+	DocSignState,
+	"etc/ssh/ssh_host_", // host keys
 	domainConfigPath,
 	domainArchivePath,
 }
+
+// The document signing CA's files (internal/docsign, in zfs.KeyDir/docsign).
+const (
+	DocSignCAKey  = "var/lib/hardyos/keys/docsign/ca.key"
+	DocSignCACert = "var/lib/hardyos/keys/docsign/ca.crt"
+	DocSignState  = "var/lib/hardyos/keys/docsign/state.json"
+)
 
 // The domain controller's files (see internal/domain).
 const (

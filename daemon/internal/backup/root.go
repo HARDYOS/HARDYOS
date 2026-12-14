@@ -104,6 +104,11 @@ func (r *Root) Collect(ctx context.Context, secrets bool) ([]File, error) {
 		}
 	}
 	if secrets {
+		for _, rel := range []string{DocSignCAKey, DocSignCACert, DocSignState} {
+			if err := add(rel); err != nil {
+				return nil, err
+			}
+		}
 		for _, glob := range []string{"var/lib/hardyos/keys/*.key", "etc/ssh/ssh_host_*"} {
 			matches, _ := filepath.Glob(r.p(glob))
 			sort.Strings(matches)
@@ -502,7 +507,14 @@ func (r *Root) ApplyPending(ctx context.Context) *Result {
 		if fi != nil {
 			mode = fi.Mode().Perm()
 		}
-		if err := writeAtomic(r.p(rel), b, mode); err != nil {
+		write := writeAtomic
+		if strings.HasPrefix(rel, "var/lib/hardyos/keys/docsign/") {
+			// Root's own 0700 folder, as the authority makes it.
+			write = func(path string, b []byte, _ os.FileMode) error {
+				return rootfile.WriteInRootDir(path, b, 0o600, 0o700)
+			}
+		}
+		if err := write(r.p(rel), b, mode); err != nil {
 			res.Notes = append(res.Notes, fmt.Sprintf("%s: %v", rel, err))
 			return nil
 		}

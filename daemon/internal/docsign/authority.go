@@ -360,7 +360,10 @@ func (a *Authority) Cert(id Identity, issue bool) (CertInfo, string, bool, error
 	if i, ok := current(st, id.UserID, now); ok {
 		c := st.Certs[i]
 		same := c.Username == id.Username && c.DisplayName == id.DisplayName && c.Server == id.Server
-		if !issue || (same && c.NotAfter.Sub(now) > RenewBefore) {
+		// After a settings restore the certificates are listed but people's
+		// keys aren't there (backups keep only the CA): a new one is issued.
+		_, kerr := os.Lstat(a.path(keyFile(c.Serial)))
+		if !issue || (same && kerr == nil && c.NotAfter.Sub(now) > RenewBefore) {
 			return c, certPEM(caCert.Raw), false, nil
 		}
 	}
