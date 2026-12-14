@@ -169,11 +169,14 @@ type Server struct {
 	windows windowRouter
 	links   *sharelinks.Store
 	uploads uploads
-	dav     davState
-	started time.Time
-	log     *slog.Logger
-	ips     *clientip.Resolver
-	oidc    *oidc.Provider
+	// pdfReauth: desktop sessions whose person re-authenticated to sign
+	// PDFs (decision 597).
+	pdfReauth pdfStepUps
+	dav       davState
+	started   time.Time
+	log       *slog.Logger
+	ips       *clientip.Resolver
+	oidc      *oidc.Provider
 	// pubLimiter slows down failed sign-ins from the internet (through the
 	// app gateway) in buckets of their own: decision 156.
 	pubLimiter *auth.DelayLimiter
@@ -356,6 +359,7 @@ func (s *Server) routes() {
 		s.oidcRoutes() // Control Panel > Sign-in (OIDC); the provider itself is routed in ServeHTTP
 		if _, ok := s.cfg.Files.(files.Service); ok {
 			s.fileRoutes()
+			s.pdfRoutes()
 			s.davRoutes() // WebDAV at /dav/, outside /api and the desktop session
 			s.officeRoutes()
 		}

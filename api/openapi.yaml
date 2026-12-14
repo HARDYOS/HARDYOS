@@ -8003,6 +8003,207 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
   #
+  /pdf/reauth:
+    post:
+      operationId: pdfReauth
+      summary: Confirm it's you before signing PDFs (password, or an authenticator or recovery code)
+      description: |
+        Lets this desktop session's person sign for 5 minutes (decision 597).
+        Wrong passwords count toward the account's re-auth limit; codes
+        toward the two-factor limits. Audited (`pdf.reauth`).
+      tags: [files]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PdfReauthRequest" }
+      responses:
+        "200":
+          description: Signing allowed until
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PdfReauthResult" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/Invalid" }
+  /pdf/signatures:
+    get:
+      operationId: listPdfSignatures
+      summary: Your saved signatures (only ever yours)
+      tags: [files]
+      responses:
+        "200":
+          description: Saved signatures
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PdfSavedSignatureList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      operationId: addPdfSignature
+      summary: Save a signature (a PNG up to 512 KB and 2000×2000; at most 20 each)
+      tags: [files]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PdfSignatureAddRequest" }
+      responses:
+        "201":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PdfSavedSignature" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /pdf/signatures/{id}/image:
+    get:
+      operationId: getPdfSignatureImage
+      summary: One of your saved signatures, as a PNG
+      tags: [files]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: The image
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /pdf/signatures/{id}:
+    delete:
+      operationId: deletePdfSignature
+      summary: Remove one of your saved signatures
+      tags: [files]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /pdf/sign:
+    post:
+      operationId: signPdf
+      summary: Sign a PDF you can read with your server certificate, with an optional visible stamp
+      description: |
+        Needs a re-authentication within the last 5 minutes (`/pdf/reauth`;
+        401 `reauth_required` otherwise). The visible stamp (your saved
+        signature or an image, with who signed, when and on which server)
+        and the detached PKCS#7 signature are made in one incremental
+        update, so the stamp is covered. hardyd-priv signs with your key,
+        which never leaves it (decision 596). Saved as a new file beside the
+        original ("name (signed).pdf") unless `saveAs` is `overwrite`, which
+        needs write access (snapshots keep the old copy). PDFs up to 64 MB.
+        Audited with the file's SHA-256 before and after.
+      tags: [files]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PdfSignRequest" }
+      responses:
+        "200":
+          description: Signed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PdfSignResult" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/Invalid" }
+        "422": { $ref: "#/components/responses/Failed" }
+  /pdf/verify:
+    get:
+      operationId: verifyPdf
+      summary: Check a PDF's signatures against this server's document signing CA
+      tags: [files]
+      parameters:
+        - { name: share, in: query, required: true, schema: { type: string } }
+        - { name: path, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: What the signatures say
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PdfVerification" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/Invalid" }
+        "422": { $ref: "#/components/responses/Failed" }
+  /pdf/certificate:
+    get:
+      operationId: myPdfCertificate
+      summary: Your document signing certificate (made when you first sign) and the server's CA
+      tags: [files]
+      responses:
+        "200":
+          description: Your certificate, if you have one
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PdfMyCertificate" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /pdf/certificates:
+    get:
+      operationId: listPdfCertificates
+      summary: Everyone's document signing certificates (admin)
+      tags: [users]
+      responses:
+        "200":
+          description: The newest certificate of each person
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PdfCertificateList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /pdf/certificates/{id}/revoke:
+    post:
+      operationId: revokePdfCertificate
+      summary: Revoke an account's signing certificate (admin; username typed to confirm)
+      description: Its key is deleted; files it signed before show the revocation. The next signing issues a new certificate. Audited.
+      tags: [users]
+      parameters:
+        - { name: id, in: path, required: true, description: the account's id, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PdfCertConfirm" }
+      responses:
+        "200":
+          description: What was revoked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PdfCertificateList" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /pdf/certificates/{id}/reissue:
+    post:
+      operationId: reissuePdfCertificate
+      summary: Revoke an account's signing certificate and issue a new one now (admin; username typed to confirm)
+      tags: [users]
+      parameters:
+        - { name: id, in: path, required: true, description: the account's id, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PdfCertConfirm" }
+      responses:
+        "200":
+          description: The new certificate
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PdfCertificateList" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   securitySchemes:
     session:
@@ -13651,3 +13852,130 @@ components:
         name: { type: string }
         state: { type: string }
         cluster: { type: boolean, description: "a cluster app (it opens wherever it runs)" }
+    PdfReauthRequest:
+      type: object
+      properties:
+        password: { type: string }
+        code: { type: string, description: "an authenticator or recovery code (two-factor sign-in on)" }
+    PdfReauthResult:
+      type: object
+      required: [until]
+      properties:
+        until: { type: string, format: date-time }
+    PdfSavedSignature:
+      type: object
+      required: [id, name, kind, width, height, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        kind: { type: string, enum: [drawn, typed, image] }
+        width: { type: integer }
+        height: { type: integer }
+        createdAt: { type: string, format: date-time }
+    PdfSavedSignatureList:
+      type: object
+      required: [signatures]
+      properties:
+        signatures: { type: array, items: { $ref: "#/components/schemas/PdfSavedSignature" } }
+    PdfSignatureAddRequest:
+      type: object
+      required: [name, kind, image]
+      properties:
+        name: { type: string, maxLength: 60 }
+        kind: { type: string, enum: [drawn, typed, image] }
+        image: { type: string, description: "PNG, base64 (a data: URL prefix is allowed)" }
+    PdfPlacement:
+      type: object
+      required: [page, x, y, width, height]
+      description: In PDF points on a 1-based page, origin bottom left
+      properties:
+        page: { type: integer }
+        x: { type: number }
+        y: { type: number }
+        width: { type: number }
+        height: { type: number }
+    PdfSignRequest:
+      type: object
+      required: [share, path]
+      properties:
+        share: { type: string }
+        path: { type: string }
+        placement: { $ref: "#/components/schemas/PdfPlacement" }
+        signatureId: { type: integer, format: int64, description: one of your saved signatures }
+        image: { type: string, description: "a PNG (base64) for this signing only" }
+        reason: { type: string }
+        location: { type: string }
+        saveAs: { type: string, enum: [new, overwrite], description: "new (default): beside the original" }
+        name: { type: string, description: "the new file's name (saveAs new), a single name ending in .pdf" }
+    PdfSignResult:
+      type: object
+      required: [share, path, sha256, serial, signedAt]
+      properties:
+        share: { type: string }
+        path: { type: string }
+        entry: { $ref: "#/components/schemas/FileEntry" }
+        sha256: { type: string }
+        serial: { type: string }
+        signedAt: { type: string, format: date-time }
+    PdfSignatureInfo:
+      type: object
+      required: [name, issuer, serial, intact, wholeFile, trust]
+      properties:
+        name: { type: string }
+        username: { type: string }
+        server: { type: string }
+        issuer: { type: string }
+        serial: { type: string }
+        signedAt: { type: string, format: date-time }
+        reason: { type: string }
+        location: { type: string }
+        intact: { type: boolean, description: the signature matches the bytes it covers }
+        wholeFile: { type: boolean, description: it covers the file to its end }
+        trust: { type: string, enum: [this_server, revoked, other, invalid] }
+        revokedAt: { type: string, format: date-time }
+        problem: { type: string }
+    PdfVerification:
+      type: object
+      required: [signed, signatures, unchanged, server]
+      properties:
+        signed: { type: boolean }
+        signatures: { type: array, items: { $ref: "#/components/schemas/PdfSignatureInfo" } }
+        unchanged: { type: boolean, description: the last signature is intact and covers the whole file }
+        server: { type: string }
+    PdfCertificate:
+      type: object
+      required: [userId, username, displayName, serial, notBefore, notAfter, state]
+      properties:
+        userId: { type: integer, format: int64 }
+        username: { type: string }
+        displayName: { type: string }
+        serial: { type: string }
+        notBefore: { type: string, format: date-time }
+        notAfter: { type: string, format: date-time }
+        revokedAt: { type: string, format: date-time }
+        revokedBy: { type: string }
+        state: { type: string, enum: [active, revoked, expired, replaced] }
+    PdfCA:
+      type: object
+      required: [subject, sha256, notAfter, certificate]
+      properties:
+        subject: { type: string }
+        sha256: { type: string }
+        notAfter: { type: string, format: date-time }
+        certificate: { type: string, description: PEM }
+    PdfMyCertificate:
+      type: object
+      properties:
+        certificate: { $ref: "#/components/schemas/PdfCertificate" }
+        ca: { $ref: "#/components/schemas/PdfCA" }
+    PdfCertificateList:
+      type: object
+      required: [certificates]
+      properties:
+        ca: { $ref: "#/components/schemas/PdfCA" }
+        certificates: { type: array, items: { $ref: "#/components/schemas/PdfCertificate" } }
+    PdfCertConfirm:
+      type: object
+      required: [confirm]
+      properties:
+        confirm: { type: string, description: the account's username }
