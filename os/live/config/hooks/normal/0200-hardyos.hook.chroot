@@ -60,6 +60,15 @@ if ! getent passwd hardyos-vmail >/dev/null; then
 fi
 adduser _rspamd redis >/dev/null 2>&1 || true
 
+# S3 storage: RustFS's account (its unit is started by hardyd-priv only).
+if ! getent group hardyos-s3 >/dev/null; then
+  addgroup --system hardyos-s3
+fi
+if ! getent passwd hardyos-s3 >/dev/null; then
+  adduser --system --ingroup hardyos-s3 --home /nonexistent --no-create-home \
+    --shell /usr/sbin/nologin --gecos "HardlineOS S3 storage (RustFS)" hardyos-s3
+fi
+
 # Docker stays off at boot: its data lives on a pool (not the boot
 # environment), so hardyd-priv starts it once that pool is mounted.
 systemctl disable docker.service docker.socket containerd.service >/dev/null 2>&1 || true

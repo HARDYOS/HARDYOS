@@ -1,0 +1,37 @@
+#!/bin/sh
+# S3 storage: RustFS, the official release pinned by version and SHA-256
+# (decision 580), installed as /usr/lib/hardyos/rustfs. hardyd-priv starts
+# it only through its own unit (hardyos-rustfs.service, user hardyos-s3)
+# once S3 storage is turned on.
+#
+# Why the release binary (like restic, 0160) and not a Docker app: RustFS
+# is one static file (musl) with no dependencies; it must see exactly one
+# folder of one dataset, run as its own user under systemd's sandbox, and
+# be up before any app; a container would add Docker, a bind of the pool
+# and another network hop for nothing. CI installs exactly this binary with
+# scripts/install-rustfs.sh (the same pin) and tests it.
+#
+# To move to a newer RustFS: change RUSTFS_VERSION and the hashes below
+# (from the release's SHA256SUMS), the same pin in scripts/install-rustfs.sh
+# and RustFSVersion in daemon/internal/api/handlers_s3.go, after checking
+# the admin API HardlineOS uses (daemon/internal/s3/client.go) in CI.
+set -e
+
+RUSTFS_VERSION=1.0.7
+arch=$(dpkg --print-architecture)
+case "$arch" in
+  amd64) a=x86_64 sum=c90a40ba8cdc1468c71029a4d65fdd13449720183d3a8e00bc61ab09fcd448a5 ;;
+  arm64) a=aarch64 sum=e2c6d45105dd05df2f35547fbebfacf40dfba6ec4f8c31b86e30934faea79e76 ;;
+  *) echo "ERROR: no pinned RustFS for $arch" >&2; exit 1 ;;
+esac
+
+file="rustfs-linux-${a}-musl-v${RUSTFS_VERSION}.zip"
+tmp=$(mktemp -d)
+curl -fsSL --retry 3 -o "$tmp/$file" "https://github.com/rustfs/rustfs/releases/download/${RUSTFS_VERSION}/${file}"
+echo "$sum  $tmp/$file" | sha256sum -c -
+unzip -q -o -j "$tmp/$file" rustfs -d "$tmp"
+install -D -o root -g root -m 0755 "$tmp/rustfs" /usr/lib/hardyos/rustfs
+rm -rf "$tmp"
+
+/usr/lib/hardyos/rustfs --version | head -1
+echo "RustFS $RUSTFS_VERSION installed at /usr/lib/hardyos/rustfs"

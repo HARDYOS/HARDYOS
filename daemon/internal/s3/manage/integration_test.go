@@ -255,7 +255,8 @@ func (g *rig) list(c s3.Creds, bucket string) error {
 func (g *rig) awsRun(c s3.Creds, args ...string) error {
 	cmd := exec.Command(g.aws, append([]string{"--endpoint-url", "http://" + s3.InternalAddr, "--region", s3.Region}, args...)...)
 	cmd.Env = append(os.Environ(), "AWS_ACCESS_KEY_ID="+c.AccessKey, "AWS_SECRET_ACCESS_KEY="+c.SecretKey, "AWS_MAX_ATTEMPTS=1",
-		"AWS_EC2_METADATA_DISABLED=true", "AWS_CONFIG_FILE=/dev/null", "AWS_SHARED_CREDENTIALS_FILE=/dev/null")
+		"AWS_EC2_METADATA_DISABLED=true", "AWS_CONFIG_FILE=/dev/null", "AWS_SHARED_CREDENTIALS_FILE=/dev/null",
+		"AWS_REQUEST_CHECKSUM_CALCULATION=when_required", "AWS_RESPONSE_CHECKSUM_VALIDATION=when_required")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("aws %s: %v: %s", strings.Join(args[:2], " "), err, strings.TrimSpace(string(out)))

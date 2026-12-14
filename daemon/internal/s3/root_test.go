@@ -21,6 +21,7 @@ func testRoot(t *testing.T) (*Root, *sysexec.Fake, string) {
 		Runner:    f,
 		StateFile: filepath.Join(dir, "state", "s3.json"),
 		RunDir:    filepath.Join(dir, "run"),
+		DropInDir: filepath.Join(dir, "unit.d"),
 		Write: func(p string, b []byte, m os.FileMode) error {
 			_ = os.MkdirAll(filepath.Dir(p), 0o700)
 			return os.WriteFile(p, b, m)
@@ -62,6 +63,10 @@ func TestRootApplyMakesDatasetAndStarts(t *testing.T) {
 		if err != nil || fi.Mode().Perm() != 0o600 {
 			t.Fatalf("%s: %v %v", n, fi, err)
 		}
+	}
+	di, _ := os.ReadFile(filepath.Join(dir, "unit.d", "hardyos-volume.conf"))
+	if !strings.Contains(string(di), "BindPaths=/mnt/tank/s3/data\n") {
+		t.Fatalf("drop-in: %s", di)
 	}
 	lines := strings.Join(f.Lines(), "\n")
 	if !strings.Contains(lines, "zfs create -o org.hardyos:s3=1 -o devices=off -o setuid=off -o exec=off") || !strings.Contains(lines, "systemctl restart hardyos-rustfs.service") {

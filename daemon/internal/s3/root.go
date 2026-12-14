@@ -140,6 +140,8 @@ type Root struct {
 	StateFile string
 	// RunDir replaces RunDir (tests).
 	RunDir string
+	// DropInDir replaces the unit's runtime drop-in folder (tests).
+	DropInDir string
 	// Hooks for tests; the defaults are the real ones.
 	Write      func(path string, data []byte, mode os.FileMode) error
 	LookupUser func(name string) (uid, gid int, err error)
@@ -314,6 +316,23 @@ func (r *Root) prepare(mp string, uid, gid int) error {
 	return nil
 }
 
+// mountpointRE: a mountpoint systemd's unit settings take as written.
+var mountpointRE = regexp.MustCompile(`^/[A-Za-z0-9._/-]{1,200}$`)
+
+func (r *Root) dropInDir() string {
+	if r.DropInDir != "" {
+		return r.DropInDir
+	}
+	return "/run/systemd/system/" + Unit + ".d"
+}
+
+// DropIn is the unit's runtime drop-in: RustFS's /mnt is an empty
+// read-only tmpfs (the unit's TemporaryFileSystem) with only its own
+// volume bound in, writable (decision 580).
+func DropIn(mp string) string {
+	return "# Written by hardyd-priv (S3 storage); changes are replaced.\n[Service]\nBindPaths=" + filepath.Join(mp, DataDir) + "\n"
+}
+
 // Env renders rustfs.env: no secrets (they're systemd credentials).
 func Env(mp string, domains []string) string {
 	var b strings.Builder
@@ -364,13 +383,29 @@ func (r *Root) apply(ctx context.Context, a ApplyArgs) error {
 	if err := r.prepare(mp, uid, gid); err != nil {
 		return fmt.Errorf("preparing %s: %w", mp, err)
 	}
+	if !mountpointRE.MatchString(mp) {
+		return fmt.Errorf("the dataset's mountpoint %q can't be given to RustFS's unit", mp)
+	}
+	dropIn := filepath.Join(r.dropInDir(), "hardyos-volume.conf")
+	unitChanged := false
+	if old, err := os.ReadFile(dropIn); err != nil || string(old) != DropIn(mp) {
+		if err := r.write(dropIn, []byte(DropIn(mp)), 0o644); err != nil {
+			return fmt.Errorf("writing %s: %w", dropIn, err)
+		}
+		unitChanged = true
+	}
+	if unitChanged {
+		if _, err := r.run(ctx, "systemctl", "daemon-reload"); err != nil {
+			return err
+		}
+	}
 	dir := r.runDir()
 	files := map[string][]byte{
 		filepath.Join(dir, "rustfs.env"):  []byte(Env(mp, a.Domains)),
 		filepath.Join(dir, "root-access"): []byte(a.Root.AccessKey),
 		filepath.Join(dir, "root-secret"): []byte(a.Root.SecretKey),
 	}
-	changed := false
+	changed := unitChanged
 	for p, data := range files {
 		if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, data) {
 			continue
@@ -400,6 +435,7 @@ func (r *Root) Stop(ctx context.Context) error {
 			r.log().Warn("s3: removing", "file", f, "err", err)
 		}
 	}
+	_ = os.Remove(filepath.Join(r.dropInDir(), "hardyos-volume.conf"))
 	if err := os.Remove(r.stateFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}

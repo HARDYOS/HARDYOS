@@ -1,0 +1,66 @@
+[Unit]
+Description=HardlineOS S3 storage (RustFS)
+Documentation=https://github.com/HARDYOS/HARDYOS
+# Started and kept running by hardyd-priv once S3 storage is turned on and
+# its pool is mounted (s3.apply, decisions 580-581); never enabled directly,
+# so it never starts on an empty folder where the pool belongs. hardyd-priv
+# writes /run/hardyos-s3: rustfs.env (no secrets) and the root account as
+# two credential files, which only root reads and systemd hands over.
+After=network-online.target hardyd-priv.service zfs-mount.service
+Wants=network-online.target
+ConditionPathExists=/run/hardyos-s3/rustfs.env
+
+[Service]
+Type=simple
+User=hardyos-s3
+Group=hardyos-s3
+EnvironmentFile=/run/hardyos-s3/rustfs.env
+LoadCredential=root-access:/run/hardyos-s3/root-access
+LoadCredential=root-secret:/run/hardyos-s3/root-secret
+Environment=RUSTFS_ACCESS_KEY_FILE=%d/root-access
+Environment=RUSTFS_SECRET_KEY_FILE=%d/root-secret
+ExecStart=/usr/lib/hardyos/rustfs server
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=1048576
+TimeoutStopSec=60s
+
+# Sandboxing: RustFS sees its own volume (<pool>/s3/data, read-write by
+# its user, from rustfs.env) and nothing else of the pools; loopback only.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @swap @reboot @raw-io @module @obsolete @cpu-emulation @debug
+UMask=0077
+# The pools are mounted under /mnt: RustFS sees an empty, read-only /mnt
+# with only its own volume bound in, writable (hardyd-priv's drop-in
+# /run/systemd/system/hardyos-rustfs.service.d/hardyos-volume.conf names
+# it). Nothing else of the pools, shared folders or apps is visible.
+TemporaryFileSystem=/mnt:ro
+InaccessiblePaths=-/var/lib/hardyos -/etc/hardyos -/root -/media -/srv
+
+[Install]
+WantedBy=multi-user.target
