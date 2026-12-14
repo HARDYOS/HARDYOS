@@ -1,9 +1,7 @@
 package manage
 
 import (
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/hardyos/hardyos/daemon/internal/s3"
 )
@@ -48,9 +46,3 @@ func TestGrantsFor(t *testing.T) {
 	}
 }
 
-func TestListAllMyBucketsXML(t *testing.T) {
-	x := string(ListAllMyBucketsXML("alice", []Bucket{{Name: "abc", Created: time.Unix(0, 0)}}))
-	if !strings.Contains(x, "<Name>abc</Name>") || !strings.Contains(x, "<ID>alice</ID>") {
-		t.Fatal(x)
-	}
-}

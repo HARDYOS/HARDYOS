@@ -40,13 +40,14 @@ const (
 	OfficeLabel = "office"
 	PhotosLabel = "photos"
 	MailLabel   = "mail"
+	S3Label     = "s3"
 )
 
 // Reserved reports whether label is one of HardlineOS's own names (the
 // desktop's is reserved too, by the caller).
 func Reserved(label string) bool {
 	switch label {
-	case SSOLabel, FilesLabel, OfficeLabel, PhotosLabel, MailLabel:
+	case SSOLabel, FilesLabel, OfficeLabel, PhotosLabel, MailLabel, S3Label:
 		return true
 	}
 	return false

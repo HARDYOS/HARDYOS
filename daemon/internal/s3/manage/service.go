@@ -1,7 +1,6 @@
 package manage
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -733,7 +732,7 @@ func (s *Service) CreateKey(ctx context.Context, uid int64, name string, expires
 	if expires != nil {
 		exp = expires.UTC()
 	}
-	if err := root.AddServiceAccount(ctx, s3.IAMUser(uid), c, name, exp); err != nil {
+	if err := root.AddServiceAccount(ctx, s3.IAMUser(uid), c, "", exp); err != nil { // the name stays in hardyd (RustFS allows ASCII only)
 		return nil, s3.Creds{}, err
 	}
 	k := Key{AccessKey: c.AccessKey, UserID: uid, Name: name, Created: s.now().UTC()}
@@ -921,6 +920,20 @@ func (s *Service) Sync(ctx context.Context, uid int64) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, err := s.Store.User(ctx, uid); errors.Is(err, sql.ErrNoRows) {
+		// No record any more (deleted, or purged when the name passed to
+		// another directory object): its IAM user and every access key
+		// under it go now, not at the next reconcile.
+		root, err := s.root(ctx)
+		if err != nil {
+			return err
+		}
+		if err := root.RemoveUser(ctx, s3.IAMUser(uid)); err != nil && !notFound(err) {
+			return err
+		}
+		_ = root.RemovePolicy(ctx, s3.PolicyName(uid))
+		delete(s.applied, uid)
+	}
 	return s.syncAllLocked(ctx)
 }
 
@@ -1297,53 +1310,6 @@ func principalOf(a Account) string {
 		return a.Principal
 	}
 	return a.Username
-}
-
-// ListBucketsFor answers ListBuckets for an access key's owner (hardyd's
-// S3 front, decision 584): only the buckets that person may use. ok is
-// false when the key isn't one of an active account's.
-func (s *Service) ListBucketsFor(ctx context.Context, access string) ([]Bucket, bool, error) {
-	uid, err := s.Store.KeyOwner(ctx, access)
-	if err != nil || uid == 0 {
-		return nil, false, err
-	}
-	accts, err := s.accountsByID(ctx)
-	if err != nil {
-		return nil, false, err
-	}
-	a, ok := accts[uid]
-	if !ok || !a.Active {
-		return nil, false, nil
-	}
-	all, err := s.Store.Buckets(ctx)
-	if err != nil {
-		return nil, false, err
-	}
-	var out []Bucket
-	for _, g := range GrantsFor(a, all) {
-		for _, b := range all {
-			if b.Name == g.Bucket {
-				out = append(out, b)
-			}
-		}
-	}
-	return out, true, nil
-}
-
-// ListAllMyBucketsXML renders a ListBuckets answer.
-func ListAllMyBucketsXML(owner string, buckets []Bucket) []byte {
-	var b bytes.Buffer
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
-	b.WriteString(`<ListAllMyBucketsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Owner><ID>`)
-	b.WriteString(s3.XMLEscape(owner))
-	b.WriteString(`</ID><DisplayName>`)
-	b.WriteString(s3.XMLEscape(owner))
-	b.WriteString(`</DisplayName></Owner><Buckets>`)
-	for _, bk := range buckets {
-		b.WriteString(`<Bucket><Name>` + s3.XMLEscape(bk.Name) + `</Name><CreationDate>` + bk.Created.UTC().Format("2006-01-02T15:04:05.000Z") + `</CreationDate></Bucket>`)
-	}
-	b.WriteString(`</Buckets></ListAllMyBucketsResult>`)
-	return b.Bytes()
 }
 
 // ---- health and alerts ---------------------------------------------------

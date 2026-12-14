@@ -673,7 +673,7 @@ func (c *Client) SetVersioning(ctx context.Context, bucket string, on bool) erro
 
 // Ready reports whether RustFS answers (its health endpoint).
 func (c *Client) Ready(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.Endpoint, "/")+"/health", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.Endpoint, "/")+"/health/ready", nil)
 	if err != nil {
 		return err
 	}

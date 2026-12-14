@@ -35,6 +35,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/priv"
 	"github.com/hardyos/hardyos/daemon/internal/publish"
 	"github.com/hardyos/hardyos/daemon/internal/replication"
+	manage3 "github.com/hardyos/hardyos/daemon/internal/s3/manage"
 	"github.com/hardyos/hardyos/daemon/internal/secretbox"
 	"github.com/hardyos/hardyos/daemon/internal/sharelinks"
 	"github.com/hardyos/hardyos/daemon/internal/storage"
@@ -146,6 +147,10 @@ type Config struct {
 	// StreamingClient replaces the client for Sunshine's API in game
 	// streaming VMs (tests).
 	StreamingClient *streaming.Client
+
+	// S3Endpoint replaces RustFS's address, http://127.0.0.1:44701 (tests,
+	// the S3 integration job).
+	S3Endpoint string
 }
 
 // Server is hardyd's HTTP handler.
@@ -207,6 +212,11 @@ type Server struct {
 	pkOpts *auth.LoginLimiter
 	// inside knows this server's LAN networks and router (inside.go).
 	inside insideNets
+	// s3 is S3 storage (decisions 580-589); nil on the live ISO and
+	// without the root helper. s3run its uploads, gone domain accounts
+	// and the endpoint.
+	s3    *manage3.Service
+	s3run s3State
 }
 
 // New builds the API server and registers its routes.
@@ -280,6 +290,7 @@ func New(cfg Config) *Server {
 	if cfg.DB != nil && cfg.Installer == nil {
 		s.office = s.newOffice()
 	}
+	s.newS3()
 	s.routes()
 	return s
 }
@@ -346,6 +357,7 @@ func (s *Server) routes() {
 			s.deviceRoutes()
 			s.replicationRoutes()
 			s.clusterHARoutes()
+			s.s3Routes()
 		}
 		if s.cfg.Backups != nil {
 			s.backupRoutes()

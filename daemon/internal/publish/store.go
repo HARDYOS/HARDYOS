@@ -67,6 +67,15 @@ const FilesLabel = "files"
 // is directly under the base domain; the gateway serves nothing else there.
 const MailKey = "mail"
 
+// S3Key is S3 storage's endpoint (s3.<base>, decision 584): public with
+// nothing in front, because S3 clients sign every request themselves;
+// hardyd passes on only signed requests. Published while S3 storage is on
+// and an administrator turned publishing on.
+const S3Key = "s3"
+
+// S3Label is its name under the base domain.
+const S3Label = "s3"
+
 // AppKey is an app's row key.
 func AppKey(id string) string { return "app:" + id }
 
@@ -181,7 +190,7 @@ func (s Settings) Validate() error {
 		return errors.New("the desktop's name is letters, digits and dashes (like nas)")
 	}
 	switch s.DesktopName {
-	case SSOLabel, FilesLabel, "office", "photos", "mail":
+	case SSOLabel, FilesLabel, "office", "photos", "mail", S3Label:
 		// HardlineOS's own names (hostnames.Reserved, decision 456).
 		return errors.New(s.DesktopName + " is HardlineOS's own name under the base domain: choose another for the desktop")
 	}
@@ -369,7 +378,7 @@ func (st *Store) rows(ctx context.Context) (map[string]*row, error) {
 
 // resolve fills in what an unset choice means for key.
 func resolve(key string, r *row, s Settings) ServiceConfig {
-	if key == SSOKey || key == FilesKey || key == MailKey {
+	if key == SSOKey || key == FilesKey || key == MailKey || key == S3Key {
 		return ServiceConfig{Mode: ModePublic, Auth: AuthNone, Groups: []string{}, Default: true}
 	}
 	c := ServiceConfig{HardyOSSignIn: true}

@@ -501,6 +501,10 @@ func (h *hostRuntime) serve(w http.ResponseWriter, r *http.Request) bool {
 	case hostnames.OfficeLabel:
 		h.serveOffice(w, r)
 		return true
+	case hostnames.S3Label:
+		// S3 storage on the home network by its name (decision 584).
+		s.serveS3Front(w, r, false)
+		return true
 	case hostnames.MailLabel:
 		if mailPublicPath(r.URL.Path) {
 			r2 := r.Clone(r.Context())

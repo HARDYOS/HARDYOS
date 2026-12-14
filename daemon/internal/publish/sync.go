@@ -56,6 +56,8 @@ type Inputs struct {
 	// MailHost is the mail server's name while it's on (published when it
 	// is directly under the base domain).
 	MailHost string
+	// S3: S3 storage is on and published (s3.<base>).
+	S3 bool
 	// ClusterID is the cluster this server is in ("" when none), and
 	// ClusterApps every cluster app's id wherever it runs (nil: unknown).
 	ClusterID   string
@@ -182,7 +184,7 @@ func (p *Publisher) Items(ctx context.Context, in Inputs) ([]Item, error) {
 		return nil, err
 	}
 	var out []Item
-	for _, w := range p.plan(s, rows, in.Apps, in.ShareLinks, p.ssoReady(ctx, s), in.MailHost) {
+	for _, w := range p.plan(s, rows, in.Apps, in.ShareLinks, p.ssoReady(ctx, s), in.MailHost, in.S3) {
 		out = append(out, w.item)
 	}
 	return out, nil
@@ -206,7 +208,7 @@ const ssoNotReady = "HardlineOS sign-in's issuer isn't https://sso.<base domain>
 
 // plan lists the desktop and every app with what the settings ask for
 // (without the NetBird-side parts of the requests).
-func (p *Publisher) plan(s Settings, rows map[string]*row, apps []App, shareLinks, ssoReady bool, mailHost string) []want {
+func (p *Publisher) plan(s Settings, rows map[string]*row, apps []App, shareLinks, ssoReady bool, mailHost string, s3 bool) []want {
 	mk := func(key, label, name string) want {
 		r := rows[key]
 		it := Item{Key: key, Label: label, Name: name, Config: resolve(key, r, s)}
@@ -232,6 +234,9 @@ func (p *Publisher) plan(s Settings, rows map[string]*row, apps []App, shareLink
 	if label, ok := MailLabel(mailHost, s.BaseDomain); ok {
 		out = append(out, mk(MailKey, label, "Mail settings and calendars"))
 	}
+	if s3 {
+		out = append(out, mk(S3Key, S3Label, "S3 storage"))
+	}
 	sorted := slices.Clone(apps)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
 	for _, a := range sorted {
@@ -256,7 +261,7 @@ func (p *Publisher) Sync(ctx context.Context, in Inputs) (*Result, error) {
 	}
 	res := &Result{}
 	ssoReady := p.ssoReady(ctx, s)
-	plan := p.plan(s, rows, in.Apps, in.ShareLinks, ssoReady, in.MailHost)
+	plan := p.plan(s, rows, in.Apps, in.ShareLinks, ssoReady, in.MailHost, in.S3)
 	finish := func(problem string) (*Result, error) {
 		res.Problem = problem
 		for _, w := range plan {
