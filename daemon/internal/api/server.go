@@ -207,6 +207,9 @@ type Server struct {
 	pkOpts *auth.LoginLimiter
 	// inside knows this server's LAN networks and router (inside.go).
 	inside insideNets
+	// signup is family sign-up with administrator approval (decisions
+	// 590-594); nil without a database.
+	signup *signupState
 }
 
 // New builds the API server and registers its routes.
@@ -240,6 +243,11 @@ func New(cfg Config) *Server {
 			s.signin.Domain = &privDirectory{pc: cfg.Priv, ttl: cfg.DomainInfoTTL}
 		}
 		if cfg.Installer == nil {
+			s.signup = newSignupState(cfg.DB)
+			s.signin.Claim = s.claimSignup
+			if cfg.Jobs != nil {
+				s.registerSignupJobs(cfg.Jobs)
+			}
 			s.newMFA()
 			if s.cfg.PublicHost == nil {
 				s.cfg.PublicHost = func() string { h, _ := os.Hostname(); return strings.ToLower(h) }
@@ -298,6 +306,7 @@ func (s *Server) routes() {
 		m.HandleFunc("POST /api/v1/setup/admin", s.handleSetupAdmin)
 		m.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 		m.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
+		s.signupRoutes() // "Request an account" (public) and Control Panel › Account requests
 
 		// Signed in
 		m.Handle("GET /api/v1/auth/me", s.authed(s.handleMe))

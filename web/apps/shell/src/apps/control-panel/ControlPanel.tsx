@@ -4,6 +4,7 @@ import { BellIcon, CalendarIcon, CpuIcon, DocumentIcon, DomainIcon, FolderIcon, 
 import { type AppProps, useShell } from "../../shell";
 import { AppLayout, PageHeader, SideNav } from "../../ui";
 import { AuditLog } from "../shared";
+import { AccountRequests } from "./AccountRequests";
 import { Backup } from "./Backup";
 import { DateTime } from "./DateTime";
 import { Domain } from "./Domain";
@@ -30,6 +31,7 @@ import { TwoFactorPolicyCard, Users } from "./Users";
 export const SECTIONS = [
   { id: "overview", label: "Overview", icon: <GridIcon size={16} /> },
   { id: "users", label: "Users & Groups", icon: <UsersIcon size={16} /> },
+  { id: "account-requests", label: "Account requests", icon: <UsersIcon size={16} /> },
   { id: "domain", label: "Domain", icon: <DomainIcon size={16} /> },
   { id: "signin", label: "Sign-in (OIDC)", icon: <KeyIcon size={16} /> },
   { id: "shares", label: "Shared Folders", icon: <FolderIcon size={16} /> },
@@ -79,6 +81,7 @@ export default function ControlPanel({ args }: AppProps) {
     >
       {section === "overview" && <Overview onNavigate={setSection} />}
       {section === "users" && <Users />}
+      {section === "account-requests" && <AccountRequests />}
       {section === "domain" && <Domain />}
       {section === "signin" && <SignIn />}
       {section === "shares" && <SharedFolders admin={user.role === "admin"} />}

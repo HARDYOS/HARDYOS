@@ -4,6 +4,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { ApiFailure, api, errorMessage, unwrap } from "../api";
 import { useCreateFirstAdmin, useLogin, useLoginCode, useSetupStatus } from "../hooks/session";
 import { NewPasskeyForm, PasskeySignIn, PasskeyStep } from "./Passkeys";
+import { RequestAccount, useSignupForm } from "./RequestAccount";
 import { EnrollSteps, RecoveryCodesView } from "./TwoFactor";
 import { codeReady, isChallenge, secondStepText, setupCodeReady } from "./twoFactorRules";
 import { BrandIcon, BrandMark } from "../brand";
@@ -58,6 +59,8 @@ export function LoginScreen() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [challenge, setChallenge] = useState<LoginChallenge | null>(null);
+  const signup = useSignupForm();
+  const [requesting, setRequesting] = useState(false);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -83,6 +86,16 @@ export function LoginScreen() {
       <div className="lock-screen wallpaper">
         <LockClock />
         {challenge.step === "totp" ? <CodeStep challenge={challenge} onBack={back} /> : <EnrollStep challenge={challenge} username={username} onBack={back} />}
+        <Footer />
+      </div>
+    );
+  }
+
+  if (requesting) {
+    return (
+      <div className="lock-screen wallpaper">
+        <LockClock />
+        <RequestAccount onBack={() => setRequesting(false)} />
         <Footer />
       </div>
     );
@@ -114,6 +127,11 @@ export function LoginScreen() {
           Sign in
         </Button>
         <PasskeySignIn onSignedIn={(u) => qc.setQueryData(["me"], u)} />
+        {signup.data?.offered && (
+          <Button variant="ghost" className="btn--block" onClick={() => setRequesting(true)}>
+            Request an account
+          </Button>
+        )}
       </form>
       <Footer />
     </div>
@@ -174,7 +192,8 @@ function CodeStep({ challenge, onBack }: { challenge: LoginChallenge; onBack: ()
 }
 
 /** Setting up an authenticator while signing in: an administrator past the
- *  grace period, or from outside with an administrator's setup code. */
+ *  grace period, an approved account request's first sign-in, or from
+ *  outside with an administrator's setup code. */
 function EnrollStep({ challenge, username, onBack }: { challenge: LoginChallenge; username: string; onBack: () => void }) {
   const qc = useQueryClient();
   const needsSetupCode = challenge.step === "setup_code";
@@ -248,7 +267,7 @@ function EnrollStep({ challenge, username, onBack }: { challenge: LoginChallenge
         <p>
           {needsSetupCode
             ? "Signing in from outside your home network needs two-factor sign-in, and your account hasn't set it up. Set it up at home, or enter the one-time setup code an administrator gave you."
-            : "Administrators must use two-factor sign-in: an authenticator app or a passkey. Set one up now to continue."}
+            : "Your account needs two-factor sign-in: an authenticator app or a passkey. Set one up now to continue."}
         </p>
       </div>
       {needsSetupCode && (

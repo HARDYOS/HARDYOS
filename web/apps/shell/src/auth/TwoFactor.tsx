@@ -451,7 +451,7 @@ export function EnrollRequired({ user, onSignOut }: { user: User; onSignOut: () 
       <div className="lock-card glass lock-card--wide" aria-label="Set up two-factor sign-in">
         <div className="lock-card__heading">
           <h1>Set up two-factor sign-in</h1>
-          <p>Administrators must use two-factor sign-in: an authenticator app or a passkey. Set one up now to continue to the desktop.</p>
+          <p>Your account needs two-factor sign-in: an authenticator app or a passkey. Set one up now to continue to the desktop.</p>
         </div>
         {codes ? (
           <>

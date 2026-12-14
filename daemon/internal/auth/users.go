@@ -211,6 +211,15 @@ func (s *Users) GetByName(ctx context.Context, name string) (*User, error) {
 	return scanUser(s.DB.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE username = ?`, strings.ToLower(strings.TrimSpace(name))))
 }
 
+// HashIs reports whether account id's stored password hash is exactly
+// hash: an account made from an approved account request carries the hash
+// the request held, which a retried provisioning recognizes it by
+// (decision 592). The comparison is of stored hashes, never of passwords.
+func (s *Users) HashIs(ctx context.Context, id int64, hash string) bool {
+	u, err := s.Get(ctx, id)
+	return err == nil && hash != "" && u.passwordHash == hash
+}
+
 // List returns all accounts ordered by username: local ones, then domain
 // accounts that have signed in.
 func (s *Users) List(ctx context.Context) ([]*User, error) {

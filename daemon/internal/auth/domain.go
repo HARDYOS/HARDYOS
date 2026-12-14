@@ -172,6 +172,12 @@ type SignIn struct {
 	// password was set (at sign-in and at every groups refresh), so what was
 	// signed in with an older password can end (nil: nothing is done).
 	PasswordSet func(ctx context.Context, u *User, at time.Time)
+	// Claim is asked before a domain password is checked, with the
+	// sAMAccountName as typed and the password: a domain account made from
+	// an approved account request still has a random password, and its
+	// first sign-in with the password the person asked for sets that one
+	// in the domain first (decision 591). nil: nothing is done.
+	Claim func(ctx context.Context, name, pw string)
 
 	refreshing sync.Map // user ID -> *refreshState
 }
@@ -316,6 +322,9 @@ func (s *SignIn) Authenticate(ctx context.Context, typed, pw string) (*User, err
 	}
 	if info.LocalKDC == "" {
 		return nil, ErrNoLocalDC
+	}
+	if s.Claim != nil && pw != "" && len(pw) <= 1024 {
+		s.Claim(ctx, name, pw)
 	}
 	return s.domainSignIn(ctx, info, name, pw)
 }

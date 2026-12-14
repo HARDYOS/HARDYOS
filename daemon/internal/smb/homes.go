@@ -117,42 +117,133 @@ func (m *Manager) makeHomes(ctx context.Context, d *Domain, h HomesSettings, mou
 		if have[ds] || zfs.ValidDatasetName(ds) != nil {
 			continue
 		}
-		account := strings.ToUpper(d.NetBIOS) + `\` + u
-		uid, err := names.UserID(account)
-		if err != nil {
-			if first == nil {
-				first = err
-			}
-			continue
-		}
-		gid, err := names.GroupID(strings.ToUpper(d.NetBIOS) + `\` + domainUsersGroup)
-		if err != nil {
-			if first == nil {
-				first = err
-			}
-			continue
-		}
-		args := []string{"create", "-o", "org.hardyos:home=" + account}
-		if h.QuotaBytes > 0 {
-			args = append(args, "-o", "quota="+strconv.FormatUint(h.QuotaBytes, 10))
-		}
-		if _, err := m.sysOutput(ctx, "zfs", append(args, ds)...); err != nil {
-			if first == nil {
-				first = err
-			}
-			continue
-		}
-		p := filepath.Join(mount, HomeName(d.NetBIOS, u))
-		if err := os.Lchown(p, int(uid), int(gid)); err != nil {
-			if first == nil {
-				first = err
-			}
-			continue
-		}
-		if err := os.Chmod(p, 0o700); err != nil && first == nil {
+		if err := m.makeHome(ctx, d, mount, parent, u, names, h.QuotaBytes); err != nil && first == nil {
 			first = err
 		}
-		m.log().Info("home folder created", "account", account, "dataset", ds)
 	}
 	return first
+}
+
+// makeHome creates one account's home folder: its dataset (with the
+// quota, 0 for none), owned by the account and Domain Users, mode 0700.
+func (m *Manager) makeHome(ctx context.Context, d *Domain, mount, parent, u string, names Resolver, quota uint64) error {
+	ds := parent + "/" + HomeName(d.NetBIOS, u)
+	account := strings.ToUpper(d.NetBIOS) + `\` + u
+	uid, err := names.UserID(account)
+	if err != nil {
+		return err
+	}
+	gid, err := names.GroupID(strings.ToUpper(d.NetBIOS) + `\` + domainUsersGroup)
+	if err != nil {
+		return err
+	}
+	args := []string{"create", "-o", "org.hardyos:home=" + account}
+	if quota > 0 {
+		args = append(args, "-o", "quota="+strconv.FormatUint(quota, 10))
+	}
+	if _, err := m.sysOutput(ctx, "zfs", append(args, ds)...); err != nil {
+		return err
+	}
+	p := filepath.Join(mount, HomeName(d.NetBIOS, u))
+	if err := os.Lchown(p, int(uid), int(gid)); err != nil {
+		return err
+	}
+	if err := os.Chmod(p, 0o700); err != nil {
+		return err
+	}
+	m.log().Info("home folder created", "account", account, "dataset", ds)
+	return nil
+}
+
+// HomeArgs names one domain account's home folder for EnsureHome, with
+// the quota it gets (nil: File Services' default; 0: none).
+type HomeArgs struct {
+	Username   string  `json:"username"`
+	QuotaBytes *uint64 `json:"quotaBytes,omitempty"`
+}
+
+// HomeResult says what EnsureHome did.
+type HomeResult struct {
+	Dataset    string `json:"dataset"`
+	Created    bool   `json:"created"`
+	QuotaBytes uint64 `json:"quotaBytes"`
+}
+
+// MaxHomeQuota bounds a home folder's quota (1 PiB).
+const MaxHomeQuota = 1 << 50
+
+// EnsureHome makes one turned-on domain account's home folder now (an
+// approved account request, decision 592) instead of at the next 10-minute
+// pass, and sets its quota. A home folder that exists keeps its files; its
+// quota changes only when it is the account's own (org.hardyos:home names
+// it). It never removes anything.
+func (m *Manager) EnsureHome(ctx context.Context, a HomeArgs) (*HomeResult, error) {
+	u := strings.ToLower(strings.TrimSpace(a.Username))
+	if !homeUserRE.MatchString(u) || noHome[u] || strings.HasSuffix(u, "$") || len(u) > 20 {
+		return nil, invalid("%q isn't a domain account name", a.Username)
+	}
+	if a.QuotaBytes != nil && *a.QuotaBytes != 0 && (*a.QuotaBytes < 1<<20 || *a.QuotaBytes > MaxHomeQuota) {
+		return nil, invalid("the home folder quota is at least 1 MB and at most 1 PB, or 0 for none")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.loadState()
+	if !st.Joined || !m.installed() {
+		return nil, invalid("this server's file sharing hasn't joined the domain (Control Panel › File Services)")
+	}
+	set := m.loadSettings()
+	if !set.Homes.Enabled || set.Homes.Pool == "" {
+		return nil, invalid("home folders are off (Control Panel › File Services)")
+	}
+	dom := m.domainNow(st)
+	mount, err := m.homesRoot(ctx, set.Homes.Pool)
+	if err != nil {
+		return nil, err
+	}
+	users, err := m.enabledUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	found := false
+	for _, x := range users {
+		found = found || x == u
+	}
+	if !found {
+		return nil, invalid("the domain has no turned-on account %s", u)
+	}
+	quota := set.Homes.QuotaBytes
+	if a.QuotaBytes != nil {
+		quota = *a.QuotaBytes
+	}
+	parent := HomesDataset(set.Homes.Pool)
+	ds := parent + "/" + HomeName(dom.NetBIOS, u)
+	if err := zfs.ValidDatasetName(ds); err != nil {
+		return nil, invalid("%s can't have a home folder", u)
+	}
+	account := strings.ToUpper(dom.NetBIOS) + `\` + u
+	res := &HomeResult{Dataset: ds, QuotaBytes: quota}
+	if r, err := m.Runner.Run(ctx, nil, "zfs", "list", "-H", "-o", "name", ds); err == nil && r.ExitCode == 0 {
+		out, err := m.sysOutput(ctx, "zfs", "get", "-H", "-o", "value", "org.hardyos:home", ds)
+		if err != nil {
+			return nil, err
+		}
+		if !strings.EqualFold(strings.TrimSpace(string(out)), account) {
+			return nil, fmt.Errorf("%s exists but isn't %s's home folder; it was left alone", ds, account)
+		}
+		if a.QuotaBytes != nil {
+			v := "none"
+			if quota > 0 {
+				v = strconv.FormatUint(quota, 10)
+			}
+			if _, err := m.sysOutput(ctx, "zfs", "set", "quota="+v, ds); err != nil {
+				return nil, err
+			}
+		}
+		return res, nil
+	}
+	if err := m.makeHome(ctx, dom, mount, parent, u, m.names(ctx), quota); err != nil {
+		return nil, err
+	}
+	res.Created = true
+	return res, nil
 }

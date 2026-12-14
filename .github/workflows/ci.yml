@@ -214,7 +214,7 @@ jobs:
       - name: build test binary
         working-directory: daemon
         run: go test -c -o "$RUNNER_TEMP/domain.test" ./internal/domain
-      - name: two domain controllers - create, join, replicate, leave, back up, restore, take over
+      - name: two domain controllers - create, join, replicate, leave, back up, restore, take over; an approved account request makes a real domain account
         run: |
           sudo HARDYOS_DC_INTEGRATION=1 HARDYOS_DC_TEST_ADDRESS=10.123.0.20/24 HARDYOS_DC_TEST_ADDRESS2=10.123.0.21/24 \
             HARDYOS_DC_TEST_GATEWAY=10.123.0.1 "$RUNNER_TEMP/domain.test" -test.run TestDCIntegration -test.v -test.timeout 30m
