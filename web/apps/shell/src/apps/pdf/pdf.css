@@ -1,0 +1,386 @@
+/* PDF editor: dark glass chrome around white pages; cyan marks the active tool and selection. */
+.pdf {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pdf-num {
+  font-family: var(--hos-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.pdf-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--hos-surface-border);
+  background: var(--hos-surface);
+  flex-wrap: wrap;
+}
+.pdf-bar .btn svg {
+  margin-right: 4px;
+}
+.pdf-bar__sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 6px;
+  background: var(--hos-surface-border);
+}
+.pdf-zoom {
+  min-width: 46px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--hos-text-2);
+}
+.pdf-tool.is-active {
+  background: var(--hos-accent-soft);
+  color: var(--hos-accent-text);
+  box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.35);
+}
+.pdf-hint {
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--hos-accent-text);
+  background: var(--hos-accent-soft);
+  border-bottom: 1px solid var(--hos-surface-border);
+}
+.pdf-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.pdf-side {
+  width: 168px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--hos-surface-border);
+  background: var(--hos-glass);
+  min-height: 0;
+}
+.pdf-side__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 6px;
+  border-bottom: 1px solid var(--hos-surface-border);
+}
+.pdf-thumbs {
+  list-style: none;
+  margin: 0;
+  padding: 10px 8px;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.pdf-thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: var(--hos-text-muted);
+}
+.pdf-thumb__btn {
+  padding: 3px;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background: transparent;
+  cursor: pointer;
+}
+.pdf-thumb__btn canvas {
+  display: block;
+  background: #fff;
+  border-radius: 3px;
+}
+.pdf-thumb.is-current .pdf-thumb__btn {
+  border-color: var(--hos-surface-border);
+}
+.pdf-thumb.is-selected .pdf-thumb__btn {
+  border-color: var(--hos-accent);
+}
+.pdf-thumb.is-selected {
+  color: var(--hos-accent-text);
+}
+.pdf-thumb.is-over .pdf-thumb__btn {
+  box-shadow: 0 -4px 0 var(--hos-brand-violet);
+}
+.pdf-scroll {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 18px;
+  background: rgba(0, 0, 0, 0.25);
+}
+.pdf-page-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 18px;
+}
+.pdf-page {
+  position: relative;
+  background: #fff;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+}
+.pdf-page__canvas {
+  display: block;
+}
+.pdf-overlay {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+.pdf-overlay--highlight,
+.pdf-overlay--underline,
+.pdf-overlay--text,
+.pdf-overlay--note,
+.pdf-overlay--image,
+.pdf-overlay--sign {
+  cursor: crosshair;
+}
+.pdf-annot {
+  position: absolute;
+  box-sizing: border-box;
+}
+.pdf-annot--highlight {
+  background: rgba(255, 225, 77, 0.4);
+  mix-blend-mode: multiply;
+}
+.pdf-annot--underline {
+  border-bottom: 2px solid #e0245e;
+}
+.pdf-annot--text {
+  white-space: pre-wrap;
+  line-height: 1;
+  font-family: Helvetica, Arial, sans-serif;
+  overflow: hidden;
+}
+.pdf-annot--note {
+  color: #d39b00;
+}
+.pdf-annot--image img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.pdf-annot.is-active {
+  outline: 2px solid var(--hos-accent);
+  outline-offset: 1px;
+  cursor: move;
+}
+.pdf-field {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  border: 1px solid rgba(34, 211, 238, 0.55);
+  background: rgba(34, 211, 238, 0.08);
+  color: #111;
+  font: 12px Helvetica, Arial, sans-serif;
+  padding: 1px 3px;
+  resize: none;
+}
+.pdf-field:focus {
+  outline: 2px solid var(--hos-accent);
+}
+.pdf-ghost,
+.pdf-placement {
+  position: absolute;
+  pointer-events: none;
+  border: 1.5px dashed var(--hos-accent);
+  background: rgba(34, 211, 238, 0.1);
+}
+.pdf-ghost--highlight {
+  background: rgba(255, 225, 77, 0.35);
+}
+.pdf-placement {
+  border-style: solid;
+  border-color: var(--hos-brand-violet);
+  background: rgba(139, 92, 255, 0.12);
+}
+.pdf-annot-bar {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: var(--hos-radius-sm);
+  border: 1px solid var(--hos-glass-border);
+}
+.pdf-verify {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--hos-surface-border);
+}
+.pdf-verify__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pdf-verify--good {
+  background: var(--hos-good-soft);
+  color: var(--hos-good-text);
+}
+.pdf-verify--warn {
+  background: var(--hos-warn-soft);
+  color: var(--hos-warn-text);
+}
+.pdf-verify--bad {
+  background: var(--hos-bad-soft);
+  color: var(--hos-bad-text);
+}
+.pdf-verify .muted {
+  color: var(--hos-text-muted);
+}
+.pdf-search {
+  padding: 8px;
+  border-bottom: 1px solid var(--hos-surface-border);
+}
+.pdf-results {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  flex: 1;
+}
+.pdf-result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  padding: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--hos-text-2);
+  cursor: pointer;
+}
+.pdf-result:hover {
+  background: var(--hos-surface-2);
+}
+.pdf-result .pdf-num {
+  color: var(--hos-accent-text);
+}
+.pdf-textarea {
+  width: 100%;
+  min-height: 96px;
+  font: inherit;
+}
+.pdf-choice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--hos-surface-border);
+  border-radius: var(--hos-radius-sm);
+  background: var(--hos-surface);
+  cursor: pointer;
+}
+.pdf-choice > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pdf-choice.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.pdf-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--hos-radius-sm);
+  background: var(--hos-surface);
+  align-self: flex-start;
+}
+.pdf-tab {
+  border: 0;
+  padding: 5px 12px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--hos-text-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.pdf-tab.is-active {
+  background: var(--hos-accent-gradient);
+  color: var(--hos-on-accent);
+  font-weight: 650;
+}
+.pdf-pad {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  position: relative;
+}
+.pdf-pad__canvas {
+  width: 100%;
+  aspect-ratio: 3 / 1;
+  background: #fff;
+  border-radius: var(--hos-radius-sm);
+  touch-action: none;
+  cursor: crosshair;
+}
+.pdf-pad__line {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 72%;
+  border-top: 1px dashed rgba(27, 42, 74, 0.35);
+  pointer-events: none;
+}
+.pdf-sigs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+.pdf-sig {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.pdf-sig__use {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: var(--hos-radius-sm);
+  border: 1px solid var(--hos-surface-border);
+  background: var(--hos-surface);
+  color: var(--hos-text-2);
+  cursor: pointer;
+}
+.pdf-sig__use:hover {
+  border-color: var(--hos-accent);
+}
+.pdf-sig__use img,
+.pdf-sig__preview {
+  max-width: 100%;
+  height: 64px;
+  object-fit: contain;
+  background: #fff;
+  border-radius: 6px;
+}
+.pdf-keep {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pdf-keep input[type="text"],
+.pdf-keep .input {
+  flex: 1;
+  min-width: 160px;
+}
