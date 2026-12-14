@@ -687,3 +687,24 @@ func (c *Client) Ready(ctx context.Context) error {
 	}
 	return nil
 }
+
+// DataUsage is RustFS's scanner's size of each bucket in bytes (it lags
+// writes by up to a scanner cycle).
+func (c *Client) DataUsage(ctx context.Context) (map[string]int64, error) {
+	var info struct {
+		Buckets map[string]struct {
+			Size int64 `json:"size"`
+		} `json:"buckets_usage"`
+	}
+	if err := c.admin(ctx, http.MethodGet, "datausageinfo", nil, nil, &info); err != nil {
+		return nil, err
+	}
+	u := make(map[string]int64, len(info.Buckets))
+	for b, v := range info.Buckets {
+		u[b] = v.Size
+	}
+	return u, nil
+}
+
+// XMLEscape escapes text for an XML answer.
+func XMLEscape(s string) string { return xmlEscape(s) }

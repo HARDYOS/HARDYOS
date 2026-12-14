@@ -7,8 +7,10 @@
 package s3
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/netip"
 	"regexp"
 	"strconv"
@@ -195,4 +197,33 @@ func (p Principal) Key() string {
 		n = strings.ToLower(n)
 	}
 	return p.Kind + ":" + n
+}
+
+// Invalid makes a ValidationError.
+func Invalid(format string, a ...any) error { return invalid(format, a...) }
+
+const alnumUpper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+const alnumMixed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+// RandomAlnum is n random characters (upper-case and digits, or mixed).
+func RandomAlnum(n int, mixed bool) string {
+	set := alnumUpper
+	if mixed {
+		set = alnumMixed
+	}
+	b := make([]byte, n)
+	max := big.NewInt(int64(len(set)))
+	for i := range b {
+		v, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			panic(err)
+		}
+		b[i] = set[v.Int64()]
+	}
+	return string(b)
+}
+
+// NewAccessKey makes an access key pair for a person.
+func NewAccessKey() Creds {
+	return Creds{AccessKey: "HL" + RandomAlnum(18, false), SecretKey: RandomAlnum(40, true)}
 }

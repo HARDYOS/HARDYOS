@@ -37,6 +37,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/ports"
 	"github.com/hardyos/hardyos/daemon/internal/priv"
 	"github.com/hardyos/hardyos/daemon/internal/replica"
+	"github.com/hardyos/hardyos/daemon/internal/s3"
 	"github.com/hardyos/hardyos/daemon/internal/sftp"
 	"github.com/hardyos/hardyos/daemon/internal/shares"
 	"github.com/hardyos/hardyos/daemon/internal/smb"
@@ -261,6 +262,11 @@ func main() {
 		mailRoot := &mail.Root{Runner: sysexec.Exec{}, Log: log}
 		priv.RegisterMail(s, mailRoot)
 		go mailRoot.OnStart(ctx)
+		// S3 storage (RustFS, decisions 580-589): its dataset, settings and
+		// credentials; back after a restart once its pool is mounted.
+		s3Root := &s3.Root{Runner: sysexec.Exec{}, Log: log}
+		priv.RegisterS3(s, s3Root)
+		go s3Root.OnStart(ctx)
 		// Virtual machines: libvirt is driven from here only. Adding or
 		// removing the VM bridge takes the domain controller off the port
 		// first and puts it on the new parent after.
