@@ -1,0 +1,169 @@
+/* S3 Buckets and the File Manager's bucket view: dark glass, cyan for
+   selection and focus, JetBrains Mono for sizes and keys. */
+.s3b {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.s3b__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--hos-surface-border);
+}
+.s3b__crumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.s3b__crumb {
+  background: none;
+  border: 0;
+  color: var(--hos-text-2);
+  padding: 4px 6px;
+  border-radius: var(--hos-radius-sm);
+  cursor: pointer;
+  font: inherit;
+}
+.s3b__crumb:hover,
+.s3b__crumb:focus-visible {
+  color: var(--hos-accent);
+  background: var(--hos-accent-soft);
+}
+.s3b__sep {
+  color: var(--hos-text-faint);
+}
+.s3b__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.s3b__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.s3b__table th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--hos-text-faint);
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--hos-surface-border);
+}
+.s3b__table td {
+  padding: 7px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  max-width: 420px;
+}
+.s3b__table .num {
+  text-align: right;
+}
+.s3b__row:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+.s3b__row.is-selected {
+  background: var(--hos-accent-soft);
+}
+.s3b__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--hos-text);
+  font: inherit;
+  cursor: pointer;
+}
+.s3b__name:hover {
+  color: var(--hos-accent);
+}
+.s3b__acts {
+  text-align: right;
+  white-space: nowrap;
+}
+.s3b__uploads {
+  display: grid;
+  gap: 4px;
+  padding: 8px 14px;
+  background: rgba(0, 0, 0, 0.18);
+  border-bottom: 1px solid var(--hos-surface-border);
+  font-size: 12px;
+}
+.s3b__upload {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.s3b__err {
+  color: var(--hos-bad);
+}
+.s3-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.s3-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 12px;
+}
+.s3-tab {
+  background: none;
+  border: 1px solid transparent;
+  color: var(--hos-text-2);
+  padding: 6px 12px;
+  border-radius: var(--hos-radius-sm);
+  cursor: pointer;
+  font: inherit;
+}
+.s3-tab.is-active {
+  color: var(--hos-accent);
+  border-color: var(--hos-surface-border);
+  background: var(--hos-surface);
+}
+.s3-kv {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0 0 8px;
+}
+.s3-kv dt {
+  color: var(--hos-text-muted);
+  font-size: 12px;
+}
+.s3-kv dd {
+  margin: 0;
+  word-break: break-all;
+}
+.s3-secret {
+  color: var(--hos-accent);
+  user-select: all;
+}
+.s3-share-add {
+  display: grid;
+  grid-template-columns: 140px 1fr 160px auto;
+  gap: 8px;
+  margin-top: 12px;
+}
+.s3-nav-foot {
+  padding: 8px;
+}
+.s3-link-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--hos-accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}

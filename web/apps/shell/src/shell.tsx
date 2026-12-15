@@ -1,7 +1,7 @@
 import type { AppManifest, ShellBridge } from "@hardy/sdk";
 import type { User } from "@hardy/api-client";
 import { type ComponentType, type LazyExoticComponent, type ReactNode, createContext, lazy, useContext } from "react";
-import { ActivityIcon, BagIcon, CloudUpIcon, DocumentIcon, FolderIcon, ListIcon, MailIcon, NetworkIcon, NotesIcon, PhotoIcon, ScreenIcon, SlidersIcon, StorageIcon, TerminalIcon, VMIcon } from "./icons";
+import { ActivityIcon, BagIcon, BucketIcon, CloudUpIcon, DocumentIcon, FolderIcon, ListIcon, MailIcon, NetworkIcon, NotesIcon, PhotoIcon, ScreenIcon, SlidersIcon, StorageIcon, TerminalIcon, VMIcon } from "./icons";
 
 /** Props every app window receives. */
 export interface AppProps {
@@ -50,6 +50,15 @@ export const APPS: AppDef[] = [
     glyph: (s) => <PhotoIcon size={s} />,
     component: lazy(() => import("./apps/photos/PhotosApp")),
     defaultSize: { width: 1180, height: 760 },
+  },
+  {
+    id: "os.hardy.s3",
+    name: "S3 Buckets",
+    icon: "bucket",
+    color: "#22D3EE",
+    glyph: (s) => <BucketIcon size={s} />,
+    component: lazy(() => import("./apps/s3/S3Buckets")),
+    defaultSize: { width: 1080, height: 700 },
   },
   {
     id: "os.hardy.storage",

@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ApiFailure, errorMessage } from "../../api";
 import { bytes, dateTime, relativeTime } from "../../format";
-import { DocumentIcon, RefreshIcon, SearchIcon, TrashIcon, UploadIcon, EditIcon, InfoIcon } from "../../icons";
+import { BucketIcon, DocumentIcon, RefreshIcon, SearchIcon, TrashIcon, UploadIcon, EditIcon, InfoIcon } from "../../icons";
 import { editorWindowId, opensInEditor, useOffice } from "../office/officeApi";
 import { type AppProps, useShell } from "../../shell";
 import { Alert, Badge, Button, EmptyState, Loading } from "../../ui";
@@ -31,9 +31,11 @@ import { type Selection, clickSelect, emptySelection, moveSelect, prune, selectA
 import { SharedLinks } from "./SharedLinks";
 import { UploadTray, useUploads } from "./Uploads";
 import { VersionsPanel } from "./Versions";
+import { BucketBrowser } from "../s3/BucketBrowser";
+import { useBuckets, useS3Info } from "../s3/s3Api";
 
 /** Where the File Manager is: a folder in a share, or one of the link lists. */
-export type Place = { kind: "folder"; share: string; path: string } | { kind: "links"; scope: "mine" | "all" };
+export type Place = { kind: "folder"; share: string; path: string } | { kind: "links"; scope: "mine" | "all" } | { kind: "bucket"; bucket: string };
 
 type ViewMode = "list" | "grid";
 
@@ -72,6 +74,9 @@ export default function FileManager({ args }: AppProps) {
 /** The File Manager without the desktop around it (tests render this). */
 export function FileManagerView({ isAdmin, initial, openDoc }: { isAdmin: boolean; initial?: Place; openDoc?: OpenDocument }) {
   const shares = useFileShares();
+  // S3 storage's buckets this person may use, as places (decision 586).
+  const s3 = useS3Info();
+  const buckets = useBuckets(false, !!s3.data?.enabled);
   const [place, setPlace] = useState<Place | undefined>(initial);
   const uploads = useUploads();
   const list = useMemo(() => {
@@ -89,7 +94,16 @@ export function FileManagerView({ isAdmin, initial, openDoc }: { isAdmin: boolea
   const current = place?.kind === "folder" ? list.find((s) => s.id === place.share) : undefined;
 
   let main: ReactNode;
-  if (shares.isPending) main = <Loading />;
+  const bucket = place?.kind === "bucket" ? buckets.data?.find((b) => b.name === place.bucket) : undefined;
+  if (place?.kind === "bucket")
+    main = bucket ? (
+      <BucketBrowser key={bucket.name} bucket={bucket} />
+    ) : (
+      <EmptyState title="That bucket isn't available" icon={<BucketIcon size={30} />}>
+        It may have been deleted, or it's no longer shared with you.
+      </EmptyState>
+    );
+  else if (shares.isPending) main = <Loading />;
   else if (shares.isError)
     main = (
       <div className="fm-center">
@@ -151,6 +165,24 @@ export function FileManagerView({ isAdmin, initial, openDoc }: { isAdmin: boolea
               {s.id === HOME ? <HomeIcon size={16} /> : <KindIcon kind="folder" size={16} />}
               <span className="fm-ellipsis">{s.id === HOME ? "Home" : s.name}</span>
               {!s.writable && (
+                <span className="fm-side__ro" title="Read only">
+                  read only
+                </span>
+              )}
+            </button>
+          ))}
+          {(buckets.data ?? []).length > 0 && <div className="fm-side__group">Buckets</div>}
+          {(buckets.data ?? []).map((b) => (
+            <button
+              key={`s3:${b.name}`}
+              type="button"
+              className={`fm-side__item ${place?.kind === "bucket" && place.bucket === b.name ? "is-active" : ""}`}
+              aria-current={place?.kind === "bucket" && place.bucket === b.name ? "page" : undefined}
+              onClick={() => setPlace({ kind: "bucket", bucket: b.name })}
+            >
+              <BucketIcon size={16} />
+              <span className="fm-ellipsis">{b.name}</span>
+              {b.access === "read" && (
                 <span className="fm-side__ro" title="Read only">
                   read only
                 </span>

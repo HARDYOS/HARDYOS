@@ -368,3 +368,17 @@ export type NBStandbyBinding = S["NBStandbyBinding"];
 export type NBStandbyTakeover = S["NBStandbyTakeover"];
 export type NBPortForward = S["NBPortForward"];
 export type NBStandbyVPSStatus = S["NBStandbyVPSStatus"];
+
+// S3 storage (docs/s3.md)
+export type S3Info = S["S3Info"];
+export type S3Settings = S["S3Settings"];
+export type S3SettingsView = S["S3SettingsView"];
+export type S3Status = S["S3Status"];
+export type S3Bucket = S["S3Bucket"];
+export type S3Share = S["S3Share"];
+export type S3Listing = S["S3Listing"];
+export type S3Object = S["S3Object"];
+export type S3Key = S["S3Key"];
+export type S3NewKey = S["S3NewKey"];
+export type S3PersonUsage = S["S3PersonUsage"];
+export type S3Snapshot = S["S3Snapshot"];

@@ -55,12 +55,14 @@ export function useSources() {
   const apps = useQuery({ queryKey: ["apps"], queryFn: () => unwrap(api.GET("/apps")) });
   const vms = useQuery({ queryKey: ["vms"], queryFn: () => unwrap(api.GET("/vms")) });
   const mail = useMailHere();
+  const s3 = useQuery({ queryKey: ["s3", "info"], queryFn: () => unwrap(api.GET("/s3")) });
   return {
     pending: shares.isPending || mail.isPending,
     shares: (shares.data?.shares ?? []).map((s) => ({ id: s.id, name: s.name })),
     apps: (apps.data?.apps ?? []).map((a) => ({ id: a.id, name: a.name })),
     vms: (vms.data?.vms ?? []).map((v) => ({ id: v.id, name: v.name })),
     mail: (mail.data?.mailboxes ?? []).length > 0,
+    s3: !!s3.data?.enabled,
   };
 }
 
@@ -93,11 +95,11 @@ export function saveText(fileName: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** "share:media" etc.; "system" and "mail" have no id. */
-export const itemKey = (it: BackupItem) => (it.kind === "system" || it.kind === "mail" ? it.kind : `${it.kind}:${it.id}`);
+/** "share:media" etc.; "system", "mail" and "s3" have no id. */
+export const itemKey = (it: BackupItem) => (it.kind === "system" || it.kind === "mail" || it.kind === "s3" ? it.kind : `${it.kind}:${it.id}`);
 
 export function parseItemKey(key: string): BackupItem {
-  if (key === "system" || key === "mail") return { kind: key };
+  if (key === "system" || key === "mail" || key === "s3") return { kind: key };
   const i = key.indexOf(":");
   return { kind: key.slice(0, i) as BackupItem["kind"], id: key.slice(i + 1) };
 }
@@ -106,10 +108,11 @@ export function parseItemKey(key: string): BackupItem {
 export function itemLabel(key: string, names: Record<string, string>): string {
   if (key === "system") return "Settings and domain";
   if (key === "mail") return "Mail";
+  if (key === "s3") return "S3 storage";
   return names[key] ?? key.slice(key.indexOf(":") + 1);
 }
 
-export const kindLabel: Record<string, string> = { share: "Shared folder", app: "App", vm: "Virtual machine", system: "Settings", mail: "Mail" };
+export const kindLabel: Record<string, string> = { share: "Shared folder", app: "App", vm: "Virtual machine", system: "Settings", mail: "Mail", s3: "S3 storage" };
 
 export function targetWhere(t: BackupTarget): string {
   if (t.kind === "b2") return `Backblaze B2 · ${t.bucket}${t.prefix ? "/" + t.prefix : ""}`;

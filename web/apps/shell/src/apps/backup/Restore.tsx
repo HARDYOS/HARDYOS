@@ -151,7 +151,7 @@ function ItemRestore({ target, version, item, name }: { target: string; version:
   const kind = item.item.split(":")[0]!;
   const [job, setJob] = useState<{ id: string; label: string } | null>(null);
   const [rollback, setRollback] = useState(false);
-  const confirmName = kind === "system" ? "settings" : name;
+  const confirmName = kind === "system" ? "settings" : kind === "s3" ? "s3" : name;
   if (kind === "mail") {
     return (
       <div className="stack">
@@ -178,6 +178,12 @@ function ItemRestore({ target, version, item, name }: { target: string; version:
         </Button>
       </header>
       {(kind === "share" || kind === "app") && <FolderBrowser target={target} snapshot={item.snapshot} share={kind === "share"} name={name} onJob={setJob} />}
+      {kind === "s3" && (
+        <Alert tone="info" title="All of S3 storage comes back">
+          Every bucket, object, user and access key as in this version; keys and buckets made since stop working. A snapshot of how it is now is taken first. One
+          bucket alone can't be put back yet.
+        </Alert>
+      )}
       {kind === "vm" && (
         <Alert tone="info" title="The whole VM comes back">
           Its disks, settings, firmware variables and TPM. It must be off; a VM snapshot of how it is now is taken first.

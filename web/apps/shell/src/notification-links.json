@@ -13,6 +13,7 @@
     "control/netbird-standby",
     "control/notifications",
     "control/photos",
+    "control/s3",
     "control/remote",
     "control/security",
     "logs",
