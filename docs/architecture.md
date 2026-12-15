@@ -2277,6 +2277,55 @@ cloud backups).
   (`TestImmichIntegration`: links followed and excluded, suspension ends
   sessions, restore, the package's `pg_dump`).
 
+## S3 storage (RustFS)
+
+User guide: [s3.md](s3.md); plan `docs/plans/s3.md`; decisions 580-589.
+
+```
+ S3 client ──https :44700 (home, NetBird)──────────┐
+ S3 client ──https s3.<base> (hostnames, home)─────┤   hardyd S3 front: signed requests only,
+ S3 client ──NetBird proxy ─► app gateway (public)─┤   per-address limits, Host kept, cookies dropped
+                                                   ▼
+ desktop ──/api/v1/s3 (as the person's IAM user)──► RustFS 127.0.0.1:44701 (hardyos-s3, sandboxed)
+ hardyd ──admin API (root account, IAM, quotas)───►        │
+                                                           ▼
+ hardyd-priv: s3.apply/stop/status/manifest/snapshot*/rollback      <pool>/s3: data/ (RustFS) + hardyos/manifest.json
+```
+
+- **Root** (`internal/s3/root.go`, ops in `priv/s3_ops.go`): makes
+  `<pool>/s3` (`org.hardyos:s3=1`, refquota = the administrator's limit),
+  `data/` (owner `hardyos-s3`, 0700) and `hardyos/` (root, 0700); writes
+  `/run/hardyos-s3/rustfs.env` (no secrets), the root account as two
+  credential files (0600, `LoadCredential`) and the unit's drop-in binding
+  only `data/` into an empty read-only `/mnt`; starts or restarts
+  `hardyos-rustfs.service` only when something changed; remembers the setup
+  (`/var/lib/hardyos/root/s3.json`) and starts again once the pool is
+  mounted (`OnStart`). Rollback and restores replace the whole dataset,
+  keeping the previous one as `<pool>/s3-before-<time>`.
+- **hardyd** (`internal/s3/manage`): settings (`s3.settings`), the sealed
+  root account (`s3.root`) and records (migration `0210_s3.sql`: `s3_users`
+  with each IAM user's sealed secret and limit, `s3_buckets`, `s3_shares`,
+  `s3_keys`). `Reconcile` every 30 seconds keeps RustFS's IAM users,
+  policies, statuses and service accounts equal to the records, drops
+  records of what RustFS lost, divides quotas and writes the manifest;
+  `Sync` does one account at once (turned off, deleted, signed out, gone
+  from the domain, purged). Policies come from `s3.PolicyFor` (an allow list).
+- **API** (`api/handlers_s3.go`): `/api/v1/s3/*`; every change is an
+  `s3.*` job (locked `s3`) that the request waits for, audited with its
+  outcome; uploads are multipart through hardyd; share links are presigned
+  with the person's IAM user.
+- **Front** (`api/s3front.go`): the 44700 listener (home only), the
+  `s3.<base>` host route (home only) and the gateway's `publish.S3Key`
+  route (public); `s3.SignedRequest` before anything reaches RustFS.
+- **Backups**: cloud backup item `s3`, replication kind `s3`
+  (`<pool>/s3-restores/<id>` while it comes back, never browsed),
+  scheduled snapshots from `RunS3`.
+- **Tests**: `internal/s3` and `internal/s3/manage` unit tests,
+  `api/s3front_test.go`, `replica/s3_test.go`, vitest
+  (`apps/s3/S3.test.tsx`) and CI's **S3 storage (RustFS)** job
+  (`TestRustFSIntegration` against the pinned binary and the packaged unit
+  on a file-backed pool).
+
 ## Cluster
 
 Phase 8 (user guide: [cluster.md](cluster.md); design and the parts' split:
@@ -2768,6 +2817,9 @@ User guide: [netbird-standby.md](netbird-standby.md); plan
   tasks and runs in hardyd's database, restic's cache in
   `/var/cache/hardyos-restic`, snapshots mounted and restores staged under
   `/run/hardyos-backup` and `<pool>/hardyos-restore`.
+- S3 storage: `<pool>/s3` (RustFS's objects and IAM state, HardlineOS's
+  manifest); records in hardyd's database (`s3_*`); root's setup in
+  `/var/lib/hardyos/root/s3.json`, the unit's settings in `/run/hardyos-s3`.
 - Hostnames: the Cloudflare token sealed in
   `/var/lib/hardyos/keys/_hardyos-dns.json` (root's), the wildcard
   certificate in the TLS folder, issuance history in `hostname_certs`.

@@ -7,6 +7,15 @@ It was called HardyOS before 0.5.0; internal names (`hardyd`, `hardyctl`,
 
 **Status:** Phase 0–1 (foundations and core OS) in progress. Not ready for real data.
 
+## What it does
+
+- ZFS pools, shared folders (SMB, NFS, SFTP, WebDAV), snapshots and a File Manager
+- A web desktop with an App Store of one-click Docker apps, VMs with GPU passthrough and game streaming
+- Domain controller, single sign-on, two-factor sign-in and passkeys
+- Mail, office documents and photos (Immich)
+- S3 storage (RustFS): everyone's own buckets and access keys, sharing, limits, the S3 Buckets app ([docs/s3.md](docs/s3.md))
+- Cloud backups, replication between servers, a cluster mode, Remote Access through NetBird
+
 ## Repository layout
 
 | Path | What lives there |
@@ -42,6 +51,7 @@ make iso          # writes dist/hardyos-<version>-amd64.iso
 
 - [Architecture](docs/architecture.md)
 - [Decisions](docs/decisions.md)
+- [S3 storage](docs/s3.md)
 - [Developer setup (WSL2 + VMware Workstation)](docs/dev-setup.md)
 
 ## License
