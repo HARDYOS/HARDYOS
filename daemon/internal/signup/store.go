@@ -571,10 +571,10 @@ func (s *Store) accountMadeDomain(ctx context.Context, id int64, account, guid s
 		if err := q.QueryRowContext(ctx, `SELECT password_hash FROM signup_requests WHERE id = ?`, id).Scan(&hash); err != nil {
 			return err
 		}
-		if hash != "" {
-			if _, err := q.ExecContext(ctx, `INSERT INTO signup_claims (account, request_id, password_hash, expires_at) VALUES (?, ?, ?, ?)
-				ON CONFLICT(account) DO UPDATE SET request_id = excluded.request_id, password_hash = excluded.password_hash, expires_at = excluded.expires_at`,
-				strings.ToLower(account), id, hash, store.FormatTime(now.Add(ClaimTTL))); err != nil {
+		if hash != "" && guid != "" {
+			if _, err := q.ExecContext(ctx, `INSERT INTO signup_claims (account, guid, request_id, password_hash, expires_at) VALUES (?, ?, ?, ?, ?)
+				ON CONFLICT(account) DO UPDATE SET guid = excluded.guid, request_id = excluded.request_id, password_hash = excluded.password_hash, expires_at = excluded.expires_at`,
+				strings.ToLower(account), strings.ToLower(guid), id, hash, store.FormatTime(now.Add(ClaimTTL))); err != nil {
 				return err
 			}
 		}

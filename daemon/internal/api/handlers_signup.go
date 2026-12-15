@@ -513,6 +513,23 @@ func (s *Server) claimSignup(ctx context.Context, name, pw string) {
 	if !ok {
 		return
 	}
+	// Only the directory object the request made: an account deleted and
+	// made again under the name (or anything else) never gets the
+	// request's password.
+	if s.signin == nil || s.signin.Domain == nil {
+		return
+	}
+	actx, acancel := context.WithTimeout(ctx, 10*time.Second)
+	a, err := s.signin.Domain.Account(actx, c.Account)
+	acancel()
+	if err != nil {
+		return // the directory can't be asked: Kerberos answers as usual
+	}
+	if !a.Exists || !strings.EqualFold(a.ObjectGUID, c.GUID) {
+		_ = s.signup.store.DropClaim(ctx, c.Account)
+		s.recordSystem(ctx, "signup.claim", c.Account, "dropped: the account isn't the one the request made")
+		return
+	}
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer cancel()
 	var out domain.User
@@ -527,6 +544,16 @@ func (s *Server) claimSignup(ctx context.Context, name, pw string) {
 		s.log.Warn("account request: removing a used claim", "account", c.Account, "err", err)
 	}
 	s.recordSystem(ctx, "signup.claim", c.Account, fmt.Sprintf("first sign-in of request %d: the chosen password is now the domain password", c.RequestID))
+}
+
+// dropSignupClaim forgets a waiting claim for a domain account an
+// administrator sets a password for or deletes.
+func (s *Server) dropSignupClaim(ctx context.Context, account string) {
+	if s.signup != nil {
+		if err := s.signup.store.DropClaim(ctx, account); err != nil {
+			s.log.Warn("account request: dropping a claim", "account", account, "err", err)
+		}
+	}
 }
 
 // ---- administrators ----------------------------------------------------------------

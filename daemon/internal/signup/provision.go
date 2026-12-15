@@ -383,6 +383,9 @@ func (p *Provisioner) domainAccount(ctx context.Context, req *Request, prev Step
 			guid = a.GUID
 		}
 	}
+	if guid == "" {
+		return failed(StepAccount, errors.New("the domain account was made but its identity (objectGUID) couldn't be read; set its password in Control Panel › Domain › Users"))
+	}
 	if err := p.Store.accountMadeDomain(ctx, req.ID, req.FinalUsername, guid); err != nil {
 		return failed(StepAccount, err)
 	}

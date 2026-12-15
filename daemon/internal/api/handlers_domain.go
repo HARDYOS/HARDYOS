@@ -428,6 +428,9 @@ func (s *Server) handleDomainUserPassword(w http.ResponseWriter, r *http.Request
 	}
 	name := r.PathValue("username")
 	var out domain.User
+	// An administrator's password wins over a waiting account request's
+	// (decision 591): the request's password can't overwrite it later.
+	s.dropSignupClaim(r.Context(), name)
 	s.domainCall(w, r, u, priv.OpDomainUserPassword, "domain.user.password", name,
 		domain.PasswordReset{Username: name, Password: req.Password, MustChangePassword: req.MustChangePassword}, &out, http.StatusOK)
 }
@@ -449,6 +452,7 @@ func (s *Server) handleDomainUserEnable(w http.ResponseWriter, r *http.Request, 
 
 func (s *Server) handleDomainUserDelete(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	name := r.PathValue("username")
+	s.dropSignupClaim(r.Context(), name)
 	s.domainCall(w, r, u, priv.OpDomainUserDelete, "domain.user.delete", name, priv.DomainUserRef{Username: name}, nil, 0)
 }
 

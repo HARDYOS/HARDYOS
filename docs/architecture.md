@@ -123,6 +123,29 @@ undo only writes the network files).
   passwords at home only; decision 514).
 - Recovery: recovery codes, an administrator's reset, `hardyctl reset-2fa`.
 
+### Account requests (decisions 590-594)
+
+- `internal/signup`: `names.go` (usernames: local and domain rules together,
+  reserved names, `Skeleton` on top of `internal/lookalike`), `store.go`
+  (`signup_requests`, migration `0220_signup.sql`; caps, expiry and
+  approve/reject once under `BEGIN IMMEDIATE`), `claims.go`
+  (`signup_claims`: a new domain account's chosen password as an Argon2id
+  hash until its first sign-in) and `provision.go` (`Provisioner`: steps
+  account, groups, home, mailbox, apps, twofactor, email; each recorded,
+  idempotent, retryable).
+- `api/handlers_signup.go`: public `GET`/`POST /signup` (offered only when
+  on, and at home unless allowed from the internet; rate limits by
+  `auth.AddrKey`, honeypot and form token, generic `name_unavailable`),
+  admin `/signup/settings`, `/signup/requests`, `.../approve|reject|retry`,
+  jobs `signup.provision` and `signup.reject` (lock `signup`). The back ends
+  are the root ops administrators use (`domain.users`, `domain.user.create`,
+  `domain.group.update`, `domain.user.password`), the new
+  `files.home.ensure` (`smb.Manager.EnsureHome`), the mail server's account
+  sync, the App Store's access lists and `notify.Dispatcher.SendDirect`.
+- `auth.SignIn.Claim` sets a claimed password before Kerberos is asked;
+  `mfa_required` makes `MFA.Requirement`/`MustEnroll` treat the account like
+  an administrator past the grace period.
+
 ## Jobs and events
 
 Long operations run as jobs: queued, persisted in SQLite, run by a worker

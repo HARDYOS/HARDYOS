@@ -652,3 +652,47 @@ func TestSignupNameTakenMeanwhile(t *testing.T) {
 		t.Fatalf("renamed = %v", got)
 	}
 }
+
+// A claim is for the account the request made: an administrator's password
+// wins over it, and a later account under the same name never gets the
+// request's password.
+func TestSignupClaimBoundToAccount(t *testing.T) {
+	e := newSignupEnv(t, true)
+	e.settings(t, true, false)
+	approve := func(name string) {
+		t.Helper()
+		if code, out := e.ask(t, e.client(t), "192.168.1.20", person(name)); code != 202 {
+			t.Fatalf("ask %s = %d %v", name, code, out)
+		}
+		var list []map[string]any
+		e.admin.do("GET", "/api/v1/signup/requests?state=pending", nil, &list)
+		var acc JobAccepted
+		if code := e.admin.do("POST", fmt.Sprintf("/api/v1/signup/requests/%d/approve", int(list[0]["id"].(float64))), map[string]any{}, &acc); code != 202 {
+			t.Fatalf("approve %s = %d", name, code)
+		}
+		if j := waitJob(t, e.admin, acc.Job.(map[string]any)["id"].(string)); j["state"] != "succeeded" {
+			t.Fatalf("job = %v", j)
+		}
+	}
+	// The account deleted and made again by someone else: no claim.
+	approve("olivia")
+	e.dc.add("olivia", "Some0ne-Else!") // a new directory object (other GUID)
+	if code := e.client(t).do("POST", "/api/v1/auth/login", map[string]string{"username": "olivia", "password": signupPW}, nil); code != 401 {
+		t.Fatalf("the request's password worked on another account: %d", code)
+	}
+	e.dc.mu.Lock()
+	pw := e.dc.passwords["olivia"]
+	e.dc.mu.Unlock()
+	if pw != "Some0ne-Else!" || e.server.signup.store.HasClaim(context.Background(), "olivia") {
+		t.Fatalf("password %q, claim kept %t", pw, e.server.signup.store.HasClaim(context.Background(), "olivia"))
+	}
+	// An administrator's reset drops the claim.
+	approve("piaa")
+	if !e.server.signup.store.HasClaim(context.Background(), "piaa") {
+		t.Fatal("no claim")
+	}
+	e.server.dropSignupClaim(context.Background(), "PIAA")
+	if e.server.signup.store.HasClaim(context.Background(), "piaa") {
+		t.Fatal("claim kept after an administrator's reset")
+	}
+}

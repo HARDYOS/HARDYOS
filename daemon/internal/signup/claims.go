@@ -19,7 +19,11 @@ import (
 
 // Claim is a waiting claim.
 type Claim struct {
-	Account   string
+	Account string
+	// GUID is the objectGUID of the account the request made: the claim
+	// is only ever for that directory object, never for a later account
+	// under the same name.
+	GUID      string
 	RequestID int64
 }
 
@@ -31,12 +35,12 @@ func (s *Store) MatchClaim(ctx context.Context, account, pw string) (*Claim, boo
 	acct := strings.ToLower(strings.TrimSpace(account))
 	var c Claim
 	var hash, expires string
-	err := s.DB.QueryRowContext(ctx, `SELECT account, request_id, password_hash, expires_at FROM signup_claims WHERE account = ?`, acct).
-		Scan(&c.Account, &c.RequestID, &hash, &expires)
+	err := s.DB.QueryRowContext(ctx, `SELECT account, guid, request_id, password_hash, expires_at FROM signup_claims WHERE account = ?`, acct).
+		Scan(&c.Account, &c.GUID, &c.RequestID, &hash, &expires)
 	if err != nil {
 		return nil, false
 	}
-	if !s.now().Before(store.ParseTime(expires)) {
+	if c.GUID == "" || !s.now().Before(store.ParseTime(expires)) {
 		return nil, false
 	}
 	if !auth.VerifyPassword(pw, hash) {

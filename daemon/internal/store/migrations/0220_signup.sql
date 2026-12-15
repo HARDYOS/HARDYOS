@@ -50,6 +50,7 @@ CREATE INDEX signup_requests_addr ON signup_requests (addr_key, state);
 -- sign-in sets it in the domain (decision 591).
 CREATE TABLE signup_claims (
     account       TEXT PRIMARY KEY,         -- sAMAccountName, lower case
+    guid          TEXT NOT NULL,            -- the account's objectGUID: a claim is only for that account
     request_id    INTEGER NOT NULL,
     password_hash TEXT NOT NULL,
     expires_at    TEXT NOT NULL
