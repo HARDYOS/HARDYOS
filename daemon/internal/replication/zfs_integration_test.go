@@ -50,6 +50,8 @@ func (restorer) VMAdopt(context.Context, string) ([]string, error) { return nil,
 func (restorer) AppsPool(context.Context) (string, error)          { return "", replica.ErrNotFound }
 func (restorer) AppAdopt(context.Context, string) error            { return nil }
 func (restorer) MailPool(context.Context) (string, error)          { return "", replica.ErrNotFound }
+func (restorer) S3Pool(context.Context) (string, error)            { return "", replica.ErrNotFound }
+func (restorer) S3Replace(context.Context, string) (string, error) { return "", replica.ErrNotFound }
 func (restorer) MailRestore(context.Context, string, json.RawMessage) (json.RawMessage, []string, error) {
 	return nil, nil, replica.ErrNotFound
 }

@@ -733,6 +733,27 @@ func (r *Root) replace(ctx context.Context, st *ApplyArgs, source func(aside str
 	return aside, nil
 }
 
+// ReplaceFrom makes the dataset again from a snapshot of a restored copy
+// (<pool>/s3-restores/<id>@<snapshot>, replication), keeping the current
+// one aside. Returns the kept dataset.
+func (r *Root) ReplaceFrom(ctx context.Context, snapshot string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st, err := r.load()
+	if err != nil {
+		return "", err
+	}
+	ds, snap, ok := strings.Cut(snapshot, "@")
+	prefix := st.Pool + "/s3-restores/"
+	if !ok || !strings.HasPrefix(ds, prefix) || zfs.ValidDatasetName(ds) != nil || !snapLabelRE.MatchString(snap) ||
+		strings.Contains(strings.TrimPrefix(ds, prefix), "/") {
+		return "", invalid("not a restored copy of S3 storage")
+	}
+	return r.replace(ctx, st, func(string) (string, error) { return snapshot, nil })
+}
+
+var snapLabelRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,200}$`)
+
 // ---- backups -----------------------------------------------------------
 
 // BackupSource is the dataset cloud backups snapshot (ErrNotSetUp when

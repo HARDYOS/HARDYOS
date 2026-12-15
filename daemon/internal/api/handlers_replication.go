@@ -294,6 +294,8 @@ type replicationRestoreRequest struct {
 	Confirm  bool   `json:"confirm"`
 	// Mail: what of the mail item to restore (kind mail).
 	Mail *mail.RestoreArgs `json:"mail,omitempty"`
+	// ConfirmName is "s3" for the S3 item (it replaces all of S3 storage).
+	ConfirmName string `json:"confirmName,omitempty"`
 }
 
 func (s *Server) handleReplicationRestore(w http.ResponseWriter, r *http.Request, u *auth.User) {
@@ -339,6 +341,12 @@ func (s *Server) handleReplicationRestore(w http.ResponseWriter, r *http.Request
 			return
 		}
 		req.Pool, req.NewID, req.Name = "", "", ""
+	case replica.KindS3:
+		if req.ConfirmName != "s3" {
+			writeError(w, http.StatusBadRequest, "confirm_required", "type s3 to confirm: the replica replaces all of S3 storage here (the current one is kept aside)")
+			return
+		}
+		req.Pool, req.NewID, req.Name = "", "", ""
 	}
 	if req.Kind != replica.KindMail {
 		req.Mail = nil
@@ -347,7 +355,7 @@ func (s *Server) handleReplicationRestore(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "confirm_required", "confirm the restore: it copies the replica back onto this server")
 		return
 	}
-	p := replication.RestoreParams{Target: t.ID, Kind: req.Kind, ID: req.ID, Snapshot: req.Snapshot, Pool: req.Pool, NewID: req.NewID, Name: strings.TrimSpace(req.Name), Mail: req.Mail}
+	p := replication.RestoreParams{Target: t.ID, Kind: req.Kind, ID: req.ID, Snapshot: req.Snapshot, Pool: req.Pool, NewID: req.NewID, Name: strings.TrimSpace(req.Name), Mail: req.Mail, Confirm: req.ConfirmName}
 	s.submit(w, r, u, replication.JobRestore, "Restore "+req.ID+" from "+t.Name, p, "replication.restore", t.Name+" "+req.Kind+"/"+req.ID+"@"+req.Snapshot+describeMailRestore(req.Mail), nil)
 }
 

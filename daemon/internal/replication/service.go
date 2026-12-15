@@ -373,6 +373,8 @@ type RestoreParams struct {
 	Name     string `json:"name,omitempty"`
 	// Mail says what of the mail item goes back (kind mail only).
 	Mail *mail.RestoreArgs `json:"mail,omitempty"`
+	// Confirm is "s3" for the S3 item: it replaces all of S3 storage.
+	Confirm string `json:"confirm,omitempty"`
 }
 
 // PairingParams opens a pairing code (the code waits in Secrets).

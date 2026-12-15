@@ -193,7 +193,11 @@ func (fakeRestorer) VMFree(context.Context, string) error              { return 
 func (fakeRestorer) VMAdopt(context.Context, string) ([]string, error) { return []string{"x"}, nil }
 func (fakeRestorer) AppsPool(context.Context) (string, error)          { return "tank", nil }
 func (fakeRestorer) AppAdopt(context.Context, string) error            { return nil }
-func (fakeRestorer) MailPool(context.Context) (string, error)          { return "tank", nil }
+func (fakeRestorer) S3Pool(context.Context) (string, error)            { return "tank", nil }
+func (fakeRestorer) S3Replace(context.Context, string) (string, error) {
+	return "tank/s3-before-x", nil
+}
+func (fakeRestorer) MailPool(context.Context) (string, error) { return "tank", nil }
 func (fakeRestorer) MailRestore(context.Context, string, json.RawMessage) (json.RawMessage, []string, error) {
 	return json.RawMessage(`{}`), nil, nil
 }

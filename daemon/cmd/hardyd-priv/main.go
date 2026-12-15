@@ -312,7 +312,7 @@ func main() {
 		// Replication between servers: snapshots, zfs send and receive
 		// (into <pool>/replicas/<source>/ only), restores. VMs are frozen
 		// by their guest agent for the snapshot when they can be.
-		replItems := &priv.ReplicationItems{Shares: shm, Apps: am, VMs: vmm, Mail: mailRoot}
+		replItems := &priv.ReplicationItems{Shares: shm, Apps: am, VMs: vmm, Mail: mailRoot, S3: s3Root}
 		priv.RegisterReplication(s, &replica.Manager{Runner: sysexec.Exec{}, Items: replItems, Restore: replItems, Freeze: vmm.Frozen,
 			Prepare: replItems.Prepare, Log: log})
 		priv.RegisterBootRepair(s, priv.StorageEnv{Runner: sysexec.Exec{}, Root: os.DirFS("/")}, "/", boot.ConfigPath)
