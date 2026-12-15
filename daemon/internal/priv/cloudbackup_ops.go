@@ -138,6 +138,9 @@ func RegisterCloudBackup(s *Server, r *cloudbackup.Root) {
 				if it.Kind == cloudbackup.ItemSystem {
 					journal.Warn("AUDIT cloud backup: settings and keys backed up", "target", a.Target, "task", a.Task, "run", a.Run)
 				}
+				if it.Kind == cloudbackup.ItemS3 {
+					journal.Warn("AUDIT cloud backup: S3 storage (objects, IAM users and access keys) backed up", "target", a.Target, "task", a.Task, "run", a.Run)
+				}
 				if it.Kind == cloudbackup.ItemMail {
 					journal.Warn("AUDIT cloud backup: mail and DKIM keys backed up", "target", a.Target, "task", a.Task, "run", a.Run)
 				}

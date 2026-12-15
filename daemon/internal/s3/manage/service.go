@@ -44,6 +44,10 @@ type Service struct {
 	conds map[string]string
 	// down counts failed health checks in a row.
 	down int
+	// verify (during a reconcile) checks each policy and status against
+	// RustFS's; userStatus is RustFS's list of IAM users' statuses then.
+	verify     bool
+	userStatus map[string]string
 	// usage is the last usage figures by bucket, and when.
 	usage   map[string]int64
 	usageAt time.Time
@@ -446,13 +450,21 @@ func (s *Service) applyUserLocked(ctx context.Context, a Account, u *UserRow, fo
 	if s.applied == nil {
 		s.applied = map[int64]appliedUser{}
 	}
-	prev, ok := s.applied[a.ID]
-	if ok && !force && prev.policy == h && prev.enabled == a.Active {
-		return nil
-	}
 	root, err := s.root(ctx)
 	if err != nil {
 		return err
+	}
+	prev, ok := s.applied[a.ID]
+	if ok && !force && prev.policy == h && prev.enabled == a.Active {
+		if !s.verify {
+			return nil
+		}
+		// The reconcile checks what RustFS actually has: a restored
+		// dataset brings back older policies and statuses (decision 587).
+		got, err := root.Policy(ctx, s3.PolicyName(a.ID))
+		if err == nil && s3.SamePolicy(got, doc) && s.userStatus[s3.IAMUser(a.ID)] == map[bool]string{true: "enabled", false: "disabled"}[a.Active] {
+			return nil
+		}
 	}
 	if err := root.AddPolicy(ctx, s3.PolicyName(a.ID), doc); err != nil {
 		return fmt.Errorf("saving %s's policy: %w", a.Username, err)
@@ -1092,7 +1104,14 @@ func (s *Service) Reconcile(ctx context.Context) (*ReconcileResult, error) {
 			}
 		}
 	}
-	if err := s.syncAllLocked(ctx); err != nil {
+	s.userStatus = map[string]string{}
+	for n, u := range users {
+		s.userStatus[n] = u.Status
+	}
+	s.verify = true
+	err = s.syncAllLocked(ctx)
+	s.verify, s.userStatus = false, nil
+	if err != nil {
 		res.Errors = append(res.Errors, err.Error())
 	}
 	if err := s.quotasLocked(ctx, true, 0); err != nil {

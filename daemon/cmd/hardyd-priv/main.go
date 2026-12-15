@@ -296,7 +296,7 @@ func main() {
 		// backup" left is taken over now (after the settings restore above).
 		cb := &cloudbackup.Root{
 			Restic: &cloudbackup.Restic{Sandbox: cloudbackup.SystemSandbox()}, Vol: &cloudbackup.ZFS{Runner: sysexec.Exec{}}, DBOwner: hardydUID,
-			Shares: shm, Apps: am, VMs: vmm, System: bk, Mail: mailRoot, Log: log,
+			Shares: shm, Apps: am, VMs: vmm, System: bk, Mail: mailRoot, S3: s3Root, Log: log,
 			Key: func() ([]byte, error) { return priv.RootKeyFor(zfs.KeyDir, "cloud-backup") },
 		}
 		if fw != nil {

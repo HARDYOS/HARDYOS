@@ -72,6 +72,16 @@ type Mail interface {
 	RebuildFrom(ctx context.Context, pool, dir string) (*mail.RestoreResult, error)
 }
 
+// S3 is S3 storage's root side (s3.Root): its dataset, and replacing
+// its contents from a version (decision 587).
+type S3 interface {
+	// BackupSource is the dataset (s3.ErrNotSetUp when S3 storage is off).
+	BackupSource(ctx context.Context) (dataset, pool string, err error)
+	// RestoreData stops RustFS, takes a safety snapshot, calls fill with
+	// the dataset's folder and starts RustFS again ("s3" typed in confirm).
+	RestoreData(ctx context.Context, confirm string, fill func(ctx context.Context, dir, dataset string) error) (string, error)
+}
+
 // Files runs file operations as a person (fileworker.Server), for
 // restores people make of their own files.
 type Files interface {
@@ -90,6 +100,7 @@ type Root struct {
 	VMs    VMs    // nil: VMs can't be backed up
 	System System // nil: no settings in backups
 	Mail   Mail   // nil: mail can't be backed up
+	S3     S3     // nil: S3 storage can't be backed up
 	Files  Files  // nil: people can't restore their own files
 	// Dir is root's state directory for backups
 	// (rootfile.RootStateDir/cloudbackup).
@@ -388,6 +399,9 @@ const (
 	// ItemMail is the mail server (decision 460): <pool>/mail and, as its
 	// "webmail" part, the Roundcube app's data.
 	ItemMail = "mail"
+	// ItemS3 is S3 storage (decision 587): <pool>/s3, RustFS's objects
+	// and IAM state with HardlineOS's manifest of owners and shares.
+	ItemS3 = "s3"
 )
 
 // WebmailApp is the catalog app whose data is the mail item's webmail part.
@@ -404,7 +418,7 @@ var itemIDRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 // Check validates an item.
 func (it Item) Check() error {
 	switch it.Kind {
-	case ItemSystem, ItemMail:
+	case ItemSystem, ItemMail, ItemS3:
 		if it.ID != "" {
 			return problemf("the %s item has no id", it.Kind)
 		}
@@ -420,7 +434,7 @@ func (it Item) Check() error {
 
 // Key is the item's tag value: share:media, system.
 func (it Item) Key() string {
-	if it.Kind == ItemSystem || it.Kind == ItemMail {
+	if it.Kind == ItemSystem || it.Kind == ItemMail || it.Kind == ItemS3 {
 		return it.Kind
 	}
 	return it.Kind + ":" + it.ID
@@ -428,12 +442,12 @@ func (it Item) Key() string {
 
 // ParseItem reads an item key.
 func ParseItem(key string) (Item, error) {
-	if key == ItemSystem || key == ItemMail {
+	if key == ItemSystem || key == ItemMail || key == ItemS3 {
 		return Item{Kind: key}, nil
 	}
 	k, id, ok := strings.Cut(key, ":")
 	it := Item{Kind: k, ID: id}
-	if !ok || k == ItemSystem || k == ItemMail {
+	if !ok || k == ItemSystem || k == ItemMail || k == ItemS3 {
 		return it, problemf("bad item %q", key)
 	}
 	return it, it.Check()

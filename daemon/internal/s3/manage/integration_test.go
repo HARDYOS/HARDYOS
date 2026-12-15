@@ -84,7 +84,9 @@ func (c rootCaller) Call(ctx context.Context, op string, args, out any) error {
 	case s3.OpRollback:
 		var a s3.SnapshotArgs
 		_ = json.Unmarshal(b, &a)
-		res, err = c.r.Rollback(ctx, a)
+		var kept string
+		kept, err = c.r.Rollback(ctx, a)
+		res = map[string]string{"kept": kept}
 	default:
 		return fmt.Errorf("op %s not in the test", op)
 	}

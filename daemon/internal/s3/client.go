@@ -708,3 +708,27 @@ func (c *Client) DataUsage(ctx context.Context) (map[string]int64, error) {
 
 // XMLEscape escapes text for an XML answer.
 func XMLEscape(s string) string { return xmlEscape(s) }
+
+// Policy reads a policy document (nil when there's none).
+func (c *Client) Policy(ctx context.Context, name string) (json.RawMessage, error) {
+	var out struct {
+		Policy json.RawMessage `json:"policy"`
+	}
+	err := c.admin(ctx, http.MethodGet, "info-canned-policy", url.Values{"name": {name}}, nil, &out)
+	if IsStatus(err, http.StatusNotFound) {
+		return nil, nil
+	}
+	return out.Policy, err
+}
+
+// SamePolicy reports whether two policy documents say the same (key
+// order aside).
+func SamePolicy(a, b []byte) bool {
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return false
+	}
+	xa, _ := json.Marshal(x)
+	ya, _ := json.Marshal(y)
+	return bytes.Equal(xa, ya)
+}

@@ -341,7 +341,7 @@ func Env(mp string, domains []string) string {
 	fmt.Fprintf(&b, "RUSTFS_ADDRESS=%s\n", InternalAddr)
 	b.WriteString("RUSTFS_CONSOLE_ENABLE=false\n")
 	b.WriteString("RUSTFS_REGION=" + Region + "\n")
-	b.WriteString("RUSTFS_OBS_LOGGER_LEVEL=warn\n")
+	b.WriteString("RUSTFS_OBS_LOGGER_LEVEL=error\n")
 	if len(domains) > 0 {
 		d := append([]string(nil), domains...)
 		sort.Strings(d)
@@ -731,4 +731,48 @@ func (r *Root) replace(ctx context.Context, st *ApplyArgs, source func(aside str
 	}
 	_, _ = r.run(ctx, "zfs", "unmount", aside)
 	return aside, nil
+}
+
+// ---- backups -----------------------------------------------------------
+
+// BackupSource is the dataset cloud backups snapshot (ErrNotSetUp when
+// S3 storage isn't on). The manifest hardyd keeps in it is the
+// snapshot's record of owners and shares.
+func (r *Root) BackupSource(ctx context.Context) (dataset, pool string, err error) {
+	a, err := r.load()
+	if err != nil {
+		return "", "", err
+	}
+	return Dataset(a.Pool), a.Pool, nil
+}
+
+// RestoreData replaces the whole dataset's contents from a version
+// (cloud backups, decision 587): "s3" typed in confirm; RustFS stopped, a
+// safety snapshot taken first, fill writes the version into the dataset's
+// folder (and removes what the version doesn't have), then RustFS starts
+// again. Returns the safety snapshot's name.
+func (r *Root) RestoreData(ctx context.Context, confirm string, fill func(ctx context.Context, dir, dataset string) error) (string, error) {
+	if strings.TrimSpace(confirm) != "s3" {
+		return "", invalid("type s3 to confirm replacing all of S3 storage")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	a, mp, err := r.mountpoint(ctx)
+	if err != nil {
+		return "", err
+	}
+	ds := Dataset(a.Pool)
+	if _, err := r.run(ctx, "systemctl", "stop", Unit); err != nil {
+		return "", fmt.Errorf("stopping RustFS: %w", err)
+	}
+	defer func() {
+		if err := r.apply(context.WithoutCancel(ctx), *a); err != nil {
+			r.log().Warn("s3: starting RustFS after a restore", "err", err)
+		}
+	}()
+	safety := "hardyos-before-restore-" + r.now().UTC().Format("20060102-150405")
+	if _, err := r.run(ctx, "zfs", "snapshot", ds+"@"+safety); err != nil {
+		return "", fmt.Errorf("taking a safety snapshot: %w", err)
+	}
+	return safety, fill(ctx, mp, ds)
 }
