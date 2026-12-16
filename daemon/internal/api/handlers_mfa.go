@@ -526,7 +526,7 @@ func (s *Server) handle2FADisable(w http.ResponseWriter, r *http.Request, u *aut
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if u.IsAdmin() {
+	if auth.MustKeepFactor(r.Context(), s.cfg.DB, u) {
 		// Administrators keep a second factor: the authenticator app can go
 		// only when a passkey that works is left (made for this server's
 		// base domain, not clone-warned; decision 544). Checked again,
@@ -710,7 +710,7 @@ func (s *Server) handleUser2FAReset(w http.ResponseWriter, r *http.Request, admi
 	}
 	// An administrator sets up a new authenticator at their next sign-in,
 	// with no new grace period.
-	if err := s.mfa.Reset(r.Context(), t.ID, t.IsAdmin()); err != nil {
+	if err := s.mfa.Reset(r.Context(), t.ID, auth.MustKeepFactor(r.Context(), s.cfg.DB, t)); err != nil {
 		internalError(s, w, err)
 		return
 	}

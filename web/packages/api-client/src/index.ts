@@ -368,3 +368,12 @@ export type NBStandbyBinding = S["NBStandbyBinding"];
 export type NBStandbyTakeover = S["NBStandbyTakeover"];
 export type NBPortForward = S["NBPortForward"];
 export type NBStandbyVPSStatus = S["NBStandbyVPSStatus"];
+// Account requests (decisions 590-594).
+export type SignupInfo = S["SignupInfo"];
+export type SignupRequest = S["SignupRequest"];
+export type SignupAccepted = S["SignupAccepted"];
+export type SignupSettings = S["SignupSettings"];
+export type SignupSettingsView = S["SignupSettingsView"];
+export type SignupStep = S["SignupStep"];
+export type SignupRequestRecord = S["SignupRequestRecord"];
+export type SignupApproveRequest = S["SignupApproveRequest"];

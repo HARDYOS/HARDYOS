@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -61,6 +62,19 @@ type PasswordReset struct {
 	Username           string `json:"username"`
 	Password           string `json:"password"`
 	MustChangePassword bool   `json:"mustChangePassword"`
+	// ObjectGUID, when set, must be the account's: a name now held by
+	// another directory object is refused (account requests, decision 591).
+	ObjectGUID string `json:"objectGuid,omitempty"`
+}
+
+var guidRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// checkGUID checks an optional expected objectGUID.
+func checkGUID(g string) error {
+	if g != "" && !guidRE.MatchString(g) {
+		return invalid("%q isn't an objectGUID", g)
+	}
+	return nil
 }
 
 // NewGroup creates a group.
@@ -286,6 +300,10 @@ func (m *Manager) ResetPassword(ctx context.Context, p PasswordReset) (*User, er
 	if err := CheckPassword(p.Password, p.Username); err != nil {
 		return nil, err
 	}
+	p.ObjectGUID = strings.ToLower(p.ObjectGUID)
+	if err := checkGUID(p.ObjectGUID); err != nil {
+		return nil, err
+	}
 	var out User
 	if err := m.admin(ctx, "user.password", p, &out); err != nil {
 		return nil, err
@@ -295,14 +313,28 @@ func (m *Manager) ResetPassword(ctx context.Context, p PasswordReset) (*User, er
 
 // SetUserEnabled turns an account on or off.
 func (m *Manager) SetUserEnabled(ctx context.Context, username string, on bool) (*User, error) {
+	return m.SetUserEnabledGUID(ctx, username, on, "")
+}
+
+// SetUserEnabledGUID is SetUserEnabled that, with guid, refuses a name
+// now held by another directory object.
+func (m *Manager) SetUserEnabledGUID(ctx context.Context, username string, on bool, guid string) (*User, error) {
 	if err := m.ready(); err != nil {
 		return nil, err
 	}
 	if err := CheckUsername(username); err != nil {
 		return nil, err
 	}
+	guid = strings.ToLower(guid)
+	if err := checkGUID(guid); err != nil {
+		return nil, err
+	}
+	args := map[string]any{"username": username, "enabled": on}
+	if guid != "" {
+		args["objectGuid"] = guid
+	}
 	var out User
-	if err := m.admin(ctx, "user.enable", map[string]any{"username": username, "enabled": on}, &out); err != nil {
+	if err := m.admin(ctx, "user.enable", args, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

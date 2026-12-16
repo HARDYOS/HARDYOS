@@ -101,6 +101,7 @@ func TestDCIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	signInIntegration(t, a, c1, pw)
+	signupIntegration(t, a, c1)
 	if _, err := a.SetForwarders(ctx, []string{"1.1.1.1"}); err != nil {
 		t.Fatal(err)
 	}

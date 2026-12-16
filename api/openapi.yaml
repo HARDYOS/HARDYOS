@@ -52,6 +52,12 @@ tags:
   - name: cluster
   - name: cluster-storage
   - name: cluster-ha
+  - name: signup
+    description: |
+      Family sign-up with administrator approval (decisions 590-594). Two
+      public endpoints (`GET` and `POST /signup`, no session) serve the
+      sign-in page's "Request an account" form; everything else is for
+      administrators.
 paths:
   /health:
     get:
@@ -751,6 +757,185 @@ paths:
       responses:
         "204": { description: Revoked }
         "404": { $ref: "#/components/responses/NotFound" }
+  # ---- Account requests (decisions 590-594). PUBLIC: only GET and POST /signup.
+  /signup:
+    get:
+      operationId: getSignupForm
+      summary: Whether the sign-in page offers "Request an account" here (public)
+      description: |
+        Offered only while an administrator has turned account requests on,
+        and only at home (LAN or NetBird) unless sign-up from the internet
+        is allowed too. When offered, the answer carries a form token (bound
+        to the caller's address, good for two hours, and only accepted
+        three seconds after it was handed out) and the rules.
+      tags: [signup]
+      security: []
+      responses:
+        "200":
+          description: The form's state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignupInfo" }
+    post:
+      operationId: requestAccount
+      summary: Ask for an account (public)
+      description: |
+        Stores a pending request only: no account exists and nothing can
+        sign in until an administrator approves. The password is kept only
+        as an Argon2id hash. Every attempt counts against the address (5 an
+        hour; IPv6 per /64) and the server (60 an hour from home, 60 from
+        the internet); at most 3 requests wait per address and 50 in all, of
+        which at most 30 from the internet. A reserved name, a look-alike of
+        one, an existing account's or another request's name all answer
+        the same `name_unavailable`. A filled honeypot field (`website`) or
+        a form sent too fast gets the normal answer and nothing is stored.
+        Requests expire after 30 days. Bodies are at most 8 KB.
+      tags: [signup]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignupRequest" }
+      responses:
+        "202":
+          description: The request waits for an administrator
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignupAccepted" }
+        "400":
+          description: "`invalid`, `weak_password`, `name_unavailable` or `form_expired`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: "`signup_off`: account requests aren't offered here"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: "`rate_limited` (see Retry-After) or `signup_addr_full`"
+          headers:
+            Retry-After:
+              schema: { type: integer }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: "`signup_full`: too many requests are waiting"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /signup/settings:
+    get:
+      operationId: getSignupSettings
+      summary: Account request settings and what an approval gives (admin)
+      tags: [signup]
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignupSettingsView" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      operationId: setSignupSettings
+      summary: Turn account requests on or off, and allow them from the internet (admin, audited)
+      tags: [signup]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignupSettings" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignupSettingsView" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /signup/requests:
+    get:
+      operationId: listSignupRequests
+      summary: Account requests, newest first (admin)
+      description: Where a request came from is shown coarsely (IPv4 /24, IPv6 /48, and home, NetBird or the internet); the full address is only in the audit log.
+      tags: [signup]
+      parameters:
+        - { name: state, in: query, required: false, schema: { type: string, enum: [pending, approved, rejected, expired] } }
+      responses:
+        "200":
+          description: Requests
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SignupRequestRecord" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /signup/requests/{id}/approve:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+    post:
+      operationId: approveSignupRequest
+      summary: Approve a request and set the account up (admin, job, audited)
+      description: |
+        Decided once: a second approval, one after expiry or one racing a
+        rejection is 409. The job (`signup.provision`) makes a domain account
+        (turned off until its first second factor) when this server runs a
+        domain controller (otherwise a local one)
+        through the same root operations as Control Panel, then its groups,
+        home folder (quota), mailbox, Photos and Office access, and requires
+        two-factor set-up at the first sign-in. Every step is recorded on
+        the request; a failed step can be run again (`/retry`).
+      tags: [signup]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignupApproveRequest" }
+      responses:
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /signup/requests/{id}/reject:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+    post:
+      operationId: rejectSignupRequest
+      summary: Reject a request (admin, job, audited)
+      description: The password hash goes at once; the job (`signup.reject`) e-mails the person when they left an address and an e-mail channel is set up.
+      tags: [signup]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignupRejectRequest" }
+      responses:
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /signup/requests/{id}/retry:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+    post:
+      operationId: retrySignupRequest
+      summary: Run an approved request's unfinished set-up again (admin, job, audited)
+      description: Steps already done are skipped. A new username may be given while the account hasn't been made (its name was taken meanwhile); without one, the name is checked again first. 409 `busy` while the request's job is queued or running.
+      tags: [signup]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignupRetryRequest" }
+      responses:
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /users:
     get:
       operationId: listUsers
@@ -13850,6 +14035,104 @@ components:
         name: { type: string }
         state: { type: string }
         cluster: { type: boolean, description: "a cluster app (it opens wherever it runs)" }
+    SignupInfo:
+      type: object
+      required: [offered]
+      properties:
+        offered: { type: boolean }
+        formToken: { type: string, description: "send back with the request" }
+        usernameMin: { type: integer }
+        usernameMax: { type: integer }
+        passwordMin: { type: integer }
+    SignupRequest:
+      type: object
+      required: [displayName, username, password, formToken]
+      properties:
+        displayName: { type: string, maxLength: 64 }
+        username: { type: string, description: "2-20 characters: lower-case letters, digits, '.', '-' or '_', starting with a letter" }
+        password: { type: string, description: "at least 10 characters with three of: lower case, upper case, digits, symbols; not containing the username" }
+        email: { type: string, description: "optional contact address, only used to tell the person the decision" }
+        note: { type: string, maxLength: 500 }
+        formToken: { type: string }
+        website: { type: string, description: "leave empty (a field people never see)" }
+    SignupAccepted:
+      type: object
+      required: [status, message]
+      properties:
+        status: { type: string, enum: [pending] }
+        message: { type: string }
+    SignupSettings:
+      type: object
+      required: [enabled, allowPublic]
+      properties:
+        enabled: { type: boolean, description: "offer \"Request an account\" on the sign-in page (off by default)" }
+        allowPublic: { type: boolean, description: "also on the sign-in page reached from the internet (Remote Access); off: home network and NetBird only" }
+    SignupSettingsView:
+      allOf:
+        - { $ref: "#/components/schemas/SignupSettings" }
+        - type: object
+          required: [domain, netbios, homes, defaultQuotaBytes, mail, email, pending, maxPending, maxPendingPerAddr]
+          properties:
+            domain: { type: boolean, description: "approvals make domain accounts (otherwise local ones)" }
+            netbios: { type: string }
+            homes: { type: string, description: "empty when approved accounts get a home folder, otherwise why not" }
+            defaultQuotaBytes: { type: integer, format: int64 }
+            mail: { type: string, description: "empty when they get a mailbox, otherwise why not" }
+            email: { type: string, description: "empty when decisions can be e-mailed, otherwise why not" }
+            pending: { type: integer }
+            maxPending: { type: integer }
+            maxPendingPerAddr: { type: integer }
+    SignupStep:
+      type: object
+      required: [name, status, detail, at]
+      properties:
+        name: { type: string, enum: [account, groups, home, mailbox, apps, twofactor, email] }
+        status: { type: string, enum: [running, ok, skipped, failed] }
+        detail: { type: string }
+        at: { type: string, format: date-time }
+    SignupRequestRecord:
+      type: object
+      required: [id, username, displayName, email, note, origin, from, state, createdAt, expiresAt, decidedAt, decidedBy, rejectReason,
+        finalUsername, accountSource, principal, groups, quotaBytes, steps, provisioned, jobId, mailed]
+      properties:
+        id: { type: integer, format: int64 }
+        username: { type: string, description: "as asked for" }
+        displayName: { type: string }
+        email: { type: string }
+        note: { type: string }
+        origin: { type: string, enum: [home, public] }
+        from: { type: string, description: "coarse: network and home, NetBird or the internet" }
+        state: { type: string, enum: [pending, approved, rejected, expired] }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        decidedAt: { type: string, format: date-time, nullable: true }
+        decidedBy: { type: string }
+        rejectReason: { type: string }
+        finalUsername: { type: string }
+        accountSource: { type: string, description: "local or domain once approved" }
+        principal: { type: string }
+        groups: { type: array, items: { type: string } }
+        quotaBytes: { type: integer, format: int64, nullable: true }
+        steps: { type: array, items: { $ref: "#/components/schemas/SignupStep" } }
+        provisioned: { type: boolean }
+        jobId: { type: string }
+        mailed: { type: boolean }
+    SignupApproveRequest:
+      type: object
+      properties:
+        username: { type: string, description: "replaces the name asked for" }
+        groups: { type: array, items: { type: string }, description: "domain groups (domain accounts only)" }
+        quotaBytes: { type: integer, format: int64, nullable: true, description: "home folder quota: null for File Services' default, 0 for none" }
+        confirmPrivileged: { type: boolean, description: "required (400 confirm_required otherwise) when a group gives power over the domain or this server: administrators', operators', policy and certificate groups, HardyOS Admins" }
+    SignupRejectRequest:
+      type: object
+      properties:
+        reason: { type: string, maxLength: 500 }
+        notify: { type: boolean, description: "e-mail the person (default: yes for requests from home, no for requests from the internet)" }
+    SignupRetryRequest:
+      type: object
+      properties:
+        username: { type: string, description: "a new name, only while the account hasn't been made" }
     PdfReauthRequest:
       type: object
       properties:

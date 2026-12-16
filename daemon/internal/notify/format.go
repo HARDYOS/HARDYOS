@@ -15,6 +15,9 @@ type message struct {
 	Server    string // this server's name
 	ServerURL string // https://… of the desktop, or ""
 	Note      string // e.g. "3 similar alerts were held back"
+	// Personal: a note to one person (SendDirect), not an alert: no
+	// severity, kind or alert footer.
+	Personal bool
 }
 
 // url is the absolute link for the event, if the server's address is known.
@@ -195,6 +198,14 @@ func webhookPayload(m message) []byte {
 // textBody is the plain-text email.
 func textBody(m message) string {
 	var b strings.Builder
+	if m.Personal {
+		b.WriteString(m.Body + "\n")
+		if u := m.url(); u != "" {
+			b.WriteString("\n" + u + "\n")
+		}
+		b.WriteString("\n-- \nSent by HardlineOS (" + m.Server + ").\n")
+		return b.String()
+	}
 	b.WriteString(m.Title + "\n\n")
 	if body := m.body(); body != "" {
 		b.WriteString(body + "\n\n")
@@ -211,6 +222,11 @@ func textBody(m message) string {
 // styles (mail clients drop stylesheets).
 func htmlBody(m message) string {
 	sev := map[string]string{SeverityInfo: "#22D3EE", SeverityWarning: "#F59E0B", SeverityCritical: "#EF4444"}[m.Severity]
+	label, meta, footer := sevLabel[m.Severity]+" · "+m.Server, m.Time.Local().Format("2006-01-02 15:04 MST")+" · "+m.Kind,
+		"Sent by HardlineOS. Change where alerts go in Control Panel › Notifications."
+	if m.Personal {
+		label, meta, footer = m.Server, "", "Sent by HardlineOS ("+m.Server+")."
+	}
 	paras := ""
 	for _, p := range strings.Split(m.body(), "\n") {
 		if strings.TrimSpace(p) == "" {
@@ -225,8 +241,8 @@ func htmlBody(m message) string {
 	return `<!doctype html><html><body style="margin:0;padding:24px;background:#05070D;font-family:'Plus Jakarta Sans',Segoe UI,Helvetica,Arial,sans-serif">` +
 		`<div style="max-width:560px;margin:0 auto;background:#0F1524;border:1px solid #1F2A40;border-radius:14px;overflow:hidden">` +
 		`<div style="height:4px;background:` + sev + `"></div><div style="padding:22px 24px">` +
-		`<p style="margin:0 0 6px;color:` + sev + `;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">` + html.EscapeString(sevLabel[m.Severity]) + ` · ` + html.EscapeString(m.Server) + `</p>` +
+		`<p style="margin:0 0 6px;color:` + sev + `;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">` + html.EscapeString(label) + `</p>` +
 		`<h1 style="margin:0 0 14px;color:#F4F7FF;font-size:19px;line-height:1.3">` + html.EscapeString(m.Title) + `</h1>` + paras + button +
-		`<p style="margin:20px 0 0;color:#6B7895;font-size:12px;font-family:'JetBrains Mono',Consolas,monospace">` + html.EscapeString(m.Time.Local().Format("2006-01-02 15:04 MST")+" · "+m.Kind) + `</p>` +
-		`</div></div><p style="max-width:560px;margin:12px auto 0;color:#6B7895;font-size:12px">Sent by HardlineOS. Change where alerts go in Control Panel › Notifications.</p></body></html>`
+		`<p style="margin:20px 0 0;color:#6B7895;font-size:12px;font-family:'JetBrains Mono',Consolas,monospace">` + html.EscapeString(meta) + `</p>` +
+		`</div></div><p style="max-width:560px;margin:12px auto 0;color:#6B7895;font-size:12px">` + html.EscapeString(footer) + `</p></body></html>`
 }

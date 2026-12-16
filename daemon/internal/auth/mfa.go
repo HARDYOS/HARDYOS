@@ -79,7 +79,7 @@ var (
 	ErrCodeLocked      = errors.New("too many wrong codes from outside: authenticator codes are turned off from outside for this account until its password is changed or an administrator resets two-factor sign-in; at home they still work, and so do recovery codes")
 	ErrNotEnrolled     = errors.New("two-factor sign-in isn't set up for this account")
 	ErrNoPending       = errors.New("start setting up two-factor sign-in again: the setup has expired")
-	ErrAdminMustKeep   = errors.New("administrators must keep two-factor sign-in on; set up a new authenticator instead")
+	ErrAdminMustKeep   = errors.New("administrators (and accounts that must use two-factor sign-in) must keep two-factor sign-in on; set up a new authenticator instead")
 	ErrBadSetupCode    = errors.New("that setup code isn't right or has expired; ask an administrator for a new one")
 	ErrSecretUnusable  = errors.New("this server can't read the authenticator secret (restored without keys?); use a recovery code")
 	ErrInvalidGraceDay = fmt.Errorf("the grace period must be 0-%d days", MaxAdminGraceDays)
@@ -158,6 +158,11 @@ type MFA struct {
 	Notify func(ctx context.Context, e MFAEvent)
 	// Now replaces the clock (tests).
 	Now func() time.Time
+	// FactorConfirmed is told when an account has confirmed a second
+	// factor (an authenticator's first code or a passkey): an approved
+	// account request's domain account is turned on then (decision 593).
+	// It runs before the caller starts a session. nil: nothing.
+	FactorConfirmed func(ctx context.Context, uid int64)
 
 	once sync.Once
 	// recovery and enroll are the limits for recovery codes and for
@@ -308,7 +313,7 @@ func (m *MFA) Status(ctx context.Context, u *User) (*MFAStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	st := &MFAStatus{Required: u.IsAdmin()}
+	st := &MFAStatus{Required: m.required(ctx, u)}
 	if st.Passkeys, err = passkeyCount(ctx, m.DB, u.ID); err != nil {
 		return nil, err
 	}
@@ -331,7 +336,7 @@ func (m *MFA) Status(ctx context.Context, u *User) (*MFAStatus, error) {
 		if st.OutsideFailures, err = m.outsideFailures(ctx, u.ID); err != nil {
 			return nil, err
 		}
-	} else if u.IsAdmin() {
+	} else if st.Required {
 		st.GraceUntil = timePtr(r.graceUntil)
 		st.MustEnroll = st.GraceUntil != nil && !m.now().Before(*st.GraceUntil)
 	}
@@ -382,15 +387,22 @@ func (m *MFA) SetGraceDays(ctx context.Context, days int) error {
 }
 
 // graceDeadline is an administrator's deadline, starting the grace period
-// the first time it's asked for.
-func (m *MFA) graceDeadline(ctx context.Context, uid int64, r *totpRow) (time.Time, error) {
+// the first time it's asked for. An account that must have two-factor
+// sign-in without being an administrator (an approved account request,
+// decision 593) gets no grace period: it sets it up at its first sign-in.
+func (m *MFA) graceDeadline(ctx context.Context, u *User, r *totpRow) (time.Time, error) {
+	uid := u.ID
 	if r != nil && r.graceUntil.Valid {
 		return store.ParseTime(r.graceUntil.String), nil
 	}
 	if err := m.ensureRow(ctx, uid); err != nil {
 		return time.Time{}, err
 	}
-	until := m.now().Add(time.Duration(m.GraceDays(ctx)) * 24 * time.Hour)
+	days := m.GraceDays(ctx)
+	if !u.IsAdmin() {
+		days = 0
+	}
+	until := m.now().Add(time.Duration(days) * 24 * time.Hour)
 	if _, err := m.DB.ExecContext(ctx, `UPDATE user_totp SET grace_until = ?, updated_at = ? WHERE user_id = ? AND grace_until IS NULL`,
 		store.FormatTime(until), store.Now(), uid); err != nil {
 		return time.Time{}, err
@@ -418,8 +430,8 @@ func (m *MFA) Requirement(ctx context.Context, u *User, outside bool) (Need, err
 		return NeedCode, nil
 	case outside:
 		return NeedSetupCode, nil
-	case u.IsAdmin():
-		until, err := m.graceDeadline(ctx, u.ID, r)
+	case m.required(ctx, u):
+		until, err := m.graceDeadline(ctx, u, r)
 		if err != nil {
 			return NeedNothing, err
 		}
@@ -432,9 +444,10 @@ func (m *MFA) Requirement(ctx context.Context, u *User, outside bool) (Need, err
 
 // MustEnroll reports whether a session of u (signed in without a second
 // factor) may only be used to set one up: an administrator whose grace
-// period is over.
+// period is over, or an account that must have it from the start
+// (decision 593).
 func (m *MFA) MustEnroll(ctx context.Context, u *User) (bool, error) {
-	if !u.IsAdmin() {
+	if !m.required(ctx, u) {
 		return false, nil
 	}
 	r, err := m.row(ctx, u.ID)
@@ -444,7 +457,7 @@ func (m *MFA) MustEnroll(ctx context.Context, u *User) (bool, error) {
 	if on, err := m.active(ctx, u.ID, r); err != nil || on {
 		return false, err
 	}
-	until, err := m.graceDeadline(ctx, u.ID, r)
+	until, err := m.graceDeadline(ctx, u, r)
 	if err != nil {
 		return false, err
 	}
@@ -467,6 +480,80 @@ func (m *MFA) PasswordAllowed(ctx context.Context, u *User, outside bool) (bool,
 	}
 	must, err := m.MustEnroll(ctx, u)
 	return !must, err
+}
+
+// required reports whether u must have two-factor sign-in: an
+// administrator, or an account an approved account request made
+// (decision 593).
+func (m *MFA) required(ctx context.Context, u *User) bool {
+	if u.IsAdmin() {
+		return true
+	}
+	if u == nil || u.Disabled || m.DB == nil {
+		return false
+	}
+	return PolicyRequired(ctx, m.DB, u)
+}
+
+// queryer is a database or a transaction.
+type queryer interface {
+	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
+}
+
+// PolicyRequired reports whether u is recorded in mfa_required: a local
+// account by its id, a domain account by its directory anchor (the
+// objectGUID recorded for its row), or a domain account whose request's
+// claim still waits for its first second factor. A query that fails
+// counts as required (fail closed).
+func PolicyRequired(ctx context.Context, db queryer, u *User) bool {
+	if u == nil {
+		return false
+	}
+	var n int
+	q := `SELECT COUNT(*) FROM mfa_required WHERE user_id = ?`
+	args := []any{u.ID}
+	if u.Source == SourceDomain {
+		sam := strings.ToLower(u.Username)
+		if i := strings.LastIndexByte(sam, '\\'); i >= 0 {
+			sam = sam[i+1:]
+		}
+		q = `SELECT (SELECT COUNT(*) FROM mfa_required WHERE anchor != '' AND anchor = (SELECT guid FROM oidc_subjects WHERE user_id = ?)) +
+			(SELECT COUNT(*) FROM signup_claims WHERE account = ?)`
+		args = []any{u.ID, sam}
+	}
+	if err := db.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {
+		return true
+	}
+	return n > 0
+}
+
+// MustKeepFactor reports whether u may not remove its last working second
+// factor: administrators and accounts that must have two-factor sign-in.
+func MustKeepFactor(ctx context.Context, db queryer, u *User) bool {
+	return u.IsAdmin() || (!u.Disabled && PolicyRequired(ctx, db, u))
+}
+
+// RequireMFAForUser records, in q (a transaction or the database), that
+// local account uid must set up two-factor sign-in at its first sign-in
+// and keep it (decision 593). Recording it again changes nothing.
+func RequireMFAForUser(ctx context.Context, q interface {
+	ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error)
+}, uid int64, reason string) error {
+	_, err := q.ExecContext(ctx, `INSERT INTO mfa_required (user_id, reason, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, uid, reason, store.Now())
+	return err
+}
+
+// RequireMFAForAnchor is RequireMFAForUser for a domain account, by its
+// objectGUID.
+func RequireMFAForAnchor(ctx context.Context, q interface {
+	ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error)
+}, anchor, reason string) error {
+	a := strings.ToLower(strings.TrimSpace(anchor))
+	if a == "" {
+		return errors.New("no directory anchor to require two-factor sign-in for")
+	}
+	_, err := q.ExecContext(ctx, `INSERT INTO mfa_required (anchor, reason, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, a, reason, store.Now())
+	return err
 }
 
 // ---- codes --------------------------------------------------------------------
@@ -799,6 +886,9 @@ func (m *MFA) ConfirmEnroll(ctx context.Context, u *User, code, bind string, o O
 	}
 	m.enroll.Succeed(key)
 	m.uncap(capKey)
+	if m.FactorConfirmed != nil {
+		m.FactorConfirmed(ctx, u.ID)
+	}
 	return codes, nil
 }
 
@@ -858,7 +948,7 @@ func (m *MFA) Disable(ctx context.Context, u *User, rpID string) error {
 		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_webauthn WHERE user_id = ?`, u.ID).Scan(&pk); err != nil {
 			return err
 		}
-		if u.IsAdmin() {
+		if MustKeepFactor(ctx, q, u) {
 			n, err := usablePasskeys(ctx, q, u.ID, rpID, 0)
 			if err != nil {
 				return err
@@ -917,6 +1007,9 @@ func (m *MFA) Reset(ctx context.Context, uid int64, enrollNow bool) error {
 func (m *MFA) FactorAdded(ctx context.Context, uid int64) error {
 	_, err := m.DB.ExecContext(ctx, `UPDATE user_totp SET grace_until = NULL, setup_code_hash = NULL, setup_code_expires = NULL, updated_at = ? WHERE user_id = ?`,
 		store.Now(), uid)
+	if err == nil && m.FactorConfirmed != nil {
+		m.FactorConfirmed(ctx, uid)
+	}
 	return err
 }
 
@@ -935,7 +1028,7 @@ func (m *MFA) FactorRemoved(ctx context.Context, uid int64) error {
 // (an administrator removed their passkeys) no new grace period: they set
 // one up at their next sign-in, as after a reset.
 func (m *MFA) EnrollNowIfNone(ctx context.Context, u *User) error {
-	if !u.IsAdmin() {
+	if !m.required(ctx, u) {
 		return nil
 	}
 	if on, err := m.Active(ctx, u.ID); err != nil || on {
