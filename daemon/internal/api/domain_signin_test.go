@@ -52,6 +52,10 @@ type signinDC struct {
 	adminsSID string
 	groups    []domain.Group
 	nextRID   int
+	// statusErr fails domain.status; onWrite is told of each account
+	// write the root helper is asked for (op name, account), before it.
+	statusErr error
+	onWrite   func(op, username string)
 }
 
 func (d *signinDC) add(name, pw string, groups ...string) *domain.UserGroups {
@@ -83,6 +87,9 @@ func (d *signinDC) register(ps *priv.Server) {
 	ps.Handle(priv.OpDomainStatus, func(ctx context.Context, _ json.RawMessage) (any, error) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
+		if d.statusErr != nil {
+			return nil, d.statusErr
+		}
 		if !d.provisioned {
 			return domain.Status{Available: true}, nil
 		}

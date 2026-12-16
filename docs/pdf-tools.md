@@ -69,17 +69,22 @@ same way as Home.
   limits its own address space (2 GiB), CPU time (20 s, a hard limit),
   stack (64 MB) and open files, drops every capability (hardyd keeps
   CAP_NET_BIND_SERVICE for its ports) and sets no-new-privileges on every
-  thread, checks that both took and refuses to parse anything otherwise,
+  thread, checks that both took and refuses to parse anything otherwise
+  (hardyd is built without cgo, so the runtime reaches every thread at
+  once; the single-thread fallback a cgo build needs is refused there),
   and asks for the highest out-of-memory score (if that fails it's a
   logged warning: the other limits still hold); then it reads the PDF. It's
   killed after 30 seconds. It answers on a private pipe
   (fd 3); its stdout and stderr go nowhere, so nothing a PDF library prints
-  can pass for an answer. When signing, hardyd takes exactly one 32-byte
+  can pass for an answer. It may send one warning, first; more is treated
+  as a crash. When signing, hardyd takes exactly one 32-byte
   digest from it, requires it for a signed result, and takes only a result
   that starts with the original bytes and adds at most 8 MB, whose one new
   byte range and CMS signature (by the person's certificate) it checks
-  again itself, parsing only the CMS. CI checks the worker's capabilities,
-  no_new_privs and OOM score in a build without the race detector. Denying the worker network and file access with
+  again itself, parsing only the CMS. CI checks the worker's capabilities
+  and no_new_privs on every thread, and its OOM score, in a build like
+  hardyd's (no cgo, no race detector) started with CAP_NET_BIND_SERVICE as
+  an unprivileged user, so there is a real capability to drop. Denying the worker network and file access with
   seccomp or Landlock is a follow-up. A crafted file that
   overflows the parser's stack (which Go can't recover from), loops or eats
   memory only ends that worker; the answer is "this file can't be read as a
@@ -149,7 +154,8 @@ Download certificate) to their trusted certificates.
   another person with the same name, whose saved signatures are removed
   too. The job names the certificates by serial when it's submitted, so a
   certificate the account's next owner gets is never touched; if they
-  can't be listed then, it revokes the ones issued up to that moment.
+  can't be listed then, it revokes the ones issued up to that moment,
+  including ones a newer certificate had already replaced.
 - There's no CRL or OCSP: revocations are this server's own list, and a
   signature made with a certificate revoked since is flagged whatever
   signing time it claims (the time comes from the signer, without a
@@ -170,7 +176,8 @@ next time it's used:
   every name excluded); each one taken or refused is journalled by
   hardyd-priv with its SHA-256 when it's merged and kept in its state until
   hardyd has audited it (`pdf.ca.restore`), so a restart in between can't
-  lose it. The ones taken are listed with their fingerprints in Control
+  lose it. Each waits once, at most 100 taken and 100 refused (more are
+  only in the journal), and hardyd acknowledges them 100 at a time. The ones taken are listed with their fingerprints in Control
   Panel › Document signing, and earlier CAs are checked against the
   profile again whenever they're read;
 - a fresh CA key is made by root at the next signing (or reissue);

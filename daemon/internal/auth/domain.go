@@ -179,8 +179,10 @@ type SignIn struct {
 	// password its request asked for (checked against the stored hash, for
 	// that directory object, its domain password unchanged since), and the
 	// sign-in goes on without Kerberos so the person can set up two-factor
-	// sign-in (decisions 591, 593). nil: never.
-	Claim func(ctx context.Context, name, pw string) bool
+	// sign-in (decisions 591, 593). It also returns that object's
+	// objectGUID: the account read again here must still be it before its
+	// identity is recorded. nil: never.
+	Claim func(ctx context.Context, name, pw string) (guid string, ok bool)
 
 	refreshing sync.Map // user ID -> *refreshState
 }
@@ -326,16 +328,19 @@ func (s *SignIn) Authenticate(ctx context.Context, typed, pw string) (*User, err
 	if info.LocalKDC == "" {
 		return nil, ErrNoLocalDC
 	}
-	if s.Claim != nil && pw != "" && len(pw) <= 1024 && s.Claim(ctx, name, pw) {
-		return s.claimedSignIn(ctx, info, name)
+	if s.Claim != nil && pw != "" && len(pw) <= 1024 {
+		if guid, ok := s.Claim(ctx, name, pw); ok {
+			return s.claimedSignIn(ctx, info, name, guid)
+		}
 	}
 	return s.domainSignIn(ctx, info, name, pw)
 }
 
 // claimedSignIn finishes a sign-in whose password Claim checked: the
 // account may be turned off in the domain (it is until its first second
-// factor), but nothing else may be wrong with it.
-func (s *SignIn) claimedSignIn(ctx context.Context, info *DomainInfo, name string) (*User, error) {
+// factor), but nothing else may be wrong with it, and it must still be
+// the directory object the claim is for (guid).
+func (s *SignIn) claimedSignIn(ctx context.Context, info *DomainInfo, name, guid string) (*User, error) {
 	if s.Anchor == nil {
 		// Without a recorded anchor the account's two-factor requirement
 		// (kept by objectGUID) couldn't follow it: fail closed.
@@ -350,6 +355,11 @@ func (s *SignIn) claimedSignIn(ctx context.Context, info *DomainInfo, name strin
 	}
 	switch {
 	case a == nil || !a.Exists:
+		return nil, ErrBadCredentials
+	case guid == "" || !strings.EqualFold(a.ObjectGUID, guid):
+		// Replaced between the claim's check and this read: never record
+		// another object as this sign-in's identity.
+		s.log().Warn("domain sign-in: an account request's account changed during its first sign-in", "user", name)
 		return nil, ErrBadCredentials
 	case a.Expired:
 		return nil, ErrAccountExpired

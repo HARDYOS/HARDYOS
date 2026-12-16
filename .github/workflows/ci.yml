@@ -46,7 +46,15 @@ jobs:
         working-directory: daemon
         run: |
           sudo apt-get install -y -qq poppler-utils qpdf openssl libnss3-tools
-          HARDYOS_PDF_TOOLS=1 go test ./internal/docsign -run 'TestExternalTools|TestWorkerProbe' -v -count 1
+          # Built like hardyd (CGO_ENABLED=0): hardening must reach every
+          # thread at once, never the single-thread fallback.
+          CGO_ENABLED=0 HARDYOS_PDF_TOOLS=1 go test ./internal/docsign -run 'TestExternalTools' -v -count 1
+          # The worker started with a capability to drop, as under hardyd
+          # (CAP_NET_BIND_SERVICE, ambient), as the unprivileged runner user.
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/docsign.test" ./internal/docsign
+          sudo HARDYOS_PDF_CAPS=1 TMPDIR="$RUNNER_TEMP" setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
+            --inh-caps=+net_bind_service --ambient-caps=+net_bind_service \
+            "$RUNNER_TEMP/docsign.test" -test.run TestWorkerProbe -test.v -test.count 1
       - name: build
         run: make build-daemon
 

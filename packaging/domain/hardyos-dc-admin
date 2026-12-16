@@ -21,7 +21,7 @@ from samba.dsdb import (
     UF_DONT_EXPIRE_PASSWD,
     UF_LOCKOUT,
 )
-from samba.ndr import ndr_unpack
+from samba.ndr import ndr_pack, ndr_unpack
 from samba.dcerpc import misc, security
 from samba.param import LoadParm
 from samba.samdb import SamDB
@@ -295,20 +295,63 @@ class Directory:
         if want and guid_of(m) != want:
             raise Fail("%s isn't the expected account any more (it was replaced)" % a["username"])
 
-    def user_password(self, a):
-        m = self._user(a["username"])
-        self._expect_guid(m, a)
+    def _target(self, m, a):
+        """The filter a write goes through: the account's DN and, with
+        objectGuid given, that objectGUID too, so the write itself can only
+        reach that directory object (the check above and the write are one
+        transaction as well)."""
+        f = "(distinguishedName=%s)" % ldb.binary_encode(str(m.dn))
+        want = (a.get("objectGuid") or "").lower()
+        if want:
+            f = "(&%s(objectGUID=%s))" % (f, ldb.binary_encode(ndr_pack(misc.GUID(want))))
+        return f
+
+    def _guarded(self, a, write):
+        """Looks the account up, checks objectGuid and runs write(m, filter)
+        in one transaction (ldb nests the library's own transactions)."""
+        self.db.transaction_start()
         try:
-            self.db.setpassword(
-                "(distinguishedName=%s)" % ldb.binary_encode(str(m.dn)), a["password"],
-                force_change_at_next_login=bool(a.get("mustChangePassword")),
-                username=a["username"],
-            )
-        except ldb.LdbError as e:
-            raise Fail(password_error(e))
-        # A new password also clears a lockout.
-        self._unlock(m)
+            m = self._user(a["username"])
+            self._expect_guid(m, a)
+            write(m, self._target(m, a))
+        except BaseException:
+            self.db.transaction_cancel()
+            raise
+        self.db.transaction_commit()
+
+    def user_password(self, a):
+        def write(m, target):
+            # SamDB.setpassword also turns the account on; a turned-off
+            # account stays off (an account request's until its first
+            # second factor, decision 593; an administrator's choice in
+            # Domain › Users). Same transaction: never seen on.
+            disabled = int(first(m, "userAccountControl", "0")) & UF_ACCOUNTDISABLE
+            try:
+                self.db.setpassword(
+                    target, a["password"],
+                    force_change_at_next_login=bool(a.get("mustChangePassword")),
+                    username=a["username"],
+                )
+            except ldb.LdbError as e:
+                raise Fail(password_error(e))
+            if disabled:
+                self.db.disable_account(target)
+            # A new password also clears a lockout.
+            self._unlock(m)
+        self._run_guarded(a, write)
         return self._user_json(self._user(a["username"]))
+
+    def _run_guarded(self, a, write):
+        try:
+            self._guarded(a, write)
+        except (Fail, ldb.LdbError):
+            raise
+        except Exception as e:
+            # samdb raises a plain Exception when the filter finds nothing:
+            # the object at that DN isn't the expected one any more.
+            if a.get("objectGuid") and "Unable to find" in str(e):
+                raise Fail("%s isn't the expected account any more (it was replaced)" % a["username"])
+            raise
 
     def _unlock(self, m):
         if ad_time(first(m, "lockoutTime", "0")) > 0:
@@ -317,15 +360,16 @@ class Directory:
             self.db.modify(msg)
 
     def user_enable(self, a):
-        m = self._user(a["username"])
-        self._expect_guid(m, a)
-        if a.get("enabled"):
-            self.db.enable_account("(distinguishedName=%s)" % ldb.binary_encode(str(m.dn)))
-            self._unlock(m)
-        else:
-            if a["username"].lower() == "administrator":
-                raise Fail("the domain Administrator can't be turned off")
-            self.db.disable_account("(distinguishedName=%s)" % ldb.binary_encode(str(m.dn)))
+        if not a.get("enabled") and a["username"].lower() == "administrator":
+            raise Fail("the domain Administrator can't be turned off")
+
+        def write(m, target):
+            if a.get("enabled"):
+                self.db.enable_account(target)
+                self._unlock(m)
+            else:
+                self.db.disable_account(target)
+        self._run_guarded(a, write)
         return self._user_json(self._user(a["username"]))
 
     def user_delete(self, a):
