@@ -224,7 +224,7 @@ function DecidedRow({ r, onRetry, retrying }: { r: SignupRequestRecord; onRetry:
   );
 }
 
-function ApproveDialog({ r, view, onClose, onStarted }: { r: SignupRequestRecord; view: SignupSettingsView; onClose: () => void; onStarted: (job: string) => void }) {
+export function ApproveDialog({ r, view, onClose, onStarted }: { r: SignupRequestRecord; view: SignupSettingsView; onClose: () => void; onStarted: (job: string) => void }) {
   const [username, setUsername] = useState(r.username);
   const [groups, setGroups] = useState<string[]>([]);
   const [quota, setQuota] = useState(view.defaultQuotaBytes ? String(Math.round(view.defaultQuotaBytes / 2 ** 30)) : "");
@@ -245,6 +245,13 @@ function ApproveDialog({ r, view, onClose, onStarted }: { r: SignupRequestRecord
       ),
     onSuccess: (res) => onStarted(res.job.id),
   });
+  // A confirmation is for the groups it was given with: changing them asks
+  // again, and an earlier confirm_required answer no longer applies.
+  const changeGroups = (next: string[]) => {
+    setGroups(next);
+    setConfirmPrivileged(false);
+    approve.reset();
+  };
   // hardyd also finds groups powerful by SID or nesting: its
   // confirm_required answer shows the confirmation too.
   const serverAsks = approve.error instanceof ApiFailure && approve.error.code === "confirm_required";
@@ -282,7 +289,7 @@ function ApproveDialog({ r, view, onClose, onStarted }: { r: SignupRequestRecord
                         <input
                           type="checkbox"
                           checked={groups.includes(g.name)}
-                          onChange={(e) => setGroups(e.target.checked ? [...groups, g.name] : groups.filter((x) => x !== g.name))}
+                          onChange={(e) => changeGroups(e.target.checked ? [...groups, g.name] : groups.filter((x) => x !== g.name))}
                         />
                         <span>{g.name}</span>
                       </label>

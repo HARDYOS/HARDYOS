@@ -158,6 +158,9 @@ func registerSignupDCOps(ps *priv.Server, dc *signinDC, homes *signupHomesFake) 
 	ps.Handle(priv.OpDomainUserPassword, func(_ context.Context, raw json.RawMessage) (any, error) {
 		var a domain.PasswordReset
 		_ = json.Unmarshal(raw, &a)
+		if dc.onWrite != nil {
+			dc.onWrite("password", a.Username)
+		}
 		if err := domain.CheckPassword(a.Password, a.Username); err != nil {
 			return nil, priv.Errorf(priv.CodeBadArgs, "%v", err)
 		}
@@ -177,6 +180,9 @@ func registerSignupDCOps(ps *priv.Server, dc *signinDC, homes *signupHomesFake) 
 	ps.Handle(priv.OpDomainUserEnable, func(_ context.Context, raw json.RawMessage) (any, error) {
 		var a priv.DomainUserEnableArgs
 		_ = json.Unmarshal(raw, &a)
+		if dc.onWrite != nil {
+			dc.onWrite("enabled", a.Username)
+		}
 		dc.mu.Lock()
 		defer dc.mu.Unlock()
 		g, ok := dc.accounts[strings.ToLower(a.Username)]
@@ -188,6 +194,21 @@ func registerSignupDCOps(ps *priv.Server, dc *signinDC, homes *signupHomesFake) 
 		}
 		g.Enabled = a.Enabled
 		return domain.User{Username: a.Username, Enabled: a.Enabled}, nil
+	})
+	ps.Handle(priv.OpDomainUserDelete, func(_ context.Context, raw json.RawMessage) (any, error) {
+		var a priv.DomainUserRef
+		_ = json.Unmarshal(raw, &a)
+		if dc.onWrite != nil {
+			dc.onWrite("delete", a.Username)
+		}
+		dc.mu.Lock()
+		defer dc.mu.Unlock()
+		if _, ok := dc.accounts[strings.ToLower(a.Username)]; !ok {
+			return nil, priv.Errorf(priv.CodeBadArgs, "no such user")
+		}
+		delete(dc.accounts, strings.ToLower(a.Username))
+		delete(dc.passwords, strings.ToLower(a.Username))
+		return map[string]string{"deleted": a.Username}, nil
 	})
 	ps.Handle(priv.OpDomainGroupUpdate, func(_ context.Context, raw json.RawMessage) (any, error) {
 		var a domain.GroupUpdate

@@ -91,17 +91,51 @@ type signupState struct {
 	deps *signupDeps
 
 	// claimLocks serializes claims per account (two first sign-ins at
-	// once); submitMu makes "not busy, so start a job" one step.
-	claimLocks sync.Map
+	// once, or a first factor and an administrator's change); an entry
+	// lives only while someone holds or waits for it. submitMu makes "not
+	// busy, so start a job" one step.
+	claimMu    sync.Mutex
+	claimLocks map[string]*claimLockEntry
 	submitMu   sync.Mutex
 }
 
-// claimLock locks one account's claim.
+type claimLockEntry struct {
+	mu    sync.Mutex
+	users int
+}
+
+// claimLock locks one account's claim; the returned func unlocks it.
+// Callers check HasClaim first, so accounts without a claim never take
+// one, and the entry is removed again when the last holder lets go.
 func (st *signupState) claimLock(account string) func() {
-	v, _ := st.claimLocks.LoadOrStore(strings.ToLower(account), &sync.Mutex{})
-	mu := v.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock
+	key := strings.ToLower(strings.TrimSpace(account))
+	st.claimMu.Lock()
+	if st.claimLocks == nil {
+		st.claimLocks = map[string]*claimLockEntry{}
+	}
+	e := st.claimLocks[key]
+	if e == nil {
+		e = &claimLockEntry{}
+		st.claimLocks[key] = e
+	}
+	e.users++
+	st.claimMu.Unlock()
+	e.mu.Lock()
+	return func() {
+		e.mu.Unlock()
+		st.claimMu.Lock()
+		if e.users--; e.users == 0 {
+			delete(st.claimLocks, key)
+		}
+		st.claimMu.Unlock()
+	}
+}
+
+// claimLockCount is how many accounts' claim locks exist (tests).
+func (st *signupState) claimLockCount() int {
+	st.claimMu.Lock()
+	defer st.claimMu.Unlock()
+	return len(st.claimLocks)
 }
 
 // signupDeps are the provisioning steps' back ends.
@@ -507,19 +541,41 @@ func (s *Server) domainNames(ctx context.Context, fresh bool) ([]string, error) 
 // signupDomain reports whether approvals make domain accounts: this server
 // runs a domain controller itself (the same check as domain sign-in).
 func (s *Server) signupDomain(ctx context.Context) (string, bool) {
+	netbios, _, on, _ := s.signupDomainInfo(ctx)
+	return netbios, on
+}
+
+// signupDomainInfo is signupDomain with the recorded HardyOS Admins SID
+// from the same reading of the domain. adminsKnown is false when the
+// domain is on but its information couldn't be read for the SID (only
+// with DomainOn replaced in tests): approvals then fail closed.
+func (s *Server) signupDomainInfo(ctx context.Context) (netbios, adminsSID string, on, adminsKnown bool) {
 	if s.signup.deps != nil && s.signup.deps.DomainOn != nil {
-		return s.signup.deps.DomainOn(ctx)
+		netbios, on = s.signup.deps.DomainOn(ctx)
+		if !on {
+			return netbios, "", false, true
+		}
+		if s.signin == nil || s.signin.Domain == nil {
+			return netbios, "", true, true
+		}
+		ictx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		info, err := s.signin.Domain.Info(ictx)
+		if err != nil || info == nil {
+			return netbios, "", true, false
+		}
+		return netbios, info.AdminsGroupSID, true, true
 	}
 	if s.signin == nil || s.signin.Domain == nil {
-		return "", false
+		return "", "", false, true
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	info, err := s.signin.Domain.Info(ctx)
 	if err != nil || info == nil || info.LocalKDC == "" {
-		return "", false
+		return "", "", false, true
 	}
-	return info.NetBIOS, true
+	return info.NetBIOS, info.AdminsGroupSID, true, true
 }
 
 // signupAlert tells administrators (Notifications: the desktop and the
@@ -582,33 +638,33 @@ func pwdUnix(t time.Time) int64 {
 // The first such sign-in sets the asked-for password in the domain (the
 // root op an administrator's reset uses) and checks the account again
 // afterwards. Anything else leaves the sign-in to Kerberos.
-func (s *Server) claimSignup(ctx context.Context, name, pw string) bool {
+func (s *Server) claimSignup(ctx context.Context, name, pw string) (string, bool) {
 	if s.signup == nil || s.cfg.Priv == nil || s.signin == nil || s.signin.Domain == nil || !s.signup.store.HasClaim(ctx, name) {
-		return false
+		return "", false
 	}
 	// One sign-in per account at a time, with the claim read under the
 	// lock: a second first sign-in sees what the first recorded.
 	defer s.signup.claimLock(name)()
 	c, ok := s.signup.store.MatchClaim(ctx, name, pw)
 	if !ok {
-		return false
+		return "", false
 	}
 	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer cancel()
 	a, err := s.signin.Domain.Account(dctx, c.Account)
 	if err != nil {
-		return false // the directory can't be asked: Kerberos answers as usual
+		return "", false // the directory can't be asked: Kerberos answers as usual
 	}
 	if !a.Exists || !strings.EqualFold(a.ObjectGUID, c.GUID) {
 		s.dropSignupClaimFor(ctx, c.Account, "the account isn't the one the request made")
-		return false
+		return "", false
 	}
 	if pwdUnix(a.PasswordSetAt) != c.PwdLastSet {
 		s.dropSignupClaimFor(ctx, c.Account, "the account's password was set outside this sign-in (Domain › Users or another tool)")
-		return false
+		return "", false
 	}
 	if c.PasswordSet {
-		return true
+		return c.GUID, true
 	}
 	var out domain.User
 	// Set only on that directory object (the helper refuses the name if
@@ -618,7 +674,7 @@ func (s *Server) claimSignup(ctx context.Context, name, pw string) bool {
 		s.recordSystem(ctx, "signup.claim", c.Account, "setting the asked-for password failed: "+err.Error())
 		s.signupNotify(ctx, "An approved account can't sign in",
 			fmt.Sprintf("Setting %s's chosen password in the domain failed (%v). Set a password in Control Panel › Domain › Users.", c.Account, err))
-		return false
+		return "", false
 	}
 	// Set by name: check the name still is the same object afterwards.
 	after, err := s.signin.Domain.Account(dctx, c.Account)
@@ -626,14 +682,14 @@ func (s *Server) claimSignup(ctx context.Context, name, pw string) bool {
 		s.dropSignupClaimFor(ctx, c.Account, "the account changed while its first password was set")
 		s.signupNotify(ctx, "Check a domain account's password",
 			fmt.Sprintf("%s was replaced in the domain while an approved request's password was being set. Set its password again in Control Panel › Domain › Users.", c.Account))
-		return false
+		return "", false
 	}
 	if err := s.signup.store.ClaimPasswordSet(ctx, c.Account, pwdUnix(after.PasswordSetAt)); err != nil {
 		s.log.Warn("account request: recording the first password", "account", c.Account, "err", err)
-		return false
+		return "", false
 	}
 	s.recordSystem(ctx, "signup.claim", c.Account, fmt.Sprintf("first sign-in of request %d: the asked-for password is now the domain password; the account stays off until two-factor sign-in is set up", c.RequestID))
-	return true
+	return c.GUID, true
 }
 
 // signupFactorConfirmed is MFA.FactorConfirmed: an approved request's
@@ -649,6 +705,9 @@ func (s *Server) signupFactorConfirmed(ctx context.Context, uid int64) {
 		return
 	}
 	sam := u.Username[strings.LastIndexByte(u.Username, '\\')+1:]
+	if !s.signup.store.HasClaim(ctx, sam) {
+		return // nearly every account: no lock is taken
+	}
 	defer s.signup.claimLock(sam)()
 	c, ok := s.signup.store.GetClaim(ctx, sam)
 	if !ok || !c.PasswordSet {
@@ -678,11 +737,53 @@ func (s *Server) signupFactorConfirmed(ctx context.Context, uid int64) {
 	var out domain.User
 	if err := s.cfg.Priv.Call(dctx, priv.OpDomainUserEnable, priv.DomainUserEnableArgs{Username: c.Account, Enabled: true, ObjectGUID: c.GUID}, &out); err != nil {
 		s.log.Warn("account request: turning the account on failed", "account", c.Account, "err", err)
+		s.recordSystemOutcome(ctx, "signup.enable", c.Account, audit.Failure,
+			fmt.Sprintf("request %d: turning the account on after two-factor sign-in was set up failed: %v", c.RequestID, err))
 		s.signupNotify(ctx, "An approved account is still off",
 			fmt.Sprintf("%s set up two-factor sign-in, but turning the account on in the domain failed (%v). Turn it on in Control Panel › Domain › Users.", c.Account, err))
 		return
 	}
+	s.recordSystemOutcome(ctx, "signup.enable", c.Account, audit.Success,
+		fmt.Sprintf("request %d: turned on in the domain (objectGUID %s) now that two-factor sign-in is set up", c.RequestID, c.GUID))
 	s.dropSignupClaimFor(ctx, c.Account, fmt.Sprintf("request %d: two-factor sign-in is set up; the account is on", c.RequestID))
+}
+
+// endSignupClaimFirst ends a waiting account request's claim on a domain
+// account before an administrator changes it in Domain › Users (password,
+// on/off, delete), holding the claim's lock until the returned func runs:
+// a first second factor confirmed meanwhile then finds no claim and can't
+// turn the account on over the administrator's choice (decision 593). If
+// the claim can't be ended the change isn't made: the answer is written
+// and ok is false.
+func (s *Server) endSignupClaimFirst(w http.ResponseWriter, r *http.Request, u *auth.User, action, name string) (unlock func(), ok bool) {
+	if s.signup == nil || !s.signup.store.HasClaim(r.Context(), name) {
+		return func() {}, true
+	}
+	unlock = s.signup.claimLock(name)
+	if !s.signup.store.HasClaim(r.Context(), name) {
+		return unlock, true
+	}
+	if err := s.signup.store.DropClaim(r.Context(), name); err != nil {
+		unlock()
+		s.log.Warn("account request: ending a claim before an administrator's change", "account", name, "err", err)
+		s.record(r, u, action, name, audit.Failure, "ending the account request's claim failed: "+err.Error())
+		writeError(w, http.StatusInternalServerError, "claim_end_failed",
+			"the account's waiting account request couldn't be ended, so nothing was changed; try again")
+		return nil, false
+	}
+	s.recordSystem(r.Context(), "signup.claim.end", strings.ToLower(name),
+		"an administrator is changing it in Domain › Users (password, on/off or delete); ended before the change")
+	return unlock, true
+}
+
+// recordSystemOutcome is recordSystem with an outcome.
+func (s *Server) recordSystemOutcome(ctx context.Context, action, target string, outcome audit.Outcome, detail string) {
+	if s.audit == nil {
+		return
+	}
+	if err := s.audit.Record(ctx, audit.Entry{Action: action, Target: target, Outcome: outcome, Detail: detail, Actor: "hardyos"}); err != nil {
+		s.log.Error("audit write failed", "action", action, "err", err)
+	}
 }
 
 // dropSignupClaimFor ends a claim, audited with why.
@@ -829,19 +930,26 @@ func privilegedGroups(groups []domain.Group, adminsSID string) map[string]bool {
 		}
 	}
 	// A group that is a member of a powerful group gives its members that
-	// power too: follow nesting to a fixed point.
-	for changed := true; changed; {
-		changed = false
-		for _, g := range groups {
-			if !p[strings.ToLower(g.Name)] {
-				continue
-			}
-			for _, m := range g.Members {
-				m = strings.ToLower(m[strings.LastIndexByte(m, '\\')+1:])
-				if !p[m] && slices.ContainsFunc(groups, func(x domain.Group) bool { return strings.EqualFold(x.Name, m) }) {
-					p[m] = true
-					changed = true
-				}
+	// power too: follow nesting to a fixed point, as a walk from the
+	// powerful groups (each group and member looked at once: linear).
+	byName := make(map[string]int, len(groups))
+	for i, g := range groups {
+		byName[strings.ToLower(g.Name)] = i
+	}
+	queue := make([]int, 0, len(p))
+	for i, g := range groups {
+		if p[strings.ToLower(g.Name)] {
+			queue = append(queue, i)
+		}
+	}
+	for len(queue) > 0 {
+		g := groups[queue[0]]
+		queue = queue[1:]
+		for _, m := range g.Members {
+			m = strings.ToLower(m[strings.LastIndexByte(m, '\\')+1:])
+			if i, ok := byName[m]; ok && !p[m] {
+				p[m] = true
+				queue = append(queue, i)
 			}
 		}
 	}
@@ -888,18 +996,18 @@ func (s *Server) signupApproval(ctx context.Context, id int64, req *signup.Reque
 		return signup.Decision{}, http.StatusConflict, "name_unavailable", errors.New("an account or another request already has that name (or one that looks like it); choose another")
 	}
 	d := signup.Decision{Username: name, Source: signup.SourceLocal, Principal: name, QuotaBytes: a.QuotaBytes, Groups: []string{}}
-	netbios, on := s.signupDomain(ctx)
+	netbios, adminsSID, on, adminsKnown := s.signupDomainInfo(ctx)
 	if on {
+		// The recorded HardyOS Admins group must be known to be flagged:
+		// it comes from the same reading of the domain that said approvals
+		// make domain accounts; without it, fail closed.
+		if !adminsKnown {
+			return d, http.StatusServiceUnavailable, "domain_unavailable", errors.New("the domain's information couldn't be read; try again")
+		}
 		d.Source, d.Principal = signup.SourceDomain, strings.ToUpper(netbios)+`\`+name
 		groups, err := s.domainGroups(ctx)
 		if err != nil {
 			return d, http.StatusServiceUnavailable, "domain_unavailable", err
-		}
-		adminsSID := ""
-		if s.signin != nil && s.signin.Domain != nil {
-			if info, err := s.signin.Domain.Info(ctx); err == nil && info != nil {
-				adminsSID = info.AdminsGroupSID
-			}
 		}
 		powerful := privilegedGroups(groups, adminsSID)
 		var privileged []string
@@ -1022,9 +1130,17 @@ func (s *Server) submitSignup(w http.ResponseWriter, r *http.Request, u *auth.Us
 		internalError(s, w, err)
 		return
 	}
-	_ = s.signup.store.SetJob(r.Context(), id, j.ID)
+	warnings := []string{}
+	if err := s.signup.store.SetJob(context.WithoutCancel(r.Context()), id, j.ID); err != nil {
+		// The job runs anyway (provisioning is one job at a time, lock
+		// "signup"), but the request doesn't name it: say so, so "busy"
+		// and the request's job link aren't trusted blindly.
+		s.log.Warn("account request: recording its job", "request", id, "job", j.ID, "err", err)
+		detail += "; recording the job on the request failed: " + err.Error()
+		warnings = append(warnings, "The set-up job started, but the request couldn't be linked to it; follow it in the job list.")
+	}
 	s.record(r, u, action, strconv.FormatInt(id, 10), audit.Success, detail+"; job "+j.ID)
-	writeJSON(w, http.StatusAccepted, JobAccepted{Job: j, Warnings: []string{}})
+	writeJSON(w, http.StatusAccepted, JobAccepted{Job: j, Warnings: warnings})
 }
 
 // SignupRejectRequest gives an optional reason, and whether to e-mail the
