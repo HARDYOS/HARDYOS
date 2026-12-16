@@ -232,9 +232,10 @@ func (p *Provider) purgePredecessor(ctx context.Context, q auth.TxConn, u *auth.
 		// them from RustFS), shares made to the name go, and buckets it
 		// owned stay without an owner for an administrator to decide.
 		`DELETE FROM s3_keys WHERE user_id = ?`,
-		`DELETE FROM s3_shares WHERE kind = 'user' AND principal = 'user:' || lower((SELECT username FROM users WHERE id = ?))`,
+		`DELETE FROM s3_shares WHERE kind = 'user' AND lower(principal) = 'user:' || lower((SELECT username FROM users WHERE id = ?))`,
 		`UPDATE s3_buckets SET owner_id = NULL WHERE owner_id = ?`,
 		`DELETE FROM s3_users WHERE user_id = ?`,
+		`DELETE FROM s3_suspended WHERE user_id = ?`,
 		`DELETE FROM pdf_signatures WHERE user_id = ?`,
 	} {
 		if _, err := q.ExecContext(ctx, stmt, u.ID); err != nil {

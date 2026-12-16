@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/hardyos/hardyos/daemon/internal/auth"
@@ -50,6 +51,11 @@ func TestResolveIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := &Service{Store: st, Accounts: accts, Endpoint: "http://127.0.0.1:1"}
+	// Until a reconcile has brought RustFS in step, nothing resolves.
+	if _, _, err := svc.Resolve(ctx, ids["alice"], "alice-photos", "read"); !errors.Is(err, ErrNotReady) {
+		t.Fatalf("resolved before a reconcile: %v", err)
+	}
+	svc.ready.Store(true)
 
 	for _, want := range []string{"read", "write", "owner"} {
 		if _, _, err := svc.Resolve(ctx, ids["bob"], "alice-photos", want); !errors.Is(err, ErrNotAllowed) {
@@ -198,5 +204,171 @@ func TestReconcileGuard(t *testing.T) {
 	}
 	if _, err := st.Bucket(ctx, "alice-b"); err != nil {
 		t.Fatal("a bucket record was dropped")
+	}
+
+	// The removal direction runs even when the guard refuses (review of
+	// #63, M1): an IAM user hardyd has no record of and a stray access key
+	// under alice go; alice's recorded key and records stay; the endpoint
+	// stays closed.
+	var mu sync.Mutex
+	var calls []string
+	stray := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls = append(calls, r.Method+" "+strings.TrimPrefix(r.URL.Path, "/rustfs/admin/v3/")+"?"+r.URL.RawQuery)
+		mu.Unlock()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/list-users"):
+			_, _ = w.Write([]byte(`{"` + s3.IAMUser(a.ID) + `":{"status":"enabled"},"hl-u999":{"status":"enabled"}}`))
+		case strings.HasSuffix(r.URL.Path, "/list-service-accounts"):
+			_, _ = w.Write([]byte(`{"accounts":[{"accessKey":"HLAAAAAAAAAAAAAAAAAA"},{"accessKey":"HLBBBBBBBBBBBBBBBBBB"}]}`))
+		case strings.HasPrefix(r.URL.Path, "/rustfs/admin/"):
+			_, _ = w.Write([]byte("{}"))
+		default:
+			_, _ = w.Write([]byte(`<ListAllMyBucketsResult><Buckets></Buckets></ListAllMyBucketsResult>`))
+		}
+	}))
+	defer stray.Close()
+	svc := &Service{Store: st, Accounts: accts, Endpoint: stray.URL, Priv: statusCaller{s3.Status{On: true, Mounted: false, Active: "active"}}}
+	svc.ready.Store(true)
+	res, err := svc.Reconcile(ctx)
+	if !errors.Is(err, ErrUnsafe) {
+		t.Fatal(err)
+	}
+	if svc.Ready() {
+		t.Fatal("ready after a guard refusal")
+	}
+	got := strings.Join(calls, "\n")
+	if !strings.Contains(got, "DELETE remove-user?accessKey=hl-u999") || !strings.Contains(got, "DELETE delete-service-accounts?accessKey=HLBBBBBBBBBBBBBBBBBB") ||
+		strings.Contains(got, "accessKey=HLAAAAAAAAAAAAAAAAAA") || strings.Contains(got, "remove-user?accessKey="+s3.IAMUser(a.ID)) {
+		t.Fatalf("calls:\n%s", got)
+	}
+	if res == nil || res.RemovedUsers != 1 || res.RemovedKeys != 1 {
+		t.Fatalf("%+v", res)
+	}
+	if k, _ := st.Keys(ctx, a.ID); len(k) != 1 {
+		t.Fatal("a key record was dropped")
+	}
+}
+
+// manifestCaller is root for the rebuild test: running and mounted, and
+// the dataset's manifest.
+type manifestCaller struct{ m s3.Manifest }
+
+func (c manifestCaller) Call(_ context.Context, op string, _, out any) error {
+	switch op {
+	case s3.OpStatus:
+		*out.(*s3.Status) = s3.Status{On: true, Mounted: true, Active: "active"}
+	case s3.OpManifestRead:
+		*out.(*s3.Manifest) = c.m
+	case s3.OpManifest:
+	default:
+		return errors.New("not in the test: " + op)
+	}
+	return nil
+}
+
+// A restore onto a fresh install (review of #63, L6): the IAM user of an
+// account the manifest names (same id and principal) gets its records
+// back with its access keys instead of being removed; one whose principal
+// doesn't match goes.
+func TestReconcileRebuildsFromManifest(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "h.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	us := &auth.Users{DB: db}
+	a, _ := us.Create(ctx, auth.NewUser{Username: "alice", Role: auth.RoleUser, Password: "correct horse battery a"})
+	b, _ := us.Create(ctx, auth.NewUser{Username: "bob", Role: auth.RoleUser, Password: "correct horse battery b"})
+	st := &Store{DB: db}
+	_ = st.SaveSettings(ctx, Settings{Enabled: true, Pool: "tank", MaxBuckets: 100})
+	var mu sync.Mutex
+	var calls []string
+	rfs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls = append(calls, r.Method+" "+strings.TrimPrefix(r.URL.Path, "/rustfs/admin/v3/")+"?"+r.URL.RawQuery)
+		mu.Unlock()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/list-users"):
+			_, _ = w.Write([]byte(`{"` + s3.IAMUser(a.ID) + `":{"status":"enabled"},"` + s3.IAMUser(b.ID) + `":{"status":"enabled"}}`))
+		case strings.HasSuffix(r.URL.Path, "/list-service-accounts") && r.URL.Query().Get("user") == s3.IAMUser(a.ID):
+			_, _ = w.Write([]byte(`{"accounts":[{"accessKey":"HLAAAAAAAAAAAAAAAAAA"}]}`))
+		case strings.HasPrefix(r.URL.Path, "/rustfs/admin/"):
+			_, _ = w.Write([]byte("{}"))
+		default:
+			_, _ = w.Write([]byte(`<ListAllMyBucketsResult><Buckets></Buckets></ListAllMyBucketsResult>`))
+		}
+	}))
+	defer rfs.Close()
+	m := s3.Manifest{Format: 1, Users: []s3.ManifestUser{{ID: a.ID, Principal: "alice", Limit: 5 << 30}, {ID: b.ID, Principal: "someone-else", Limit: -1}},
+		Keys: []s3.ManifestKey{{AccessKey: "HLAAAAAAAAAAAAAAAAAA", UserID: a.ID, Name: "laptop"}}}
+	accts := &fakeAccounts{m: map[int64]Account{a.ID: {ID: a.ID, Username: "alice", Principal: "alice", Active: true}, b.ID: {ID: b.ID, Username: "bob", Principal: "bob", Active: true}}}
+	svc := &Service{Store: st, Accounts: accts, Endpoint: rfs.URL, Priv: manifestCaller{m}}
+	res, err := svc.Reconcile(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Rebuilt != 1 || res.RemovedUsers != 1 || res.RemovedKeys != 0 {
+		t.Fatalf("%+v", res)
+	}
+	u, err := st.User(ctx, a.ID)
+	if err != nil || u.Limit != 5<<30 || u.Secret == "" {
+		t.Fatalf("alice's record: %+v %v", u, err)
+	}
+	if k, _ := st.Keys(ctx, a.ID); len(k) != 1 || k[0].Name != "laptop" {
+		t.Fatalf("alice's keys: %+v", k)
+	}
+	got := strings.Join(calls, "\n")
+	if strings.Contains(got, "remove-user?accessKey="+s3.IAMUser(a.ID)) || !strings.Contains(got, "remove-user?accessKey="+s3.IAMUser(b.ID)) {
+		t.Fatalf("calls:\n%s", got)
+	}
+}
+
+// Security review of #63: shares made to a name go with the account (M2),
+// and a suspension is kept in the database until cleared (H1).
+func TestSharesGoWithAccountAndSuspension(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "h.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	us := &auth.Users{DB: db}
+	a, _ := us.Create(ctx, auth.NewUser{Username: "alice", Role: auth.RoleUser, Password: "correct horse battery a"})
+	b, _ := us.Create(ctx, auth.NewUser{Username: "Bob", Role: auth.RoleUser, Password: "correct horse battery b"})
+	st := &Store{DB: db}
+	_ = st.AddBucket(ctx, "alice-b", a.ID)
+	if err := st.SetShares(ctx, "alice-b", []Share{{Principal: s3.Principal{Kind: "user", Name: "Bob"}, Access: s3.ReadOnly},
+		{Principal: s3.Principal{Kind: "user", Name: `HOME\carol`}, Access: s3.ReadOnly}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Suspend(ctx, b.ID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := st.Suspended(ctx); !m[b.ID] {
+		t.Fatal("not suspended")
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	bk, err := st.Bucket(ctx, "alice-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bk.Shares) != 1 || !strings.EqualFold(bk.Shares[0].Principal.Name, `home\carol`) {
+		t.Fatalf("shares after deleting Bob: %+v", bk.Shares)
+	}
+	if m, _ := st.Suspended(ctx); m[b.ID] {
+		t.Fatal("suspension outlived the account")
+	}
+	// A new account with the name gets nothing Bob was given.
+	b2, _ := us.Create(ctx, auth.NewUser{Username: "bob", Role: auth.RoleUser, Password: "correct horse battery c"})
+	if g := GrantsFor(Account{ID: b2.ID, Username: "bob", Principal: "bob", Active: true}, []Bucket{*bk}); len(g) != 0 {
+		t.Fatalf("grants: %+v", g)
+	}
+	_ = st.Suspend(ctx, a.ID, "test")
+	if cleared, _ := st.Unsuspend(ctx, a.ID); !cleared {
+		t.Fatal("not cleared")
 	}
 }

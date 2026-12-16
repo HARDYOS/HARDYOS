@@ -469,6 +469,23 @@ func (s *SignIn) Refresh(ctx context.Context, u *User) (*User, error) {
 	return s.unverified(ctx, u), nil
 }
 
+// CheckNow asks the directory about a domain account straight away (not
+// through GroupRefreshInterval's cache; S3 storage's access keys work
+// without a session, security review of #63, H1). confirmed: the directory
+// answered that the account is usable. ErrAccountGone: it answered that it
+// isn't. Neither: it couldn't be asked (unreachable, or asked a moment
+// ago). Local accounts are confirmed.
+func (s *SignIn) CheckNow(ctx context.Context, u *User) (confirmed bool, err error) {
+	if u.Source != SourceDomain {
+		return true, nil
+	}
+	_, asked, err := s.refresh(ctx, u)
+	if err != nil {
+		return false, err
+	}
+	return asked, nil
+}
+
 // refresh asks the domain about u. asked is false when the domain couldn't
 // be asked (or another request is asking, or it's too soon to ask again).
 func (s *SignIn) refresh(ctx context.Context, u *User) (nu *User, asked bool, err error) {

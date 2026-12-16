@@ -2301,22 +2301,36 @@ User guide: [s3.md](s3.md); plan `docs/plans/s3.md`; decisions 580-589.
   `hardyos-rustfs.service` only when something changed; remembers the setup
   (`/var/lib/hardyos/root/s3.json`) and starts again once the pool is
   mounted (`OnStart`). Rollback and restores replace the whole dataset,
-  keeping the previous one as `<pool>/s3-before-<time>`.
+  keeping the previous one as `<pool>/s3-before-<time>`, and leave RustFS
+  stopped (`held`, `s3.json.held`; `OnStart` doesn't start it either) until
+  hardyd applies the setup again.
 - **hardyd** (`internal/s3/manage`): settings (`s3.settings`), the sealed
   root account (`s3.root`) and records (migration `0210_s3.sql`: `s3_users`
   with each IAM user's sealed secret and limit, `s3_buckets`, `s3_shares`,
-  `s3_keys`). `Reconcile` every 30 seconds keeps RustFS's IAM users,
-  policies, statuses and service accounts equal to the records, drops
-  records of what RustFS lost, divides quotas and writes the manifest;
+  `s3_keys`; `0211_s3_suspended.sql`: suspended domain accounts and the
+  trigger that deletes shares made to a deleted account's name).
+  `Reconcile` every 30 seconds keeps RustFS's IAM users, policies, statuses
+  and service accounts equal to the records: records lost with the
+  database are first made again from the manifest (ids, principals,
+  limits, key names), unknown IAM users and service accounts are always
+  removed, and only behind the guard are records of what RustFS lost
+  dropped; it divides quotas and writes the manifest. A pass that brought
+  every user and key in step sets `Ready`; `Apply` clears it. `Resume`
+  (apply, then reconcile) runs when root reports `held`, after the
+  rollback job and as soon as a cloud or replication restore job ends.
   `Sync` does one account at once (turned off, deleted, signed out, gone
-  from the domain, purged). Policies come from `s3.PolicyFor` (an allow list).
+  from the domain, purged). Policies come from `s3.PolicyFor` (an allow
+  list, ending with explicit denies of `admin:*` and `sts:*`).
 - **API** (`api/handlers_s3.go`): `/api/v1/s3/*`; every change is an
   `s3.*` job (locked `s3`) that the request waits for, audited with its
   outcome; uploads are multipart through hardyd; share links are presigned
   with the person's IAM user.
 - **Front** (`api/s3front.go`): the 44700 listener (home only), the
   `s3.<base>` host route (home only) and the gateway's `publish.S3Key`
-  route (public); `s3.SignedRequest` before anything reaches RustFS.
+  route (public); closed until `Ready`; `s3.SignedRequest` and
+  `s3.FrontPath` (bucket and object paths only, no STS) before anything
+  reaches RustFS; per-address rate, in-flight and connection caps and an
+  LRU-capped limiter.
 - **Backups**: cloud backup item `s3`, replication kind `s3`
   (`<pool>/s3-restores/<id>` while it comes back, never browsed),
   scheduled snapshots from `RunS3`.

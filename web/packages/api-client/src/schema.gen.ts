@@ -7765,6 +7765,8 @@ export interface components {
             available: number;
             /** Format: int64 */
             snapshotBytes: number;
+            /** @description The data was replaced by a restore or rollback; RustFS stays stopped until hardyd starts it and brings it in step. */
+            held: boolean;
         };
         S3SettingsView: components["schemas"]["S3Settings"] & {
             enabled: boolean;

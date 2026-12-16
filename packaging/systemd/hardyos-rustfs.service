@@ -60,7 +60,7 @@ UMask=0077
 # /run/systemd/system/hardyos-rustfs.service.d/hardyos-volume.conf names
 # it). Nothing else of the pools, shared folders or apps is visible.
 TemporaryFileSystem=/mnt:ro
+# hardyd's and hardyd-priv's sockets and Docker's are out of reach too.
 InaccessiblePaths=-/var/lib/hardyos -/etc/hardyos -/root -/media -/srv
-
-[Install]
-WantedBy=multi-user.target
+InaccessiblePaths=-/run/hardyos -/run/docker.sock -/var/run/docker.sock -/run/docker -/run/containerd
+# No [Install] section: nothing can enable it at boot by mistake.

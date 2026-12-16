@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -28,10 +29,13 @@ import (
 
 	"github.com/hardyos/hardyos/daemon/internal/audit"
 	"github.com/hardyos/hardyos/daemon/internal/auth"
+	"github.com/hardyos/hardyos/daemon/internal/cloudbackups"
+	"github.com/hardyos/hardyos/daemon/internal/events"
 	"github.com/hardyos/hardyos/daemon/internal/hostnames"
 	"github.com/hardyos/hardyos/daemon/internal/jobs"
 	"github.com/hardyos/hardyos/daemon/internal/ports"
 	"github.com/hardyos/hardyos/daemon/internal/priv"
+	"github.com/hardyos/hardyos/daemon/internal/replication"
 	"github.com/hardyos/hardyos/daemon/internal/s3"
 	"github.com/hardyos/hardyos/daemon/internal/s3/manage"
 )
@@ -77,13 +81,13 @@ type s3Params struct {
 	Pool     string         `json:"pool,omitempty"`
 }
 
-// s3State is the API's S3 runtime: uploads in progress and the accounts
-// found gone from the domain.
+// s3State is the API's S3 runtime: uploads in progress and the endpoint.
 type s3State struct {
 	mu      sync.Mutex
 	uploads map[string]*s3Upload
-	gone    map[int64]bool
 	front   *s3Front
+	// kick asks RunS3 for a pass now (a restore finished).
+	kick chan struct{}
 }
 
 func (s *Server) newS3() {
@@ -103,7 +107,7 @@ func (s *Server) newS3() {
 		s.s3.Endpoint = s.cfg.S3Endpoint
 	}
 	s.s3run.uploads = map[string]*s3Upload{}
-	s.s3run.gone = map[int64]bool{}
+	s.s3run.kick = make(chan struct{}, 1)
 	s.s3run.front = newS3Front(s)
 	if s.cfg.Jobs != nil {
 		s.registerS3Jobs(s.cfg.Jobs)
@@ -114,8 +118,8 @@ func (s *Server) newS3() {
 func (s *Server) S3Service() *manage.Service { return s.s3 }
 
 // s3Accounts lists HardlineOS's accounts for S3 storage: turned-off ones
-// and domain accounts found gone are inactive (their IAM users are turned
-// off and their keys stop working).
+// and suspended domain accounts (found gone in the directory) are inactive
+// (their IAM users are turned off and their keys stop working).
 type s3Accounts struct{ s *Server }
 
 func (a s3Accounts) List(ctx context.Context) ([]manage.Account, error) {
@@ -123,9 +127,10 @@ func (a s3Accounts) List(ctx context.Context) ([]manage.Account, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.s.s3run.mu.Lock()
-	gone := a.s.s3run.gone
-	a.s.s3run.mu.Unlock()
+	gone, err := a.s.s3.Store.Suspended(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]manage.Account, 0, len(list))
 	for _, u := range list {
 		out = append(out, manage.Account{ID: u.ID, Username: u.Username, Principal: u.Principal, Groups: u.Groups,
@@ -140,21 +145,22 @@ func (s *Server) s3AccountGone(ctx context.Context, uid int64) {
 	if s.s3 == nil {
 		return
 	}
-	s.s3run.mu.Lock()
-	s.s3run.gone[uid] = true
-	s.s3run.mu.Unlock()
+	s.s3MarkGone(ctx, uid)
 	s.s3Sync(ctx, uid)
 }
 
-// s3MarkGone notes a domain account found gone (endUserEverywhere then
-// brings its S3 access in step).
-func (s *Server) s3MarkGone(uid int64) {
+// s3MarkGone suspends a domain account found gone (endUserEverywhere then
+// brings its S3 access in step). The suspension is in the database: it
+// holds across restarts and while the directory can't be reached, and only
+// the directory answering that the account is usable clears it
+// (refreshS3Accounts).
+func (s *Server) s3MarkGone(ctx context.Context, uid int64) {
 	if s.s3 == nil {
 		return
 	}
-	s.s3run.mu.Lock()
-	s.s3run.gone[uid] = true
-	s.s3run.mu.Unlock()
+	if err := s.s3.Store.Suspend(context.WithoutCancel(ctx), uid, "the directory said the account was deleted, turned off or replaced"); err != nil {
+		s.log.Warn("s3: suspending an account", "user", uid, "err", err)
+	}
 }
 
 // s3Sync brings one account's S3 access in step at once (turned off,
@@ -171,9 +177,12 @@ func (s *Server) s3Sync(ctx context.Context, uid int64) {
 	}
 }
 
-// refreshS3Accounts asks the domain about every domain account with S3
-// access (keys work without a desktop session, so nothing else would
-// notice one deleted in the directory).
+// refreshS3Accounts asks the directory about every domain account with
+// S3 access, every 5 minutes and straight away (not through the 10-minute
+// group cache): keys work without a desktop session, so nothing else would
+// notice one deleted in the directory. A suspension is cleared only when
+// the directory answers that the account is usable; while it can't be
+// asked, a suspended account stays suspended.
 func (s *Server) refreshS3Accounts(ctx context.Context) {
 	if s.s3 == nil || s.signin == nil {
 		return
@@ -187,16 +196,17 @@ func (s *Server) refreshS3Accounts(ctx context.Context) {
 		if err != nil || u.Source != auth.SourceDomain || u.Disabled {
 			continue
 		}
-		_, err = s.signin.Refresh(ctx, u)
+		confirmed, err := s.signin.CheckNow(ctx, u)
 		switch {
 		case errors.Is(err, auth.ErrAccountGone):
 			s.endUserEverywhere(ctx, u.ID)
 			s.s3AccountGone(ctx, u.ID)
 			s.recordSystem(ctx, "s3.account.gone", u.Username, "the domain account was deleted, turned off or replaced; its S3 access keys stopped working")
-		case err == nil:
-			s.s3run.mu.Lock()
-			delete(s.s3run.gone, u.ID)
-			s.s3run.mu.Unlock()
+		case err == nil && confirmed:
+			if cleared, err := s.s3.Store.Unsuspend(ctx, u.ID); err == nil && cleared {
+				s.s3Sync(ctx, u.ID)
+				s.recordSystem(ctx, "s3.account.back", u.Username, "the directory says the domain account is usable again; its S3 access keys work again")
+			}
 		}
 	}
 }
@@ -216,18 +226,52 @@ func (s *Server) RunS3(ctx context.Context, opts S3Options) {
 	defer health.Stop()
 	defer accts.Stop()
 	defer s.s3run.front.listen("")
+	// Restores that replace S3 storage's dataset (cloud backups,
+	// replication) leave RustFS held: a pass right after they end starts
+	// it again and brings it in step.
+	if s.cfg.Events != nil {
+		sub := s.cfg.Events.Subscribe(0, true, 64)
+		defer s.cfg.Events.Unsubscribe(sub)
+		go func() {
+			for e := range sub.C {
+				if e.Type != events.TypeJobUpdated {
+					continue
+				}
+				var j jobs.Job
+				if json.Unmarshal(e.Data, &j) != nil || j.FinishedAt == nil {
+					continue
+				}
+				if j.Kind == cloudbackups.JobRestore || j.Kind == replication.JobRestore {
+					s.s3Kick()
+				}
+			}
+		}()
+	}
 	tick := func() {
 		on := s.s3.On(ctx)
 		if on {
 			s.s3run.front.listen(net.JoinHostPort(opts.ListenHost, strconv.Itoa(ports.S3)))
 			cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			res, err := s.s3.Reconcile(cctx)
+			var res *manage.ReconcileResult
+			var err error
+			if st, serr := s.s3.Status(cctx); serr == nil && st.Held {
+				// The data was replaced (a restore or rollback): start RustFS
+				// and bring it in step before the endpoint opens.
+				res, err = s.s3Resume(cctx)
+			} else {
+				res, err = s.s3.Reconcile(cctx)
+				if errors.Is(err, manage.ErrRootRejected) {
+					// The root account was made again: give RustFS the new one.
+					res, err = s.s3Resume(cctx)
+				}
+			}
 			cancel()
 			if err != nil {
 				s.log.Warn("s3: reconcile", "err", err)
-			} else if res.Changed() {
-				s.recordSystem(ctx, "s3.reconcile", "s3", fmt.Sprintf("removed %d IAM users and %d stray access keys, dropped %d access keys and %d buckets RustFS no longer has, recorded %d buckets without an owner",
-					res.RemovedUsers, res.RemovedKeys, res.DroppedKeys, res.DroppedBuckets, res.AdoptedBuckets))
+			}
+			if res != nil && res.Changed() {
+				s.recordSystem(ctx, "s3.reconcile", "s3", fmt.Sprintf("removed %d IAM users and %d stray access keys, dropped %d access keys and %d buckets RustFS no longer has, recorded %d buckets without an owner, made the records of %d accounts again from the dataset's manifest",
+					res.RemovedUsers, res.RemovedKeys, res.DroppedKeys, res.DroppedBuckets, res.AdoptedBuckets, res.Rebuilt))
 			}
 			s.s3Uploads()
 		} else {
@@ -241,15 +285,15 @@ func (s *Server) RunS3(ctx context.Context, opts S3Options) {
 			return
 		case <-rec.C:
 			tick()
+		case <-s.s3run.kick:
+			tick()
 		case <-health.C:
 			s.s3.CheckHealth(ctx)
 			if s.s3.Down() >= 2 {
 				// Started again by root (a crash systemd gave up on, or a stop
-				// by hand), as mail and Docker are.
-				if st, err := s.s3.Store.Settings(ctx); err == nil && st.Enabled {
-					if _, err := s.s3.Apply(ctx, st, s.s3Domains(ctx, st)); err != nil {
-						s.log.Warn("s3: starting RustFS again", "err", err)
-					}
+				// by hand), as mail and Docker are, and brought in step.
+				if _, err := s.s3Resume(ctx); err != nil {
+					s.log.Warn("s3: starting RustFS again", "err", err)
 				}
 			}
 			s.s3AutoSnapshots(ctx)
@@ -257,6 +301,36 @@ func (s *Server) RunS3(ctx context.Context, opts S3Options) {
 			s.refreshS3Accounts(ctx)
 		}
 	}
+}
+
+// s3Host is the name in the endpoint's address and share links: the
+// desktop's configured name, never the request's Host header (security
+// review of #63, L3).
+func (s *Server) s3Host() string {
+	if s.cfg.PublicHost != nil {
+		if h := s.cfg.PublicHost(); h != "" {
+			return h
+		}
+	}
+	h, _ := os.Hostname()
+	return strings.ToLower(h)
+}
+
+// s3Kick asks RunS3 for a pass now.
+func (s *Server) s3Kick() {
+	select {
+	case s.s3run.kick <- struct{}{}:
+	default:
+	}
+}
+
+// s3Resume starts RustFS with the saved setup and reconciles at once.
+func (s *Server) s3Resume(ctx context.Context) (*manage.ReconcileResult, error) {
+	st, err := s.s3.Store.Settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.s3.Resume(ctx, s.s3Domains(ctx, st))
 }
 
 // S3Options are the endpoint's listener settings.
@@ -402,10 +476,13 @@ func (s *Server) registerS3Jobs(m *jobs.Manager) {
 		if err := s.cfg.Priv.Call(ctx, s3.OpRollback, s3.SnapshotArgs{Name: p.Name, Confirm: p.Confirm}, &out); err != nil {
 			return nil, err
 		}
-		// RustFS's state is the snapshot's now: bring hardyd's records and
-		// IAM in step (keys made since are gone, decision 587).
-		if _, err := s.s3.Reconcile(ctx); err != nil {
-			s.log.Warn("s3: reconcile after a rollback", "err", err)
+		// RustFS's state is the snapshot's now (held, not started): start
+		// it and bring hardyd's records and IAM in step before the endpoint
+		// opens (keys made since are gone, revoked ones stay revoked,
+		// decision 587).
+		if _, err := s.s3Resume(ctx); err != nil {
+			s.log.Warn("s3: starting S3 storage after a rollback", "err", err)
+			s.s3Kick()
 		}
 		return out, nil
 	}))
@@ -548,10 +625,7 @@ func (s *Server) handleS3Info(w http.ResponseWriter, r *http.Request, u *auth.Us
 	}
 	out := S3Info{Enabled: st.Enabled, Region: s3.Region, MaxBuckets: st.MaxBuckets}
 	if st.Enabled {
-		host := hostOnly(r.Host)
-		if gatewayInfo(r) != nil || host == "" {
-			host = s.cfg.PublicHost()
-		}
+		host := s.s3Host()
 		out.Endpoint = "https://" + net.JoinHostPort(host, strconv.Itoa(ports.S3))
 		if base := s.s3Base(r.Context()); st.Published && base != "" {
 			out.PublicEndpoint = "https://" + hostnames.S3Label + "." + base
@@ -1119,10 +1193,7 @@ func (s *Server) handleS3Link(w http.ResponseWriter, r *http.Request, u *auth.Us
 		s.writeS3Error(w, err)
 		return
 	}
-	host := hostOnly(r.Host)
-	if gatewayInfo(r) != nil || host == "" {
-		host = s.cfg.PublicHost()
-	}
+	host := s.s3Host()
 	base := &url.URL{Scheme: "https", Host: net.JoinHostPort(host, strconv.Itoa(ports.S3))}
 	if req.Public {
 		st, _ := s.s3.Store.Settings(r.Context())

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -213,4 +214,88 @@ func AccessKeyOf(r *http.Request) string {
 		return k
 	}
 	return q.Get("AWSAccessKeyId")
+}
+
+// FrontPath checks what the endpoint passes on to RustFS (security review
+// of #63, H2): the bucket is the first path segment, or the host's first
+// label when the host is <bucket>.<domain> for one of domains (virtual-host
+// style, only while published); it must be a valid bucket name, which
+// excludes everything RustFS routes to itself (/rustfs/admin,
+// /minio/admin, /rustfs/rpc, /iceberg/v1, /health, Swift's /v1/AUTH_...,
+// /profile, /version, /license). Path style may also be exactly "/"
+// (ListBuckets, GET or HEAD). No encoded slashes or backslashes, no ".",
+// ".." or empty segments, no STS (an Action parameter; forms are refused
+// before this). nil: it may be passed on.
+func FrontPath(r *http.Request, domains []string) error {
+	p := r.URL.Path
+	if p == "" || p[0] != '/' {
+		return invalid("bad path")
+	}
+	for k := range r.URL.Query() {
+		if strings.EqualFold(k, "Action") {
+			return invalid("STS isn't available here")
+		}
+	}
+	// STS also comes as a form posted to "/" (on any host RustFS serves).
+	if p == "/" && r.Method == http.MethodPost {
+		ct := strings.ToLower(r.Header.Get("Content-Type"))
+		if strings.HasPrefix(ct, "application/x-www-form-urlencoded") || strings.HasPrefix(ct, "multipart/form-data") {
+			return invalid("STS isn't available here")
+		}
+	}
+	raw := r.URL.EscapedPath()
+	low := strings.ToLower(raw)
+	if strings.Contains(low, "%2f") || strings.Contains(low, "%5c") || strings.Contains(p, `\`) {
+		return invalid("encoded slashes aren't accepted")
+	}
+	key := ""
+	if b, ok := vhostBucket(r.Host, domains); ok {
+		if ValidBucket(b) != nil {
+			return invalid("not a bucket")
+		}
+		key = p[1:]
+	} else {
+		if p == "/" {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				return invalid("only listing buckets is available at /")
+			}
+			return nil
+		}
+		bucket, k, _ := strings.Cut(p[1:], "/")
+		if ValidBucket(bucket) != nil {
+			return invalid("not a bucket")
+		}
+		// The bucket segment must be written as it is: no encoding
+		// RustFS's router could read differently.
+		if !strings.HasPrefix(raw, "/"+bucket) || (len(raw) > len(bucket)+1 && raw[len(bucket)+1] != '/') {
+			return invalid("bad path")
+		}
+		key = k
+	}
+	if key != "" {
+		for _, seg := range strings.Split(key, "/") {
+			if seg == "." || seg == ".." {
+				return invalid("dot segments aren't accepted")
+			}
+		}
+		if strings.HasPrefix(key, "/") || strings.Contains(strings.TrimSuffix(key, "/"), "//") {
+			return invalid("empty segments aren't accepted")
+		}
+	}
+	return nil
+}
+
+// vhostBucket reads <bucket>.<domain> (any port, any case).
+func vhostBucket(host string, domains []string) (string, bool) {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	for _, d := range domains {
+		d = strings.ToLower(d)
+		if b, ok := strings.CutSuffix(host, "."+d); ok && b != "" {
+			return b, true
+		}
+	}
+	return "", false
 }

@@ -129,6 +129,11 @@ type Status struct {
 	Available int64 `json:"available"`
 	// SnapshotBytes is what the dataset's snapshots hold.
 	SnapshotBytes int64 `json:"snapshotBytes"`
+	// Held: the data was replaced (a rollback or a restore) and RustFS
+	// stays stopped until hardyd applies the setup again, so the restored
+	// IAM state (access keys revoked since) is never served before hardyd
+	// has brought it in step (security review of #63, M1).
+	Held bool `json:"held"`
 }
 
 // Root runs RustFS. It lives in hardyd-priv.
@@ -172,6 +177,27 @@ func (r *Root) stateFile() string {
 		return r.StateFile
 	}
 	return filepath.Join(rootfile.RootStateDir, "s3.json")
+}
+
+// heldFile marks replaced data (see Status.Held).
+func (r *Root) heldFile() string { return r.stateFile() + ".held" }
+
+func (r *Root) held() bool {
+	_, err := os.Stat(r.heldFile())
+	return err == nil
+}
+
+// hold keeps RustFS stopped after its data was replaced.
+func (r *Root) hold() {
+	if err := r.write(r.heldFile(), []byte(r.now().UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
+		r.log().Warn("s3: marking replaced data", "err", err)
+	}
+}
+
+func (r *Root) unhold() {
+	if err := os.Remove(r.heldFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		r.log().Warn("s3: clearing the replaced-data mark", "err", err)
+	}
 }
 
 func (r *Root) runDir() string {
@@ -362,6 +388,7 @@ func (r *Root) Apply(ctx context.Context, a ApplyArgs) (*Status, error) {
 	if err := r.apply(ctx, a); err != nil {
 		return nil, err
 	}
+	r.unhold()
 	b, _ := json.Marshal(a)
 	if err := r.write(r.stateFile(), b, 0o600); err != nil {
 		return nil, fmt.Errorf("remembering the setup: %w", err)
@@ -437,6 +464,7 @@ func (r *Root) Stop(ctx context.Context) error {
 		}
 	}
 	_ = os.Remove(filepath.Join(r.dropInDir(), "hardyos-volume.conf"))
+	r.unhold()
 	if err := os.Remove(r.stateFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -452,6 +480,10 @@ func (r *Root) OnStart(ctx context.Context) {
 		if !errors.Is(err, ErrNotSetUp) {
 			r.log().Warn("s3: saved setup unreadable", "err", err)
 		}
+		return
+	}
+	if r.held() {
+		r.log().Info("s3: data was replaced; RustFS starts when hardyd has checked it")
 		return
 	}
 	for i := 0; i < 60; i++ {
@@ -496,7 +528,7 @@ func (r *Root) active(ctx context.Context) string {
 }
 
 func (r *Root) status(ctx context.Context, a *ApplyArgs) (*Status, error) {
-	st := &Status{On: true, Pool: a.Pool, Dataset: Dataset(a.Pool), Active: r.active(ctx)}
+	st := &Status{On: true, Pool: a.Pool, Dataset: Dataset(a.Pool), Active: r.active(ctx), Held: r.held()}
 	out, err := r.run(ctx, "zfs", "get", "-H", "-p", "-o", "value", "mounted,used,refquota,available,usedbysnapshots", st.Dataset)
 	if err != nil {
 		return st, nil
@@ -702,19 +734,16 @@ func (r *Root) Rollback(ctx context.Context, a SnapshotArgs) (string, error) {
 	return r.replace(ctx, st, func(aside string) (string, error) { return aside + "@" + a.Name, nil })
 }
 
-// replace stops RustFS, renames <pool>/s3 aside, makes it again from the
-// snapshot source() names (given the aside dataset's name) and starts
-// RustFS. On a failure after the rename, the old dataset is put back.
+// replace stops RustFS, renames <pool>/s3 aside and makes it again from
+// the snapshot source() names (given the aside dataset's name). RustFS
+// stays stopped (held) until hardyd applies the setup again. On a failure
+// after the rename, the old dataset is put back.
 func (r *Root) replace(ctx context.Context, st *ApplyArgs, source func(aside string) (string, error)) (string, error) {
 	ds := Dataset(st.Pool)
 	if _, err := r.run(ctx, "systemctl", "stop", Unit); err != nil {
 		return "", fmt.Errorf("stopping RustFS: %w", err)
 	}
-	defer func() {
-		if err := r.apply(context.WithoutCancel(ctx), *st); err != nil {
-			r.log().Warn("s3: starting RustFS after replacing its data", "err", err)
-		}
-	}()
+	r.hold()
 	aside := st.Pool + "/s3-before-" + r.now().UTC().Format("20060102-150405")
 	if _, err := r.run(ctx, "zfs", "rename", ds, aside); err != nil {
 		return "", fmt.Errorf("moving the current data aside: %w", err)
@@ -783,8 +812,9 @@ func (r *Root) BackupSource(ctx context.Context) (dataset, pool string, err erro
 // RestoreData replaces the whole dataset's contents from a version
 // (cloud backups, decision 587): "s3" typed in confirm; RustFS stopped, a
 // safety snapshot taken first, fill writes the version into the dataset's
-// folder (and removes what the version doesn't have), then RustFS starts
-// again. Returns the safety snapshot's name.
+// folder (and removes what the version doesn't have); RustFS stays
+// stopped (held) until hardyd applies the setup again. Returns the safety
+// snapshot's name.
 func (r *Root) RestoreData(ctx context.Context, confirm string, fill func(ctx context.Context, dir, dataset string) error) (string, error) {
 	if strings.TrimSpace(confirm) != "s3" {
 		return "", invalid("type s3 to confirm replacing all of S3 storage")
@@ -799,11 +829,7 @@ func (r *Root) RestoreData(ctx context.Context, confirm string, fill func(ctx co
 	if _, err := r.run(ctx, "systemctl", "stop", Unit); err != nil {
 		return "", fmt.Errorf("stopping RustFS: %w", err)
 	}
-	defer func() {
-		if err := r.apply(context.WithoutCancel(ctx), *a); err != nil {
-			r.log().Warn("s3: starting RustFS after a restore", "err", err)
-		}
-	}()
+	r.hold()
 	safety := "hardyos-before-restore-" + r.now().UTC().Format("20060102-150405")
 	if _, err := r.run(ctx, "zfs", "snapshot", ds+"@"+safety); err != nil {
 		return "", fmt.Errorf("taking a safety snapshot: %w", err)

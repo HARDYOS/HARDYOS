@@ -19,6 +19,19 @@ type Manifest struct {
 	// Users maps account ids to what the records need to find them again
 	// on another server's database.
 	Users []ManifestUser `json:"users"`
+	// Keys are the access keys' records (names and owners; never secrets:
+	// RustFS keeps those in the same dataset). A restore onto a server
+	// whose database lost them takes them back (security review of #63,
+	// L6).
+	Keys []ManifestKey `json:"keys,omitempty"`
+}
+
+// ManifestKey is one access key's record.
+type ManifestKey struct {
+	AccessKey string     `json:"accessKey"`
+	UserID    int64      `json:"userId"`
+	Name      string     `json:"name"`
+	Expires   *time.Time `json:"expires,omitempty"`
 }
 
 // ManifestBucket is one bucket's record.
@@ -40,7 +53,8 @@ type ManifestShare struct {
 type ManifestUser struct {
 	ID        int64  `json:"id"`
 	Principal string `json:"principal"`
-	// Limit is the account's storage limit in bytes (0: none).
+	// Limit is the account's storage limit in bytes (-1: the default, 0:
+	// none).
 	Limit int64 `json:"limit"`
 }
 
@@ -53,7 +67,7 @@ func (m *Manifest) Check() error {
 	if m.Format != 1 {
 		return invalid("unknown manifest format %d", m.Format)
 	}
-	if len(m.Buckets) > MaxBuckets || len(m.Users) > 100000 {
+	if len(m.Buckets) > MaxBuckets || len(m.Users) > 100000 || len(m.Keys) > 1000000 {
 		return invalid("the manifest is too large")
 	}
 	seen := map[string]bool{}
@@ -78,8 +92,13 @@ func (m *Manifest) Check() error {
 		}
 	}
 	for _, u := range m.Users {
-		if u.ID <= 0 || u.Limit < 0 || len(u.Principal) > 200 {
+		if u.ID <= 0 || u.Limit < -1 || len(u.Principal) > 200 {
 			return invalid("bad user record")
+		}
+	}
+	for _, k := range m.Keys {
+		if k.UserID <= 0 || ValidAccessKey(k.AccessKey) != nil || ValidKeyName(k.Name) != nil {
+			return invalid("bad access key record")
 		}
 	}
 	return nil

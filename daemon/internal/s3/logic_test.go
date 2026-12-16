@@ -3,6 +3,7 @@ package s3
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -11,7 +12,7 @@ import (
 
 func TestValidBucket(t *testing.T) {
 	good := []string{"abc", "my-photos", "a1b2c3", strings.Repeat("a", 63)}
-	bad := []string{"", "ab", "Abc", "a_b", "a.b", "-abc", "abc-", "a--b", "xn-abc", "sthree-x", "abc-s3alias", "192.168.1.1",
+	bad := []string{"health", "iceberg", "minio", "profile", "version", "license", "", "ab", "Abc", "a_b", "a.b", "-abc", "abc-", "a--b", "xn-abc", "sthree-x", "abc-s3alias", "192.168.1.1",
 		strings.Repeat("a", 64), "rustfs", "hardyos", "a/b", "abc\n"}
 	for _, n := range good {
 		if err := ValidBucket(n); err != nil {
@@ -110,13 +111,33 @@ func TestPolicyFor(t *testing.T) {
 		{Bucket: "Bad.Name", Access: ReadWrite},
 	})
 	st := parsePolicy(t, doc)
+	da, ds := st[len(st)-2], st[len(st)-1]
+	if da.Effect != "Deny" || len(da.Action) != 1 || da.Action[0] != "admin:*" || ds.Effect != "Deny" || len(ds.Action) != 1 || ds.Action[0] != "sts:*" {
+		t.Fatalf("no explicit deny of admin and STS: %+v %+v", da, ds)
+	}
+	for _, s := range st[:len(st)-2] {
+		if s.Effect != "Allow" {
+			t.Fatalf("unexpected %+v", s)
+		}
+		for _, a := range s.Action {
+			if a == "s3:*" || !strings.HasPrefix(a, "s3:") {
+				t.Fatalf("allows %s", a)
+			}
+		}
+		for _, r := range s.Resource {
+			if r == "arn:aws:s3:::*" {
+				t.Fatal("allows every bucket")
+			}
+		}
+	}
+	st = st[:len(st)-2]
 	if len(st) != 3 {
 		t.Fatalf("statements: %s", doc)
 	}
 	all := string(doc)
 	for _, never := range []string{"PutBucketPolicy", "PutBucketAcl", "PutObjectAcl", "CreateBucket", "DeleteBucket\"", "ListAllMyBuckets",
 		"PutReplicationConfiguration", "PutBucketNotification", "PutObjectRetention", "PutObjectLegalHold", "PutBucketObjectLockConfiguration",
-		"PutLifecycleConfiguration", "s3:*", "Bad.Name", "arn:aws:s3:::*\""} {
+		"PutLifecycleConfiguration", "Bad.Name"} {
 		if strings.Contains(all, never) {
 			t.Errorf("policy allows %s: %s", never, all)
 		}
@@ -156,7 +177,7 @@ func TestPolicyFor(t *testing.T) {
 		t.Fatal("not deterministic")
 	}
 	none := parsePolicy(t, PolicyFor(nil))
-	if len(none) != 1 || none[0].Effect != "Deny" {
+	if len(none) != 3 || none[0].Effect != "Deny" || none[0].Action[0] != "s3:*" {
 		t.Fatalf("empty policy: %+v", none)
 	}
 }
@@ -316,5 +337,55 @@ func TestManifestCheck(t *testing.T) {
 	m.Buckets = []ManifestBucket{{Name: "../x"}}
 	if m.Check() == nil {
 		t.Fatal("bad name accepted")
+	}
+}
+
+func TestFrontPath(t *testing.T) {
+	ok := []string{"GET /", "HEAD /", "GET /bucket", "GET /bucket/", "PUT /bucket/a/b.txt", "GET /bucket/a/b/?list-type=2", "POST /bucket/key?uploads",
+		"GET /bucket/with%20space.txt", "DELETE /bucket/x"}
+	bad := []string{"POST /", "PUT /", "GET /rustfs/admin/v3/list-users", "GET /minio/admin/v3/info", "POST /rustfs/rpc/x", "GET /iceberg/v1/config",
+		"GET /_iceberg/v1/config", "GET /health/ready", "GET /minio/health/live", "GET /v1/AUTH_abc/photos", "GET /profile/cpu", "GET /version",
+		"GET /license", "GET /node_service.NodeService/Ping", "GET /favicon.ico", "GET /%72ustfs/admin/v3/info", "GET /bucket%2F..%2Frustfs/admin",
+		"GET /bucket/../rustfs/admin/v3/info", "GET /bucket/./x", "GET /bucket//x", "GET /bucket/a//b", "GET /Bucket/x",
+		"GET /bucket?Action=AssumeRole", "POST /bucket?action=AssumeRoleWithWebIdentity", "GET /bucket/a%5Cb"}
+	mk := func(line string) *http.Request {
+		m, target, _ := strings.Cut(line, " ")
+		r := httptest.NewRequest(m, "http://h"+target, nil)
+		return r
+	}
+	for _, l := range ok {
+		if err := FrontPath(mk(l), nil); err != nil {
+			t.Errorf("%s refused: %v", l, err)
+		}
+	}
+	for _, l := range bad {
+		if FrontPath(mk(l), nil) == nil {
+			t.Errorf("%s accepted", l)
+		}
+	}
+	// Virtual-host style (published).
+	dom := []string{"s3.home.example.net"}
+	vh := func(m, host, target string) *http.Request {
+		r := httptest.NewRequest(m, "http://"+host+target, nil)
+		return r
+	}
+	del := vh("POST", "photos.s3.home.example.net", "/?delete")
+	del.Header.Set("Content-Type", "application/xml")
+	for _, r := range []*http.Request{del, vh("GET", "photos.s3.home.example.net", "/a/b.jpg"), vh("PUT", "photos.S3.home.example.net:443", "/"),
+		vh("DELETE", "photos.s3.home.example.net", "/"), vh("GET", "s3.home.example.net", "/photos/x")} {
+		if err := FrontPath(r, dom); err != nil {
+			t.Errorf("%s %s%s refused: %v", r.Method, r.Host, r.URL.Path, err)
+		}
+	}
+	for _, r := range []*http.Request{vh("GET", "rustfs.s3.home.example.net", "/admin/v3/info"), vh("GET", "a.b.s3.home.example.net", "/x"),
+		vh("GET", "photos.s3.home.example.net", "/../x"), vh("GET", "photos.s3.home.example.net", "/?Action=AssumeRole"),
+		vh("PUT", "s3.home.example.net", "/"), func() *http.Request {
+			r := vh("POST", "photos.s3.home.example.net", "/")
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			return r
+		}()} {
+		if FrontPath(r, dom) == nil {
+			t.Errorf("%s %s%s accepted", r.Method, r.Host, r.URL.Path)
+		}
 	}
 }

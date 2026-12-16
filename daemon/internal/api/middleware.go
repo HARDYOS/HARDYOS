@@ -144,7 +144,7 @@ func (s *Server) sessionUser(r *http.Request, token string, userID int64) (*auth
 	if u.Source == auth.SourceDomain {
 		nu, err := s.signin.Refresh(ctx, u)
 		if errors.Is(err, auth.ErrAccountGone) {
-			s.s3MarkGone(u.ID)
+			s.s3MarkGone(ctx, u.ID)
 			s.endUserEverywhere(ctx, u.ID)
 			why := "the domain account was deleted, turned off or expired"
 			if errors.Is(err, auth.ErrAccountReplaced) {

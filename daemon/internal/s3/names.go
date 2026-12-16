@@ -33,8 +33,12 @@ func IsInvalid(err error) bool {
 
 var bucketRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 
-// reservedBuckets can't be made: RustFS's own names and HardlineOS's.
-var reservedBuckets = map[string]bool{"rustfs": true, "minio": true, "hardyos": true, "hardlineos": true}
+// reservedBuckets can't be made: the first path segments RustFS routes
+// to itself (admin, RPC, health, Iceberg tables, profiling, version and
+// license pages) and HardlineOS's names. The endpoint refuses requests to
+// them (FrontPath), so a bucket by such a name couldn't be reached anyway.
+var reservedBuckets = map[string]bool{"rustfs": true, "minio": true, "health": true, "iceberg": true, "profile": true,
+	"version": true, "license": true, "hardyos": true, "hardlineos": true}
 
 // ValidBucket checks a bucket name: 3-63 lower-case letters, digits and
 // hyphens, starting and ending with a letter or digit. Dots aren't allowed

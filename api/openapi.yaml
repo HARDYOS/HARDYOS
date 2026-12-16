@@ -8791,7 +8791,7 @@ components:
         maxBuckets: { type: integer, description: "Buckets one person may own (1-1000)" }
     S3Status:
       type: object
-      required: [on, pool, dataset, active, mounted, used, quota, available, snapshotBytes]
+      required: [on, pool, dataset, active, mounted, used, quota, available, snapshotBytes, held]
       properties:
         on: { type: boolean }
         pool: { type: string }
@@ -8802,6 +8802,9 @@ components:
         quota: { type: integer, format: int64 }
         available: { type: integer, format: int64 }
         snapshotBytes: { type: integer, format: int64 }
+        held:
+          type: boolean
+          description: The data was replaced by a restore or rollback; RustFS stays stopped until hardyd starts it and brings it in step.
     S3SettingsView:
       allOf:
         - { $ref: "#/components/schemas/S3Settings" }

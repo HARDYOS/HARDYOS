@@ -113,6 +113,12 @@ func PolicyFor(grants []Grant) []byte {
 	if len(doc.Statement) == 0 {
 		doc.Statement = append(doc.Statement, statement{Effect: "Deny", Action: []string{"s3:*"}, Resource: []string{"arn:aws:s3:::*"}})
 	}
+	// Explicitly never: administration and temporary credentials
+	// (security review of #63, H2), whatever else a policy might allow.
+	// One statement per action family (RustFS refuses mixed ones).
+	doc.Statement = append(doc.Statement,
+		statement{Effect: "Deny", Action: []string{"admin:*"}, Resource: []string{"arn:aws:s3:::*"}},
+		statement{Effect: "Deny", Action: []string{"sts:*"}, Resource: []string{"arn:aws:s3:::*"}})
 	b, _ := json.Marshal(doc)
 	return b
 }

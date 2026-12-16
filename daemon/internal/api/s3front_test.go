@@ -2,13 +2,17 @@ package api
 
 import (
 	"context"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/hardyos/hardyos/daemon/internal/auth"
 	"github.com/hardyos/hardyos/daemon/internal/priv"
 	"github.com/hardyos/hardyos/daemon/internal/s3/manage"
 	"github.com/hardyos/hardyos/daemon/internal/store"
@@ -48,6 +52,7 @@ func newS3FrontServer(t *testing.T, status int, body string) (*Server, *upstream
 	if err := (&manage.Store{DB: db}).SaveSettings(ctx, manage.Settings{Enabled: true, Pool: "tank", Published: true, MaxBuckets: 100}); err != nil {
 		t.Fatal(err)
 	}
+	s.s3.SetReady(true)
 	return s, log
 }
 
@@ -174,6 +179,143 @@ func TestS3FrontRefusedSignaturesBlock(t *testing.T) {
 	}
 }
 
+// Security review of #63, H2: a signature header doesn't open RustFS's own
+// routes or STS; only bucket and object requests are passed on.
+func TestS3FrontOnlyS3Paths(t *testing.T) {
+	s, up := newS3FrontServer(t, 200, "ok")
+	for _, target := range []string{"/rustfs/admin/v3/list-users", "/minio/admin/v3/info", "/rustfs/rpc/read_file", "/iceberg/v1/config",
+		"/health/ready", "/minio/health/live", "/v1/AUTH_test/photos", "/profile/cpu", "/?Action=AssumeRole&Version=2011-06-15",
+		"/bucket?Action=AssumeRoleWithWebIdentity", "/bucket%2F..%2Frustfs/admin/v3/info", "/bucket/../rustfs/admin/v3/info"} {
+		for _, auth := range []string{sigHeader, "AWS4-HMAC-SHA256 x"} {
+			w := httptest.NewRecorder()
+			s.serveS3Front(w, s3Req("GET", target, auth), true)
+			if w.Code != http.StatusForbidden {
+				t.Errorf("%s: %d", target, w.Code)
+			}
+		}
+	}
+	w := httptest.NewRecorder()
+	s.serveS3Front(w, s3Req("POST", "/", sigHeader), true)
+	if w.Code != http.StatusForbidden {
+		t.Errorf("POST /: %d", w.Code)
+	}
+	if up.n() != 0 {
+		t.Fatalf("%d requests reached RustFS", up.n())
+	}
+	w = httptest.NewRecorder()
+	s.serveS3Front(w, s3Req("GET", "/", sigHeader), true)
+	if w.Code != 200 || up.n() != 1 {
+		t.Fatalf("ListBuckets: %d", w.Code)
+	}
+}
+
+// Security review of #63, M1: until a reconcile has brought RustFS in
+// step, nothing reaches it.
+func TestS3FrontClosedUntilReady(t *testing.T) {
+	s, up := newS3FrontServer(t, 200, "ok")
+	s.s3.SetReady(false)
+	w := httptest.NewRecorder()
+	s.serveS3Front(w, s3Req("GET", "/bucket/key", sigHeader), true)
+	if w.Code != http.StatusServiceUnavailable || up.n() != 0 {
+		t.Fatalf("not ready: %d", w.Code)
+	}
+}
+
+// RustFS answers a malformed SigV4 header with AccessDenied: that counts
+// as a refused signature too (review of #63, M3).
+func TestS3FrontMalformedSigV4Counts(t *testing.T) {
+	s, _ := newS3FrontServer(t, 403, `<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Invalid SigV4 authorization header</Message></Error>`)
+	for i := 0; i < s3FailsPublic; i++ {
+		s.serveS3Front(httptest.NewRecorder(), s3Req("GET", "/bucket/key", sigHeader), true)
+	}
+	w := httptest.NewRecorder()
+	s.serveS3Front(w, s3Req("GET", "/bucket/key", sigHeader), true)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("after %d malformed signatures: %d", s3FailsPublic, w.Code)
+	}
+	if s3RefusedSignature([]byte(`<Error><Code>AccessDenied</Code><Message>Access Denied.</Message></Error>`)) {
+		t.Fatal("a policy refusal counted as a refused signature")
+	}
+}
+
+func TestS3LimiterCapAndInFlight(t *testing.T) {
+	l := newS3Limiter()
+	for i := 0; i < s3MaxAddresses+500; i++ {
+		l.allow(fmt.Sprintf("10.%d.%d.%d", i>>16&255, i>>8&255, i&255), true)
+	}
+	if len(l.addrs) > s3MaxAddresses || l.lru.Len() != len(l.addrs) {
+		t.Fatalf("%d addresses remembered", len(l.addrs))
+	}
+	for i := 0; i < s3InFlightLimit; i++ {
+		if !l.enter("192.0.2.9") {
+			t.Fatalf("request %d refused", i)
+		}
+	}
+	if l.enter("192.0.2.9") {
+		t.Fatal("more than the in-flight limit")
+	}
+	l.leave("192.0.2.9")
+	if !l.enter("192.0.2.9") {
+		t.Fatal("not let in after one finished")
+	}
+}
+
+func TestS3ConnCap(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl := &s3ConnCap{Listener: ln, per: map[string]int{}}
+	defer cl.Close()
+	accepted := make(chan net.Conn, s3ConnsPerAddr+1)
+	go func() {
+		for {
+			c, err := cl.Accept()
+			if err != nil {
+				return
+			}
+			accepted <- c
+		}
+	}()
+	var dials []net.Conn
+	for i := 0; i < s3ConnsPerAddr+1; i++ {
+		c, err := net.Dial("tcp", ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		dials = append(dials, c)
+	}
+	defer func() {
+		for _, c := range dials {
+			c.Close()
+		}
+	}()
+	var got []net.Conn
+	for len(got) < s3ConnsPerAddr {
+		got = append(got, <-accepted)
+	}
+	select {
+	case <-accepted:
+		t.Fatal("more connections than the cap")
+	case <-time.After(200 * time.Millisecond):
+	}
+	got[0].Close()
+	c, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	select {
+	case x := <-accepted:
+		x.Close()
+	case <-time.After(2 * time.Second):
+		t.Fatal("not accepted after one closed")
+	}
+	for _, x := range got[1:] {
+		x.Close()
+	}
+}
+
 func TestS3LimiterRate(t *testing.T) {
 	l := newS3Limiter()
 	ok := 0
@@ -199,5 +341,28 @@ func TestS3Published(t *testing.T) {
 	_ = s.s3.Store.SaveSettings(context.Background(), manage.Settings{Enabled: false, Published: true, MaxBuckets: 100})
 	if s3Published(context.Background(), s.cfg.DB) {
 		t.Fatal("published while off")
+	}
+}
+
+// Security review of #63, H1: a suspended domain account stays inactive
+// for S3 storage across restarts (it's in the database, not in memory).
+func TestS3SuspensionPersists(t *testing.T) {
+	s, _ := newS3FrontServer(t, 200, "")
+	ctx := context.Background()
+	u, err := s.users.Create(ctx, auth.NewUser{Username: "dave", Role: auth.RoleUser, Password: "correct horse battery d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.s3MarkGone(ctx, u.ID)
+	// A new server on the same database (a restart).
+	s2 := New(Config{DB: s.cfg.DB, Priv: s.cfg.Priv, S3Endpoint: s.cfg.S3Endpoint, Insecure: true})
+	list, err := s3Accounts{s2}.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range list {
+		if a.ID == u.ID && a.Active {
+			t.Fatal("suspended account active after a restart")
+		}
 	}
 }

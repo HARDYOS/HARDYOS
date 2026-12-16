@@ -170,6 +170,22 @@ func TestRootSnapshotsAndRollback(t *testing.T) {
 	if strings.Index(lines, "systemctl stop") > strings.Index(lines, "zfs rename") {
 		t.Fatal("renamed before stopping RustFS")
 	}
+	// RustFS stays stopped until hardyd applies again (review of #63, M1).
+	if strings.Contains(lines, "systemctl start") || strings.Contains(lines, "systemctl restart") {
+		t.Fatalf("RustFS started after replacing its data:\n%s", lines)
+	}
+	if !r.held() {
+		t.Fatal("not held after a rollback")
+	}
+	if st, _ := r.Status(context.Background()); !st.Held {
+		t.Fatal("status doesn't say held")
+	}
+	n := len(f.Lines())
+	r.OnStart(context.Background())
+	if len(f.Lines()) != n {
+		t.Fatalf("OnStart ran %v while held", f.Lines()[n:])
+	}
+	r.unhold()
 	snaps := ParseSnapshots([]byte("tank/s3@a\t1700000000\t10\ntank/other@b\t1\t1\nbad\n"), "tank/s3")
 	if len(snaps) != 1 || snaps[0].Name != "a" || snaps[0].Used != 10 {
 		t.Fatalf("%+v", snaps)

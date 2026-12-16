@@ -92,7 +92,7 @@ func (s *Server) oidcUser(ctx context.Context, id int64) (*auth.User, error) {
 	}
 	nu, err := s.signin.Refresh(ctx, u)
 	if errors.Is(err, auth.ErrAccountGone) {
-		s.s3MarkGone(u.ID)
+		s.s3MarkGone(ctx, u.ID)
 		s.endUserEverywhere(ctx, u.ID)
 		return nil, err
 	}

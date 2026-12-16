@@ -147,11 +147,17 @@ func (s *Store) RootCreds(ctx context.Context) (s3.Creds, error) {
 		return s3.Creds{}, err
 	}
 	if raw != "" {
-		if p, err := s.open(ctx, "settings:"+SettingRoot, raw); err == nil {
+		p, err := s.open(ctx, "settings:"+SettingRoot, raw)
+		switch {
+		case err == nil:
 			var c s3.Creds
 			if json.Unmarshal(p, &c) == nil && c.Valid() {
 				return c, nil
 			}
+		case !errors.Is(err, ErrSealed):
+			// The key couldn't be had (a transient failure): never a new
+			// root account for that (security review of #63, L1).
+			return s3.Creds{}, err
 		}
 	}
 	c := s3.Creds{AccessKey: "hardyosroot" + s3.RandomAlnum(16, false), SecretKey: s3.RandomAlnum(48, true)}
@@ -432,7 +438,48 @@ func (s *Store) KeyOwner(ctx context.Context, access string) (int64, error) {
 // nothing the previous one was given (decision 582).
 var PurgeSQL = []string{
 	`DELETE FROM s3_keys WHERE user_id = ?`,
-	`DELETE FROM s3_shares WHERE kind = 'user' AND principal = 'user:' || lower((SELECT username FROM users WHERE id = ?))`,
+	`DELETE FROM s3_shares WHERE kind = 'user' AND lower(principal) = 'user:' || lower((SELECT username FROM users WHERE id = ?))`,
 	`UPDATE s3_buckets SET owner_id = NULL WHERE owner_id = ?`,
 	`DELETE FROM s3_users WHERE user_id = ?`,
+	`DELETE FROM s3_suspended WHERE user_id = ?`,
+}
+
+// ---- suspended domain accounts --------------------------------------------
+
+// Suspend records that the directory said account uid is gone (deleted,
+// turned off or replaced): its S3 access stays off, across restarts, until
+// Unsuspend (security review of #63, H1).
+func (s *Store) Suspend(ctx context.Context, uid int64, reason string) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO s3_suspended (user_id, reason, since) VALUES (?, ?, ?)
+		ON CONFLICT(user_id) DO UPDATE SET reason = excluded.reason`, uid, reason, store.Now())
+	return err
+}
+
+// Unsuspend clears a suspension: only when the directory answered that the
+// account is usable.
+func (s *Store) Unsuspend(ctx context.Context, uid int64) (bool, error) {
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM s3_suspended WHERE user_id = ?`, uid)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// Suspended lists the suspended accounts.
+func (s *Store) Suspended(ctx context.Context) (map[int64]bool, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT user_id FROM s3_suspended`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }

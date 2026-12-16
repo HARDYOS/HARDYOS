@@ -213,6 +213,12 @@ func newRig(t *testing.T) *rig {
 	if _, err := g.svc.Apply(ctx, st, nil); err != nil {
 		t.Fatal(err)
 	}
+	if g.svc.Ready() {
+		t.Fatal("ready before a reconcile")
+	}
+	if _, err := g.svc.Reconcile(ctx); err != nil || !g.svc.Ready() {
+		t.Fatalf("first reconcile: %v (ready %v)", err, g.svc.Ready())
+	}
 	if g.zfs {
 		t.Cleanup(func() { _ = g.svc.Disable(context.Background()) })
 	}
@@ -527,6 +533,12 @@ func TestRustFSIntegration(t *testing.T) {
 		t.Fatalf("non-empty bucket deleted without force: %v", err)
 	}
 
+	// A person's key can't use RustFS's administration (explicit deny,
+	// review of #63, H2), not even directly on RustFS.
+	if _, err := g.svc.client(ak).ListUsers(ctx); err == nil {
+		t.Fatal("a person's key listed IAM users")
+	}
+
 	// Reconcile: a stray access key made behind hardyd's back goes.
 	root := g.svc.client(mustRoot(t, g))
 	stray := s3.NewAccessKey()
@@ -581,7 +593,19 @@ func restoreTest(t *testing.T, g *rig, ak s3.Creds) {
 	if _, err := g.svc.Reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// A key that exists in the snapshot and is revoked after it.
+	rk, revoked, err := g.svc.CreateKey(ctx, alice, "revoked after the snapshot", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the key revoked later", func() error { return g.list(revoked, "alice-photos") })
+	if _, err := g.svc.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if err := g.svc.Priv.Call(ctx, s3.OpSnapshot, s3.SnapshotArgs{Name: "hardyos-manual-test"}, &snap); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.svc.RevokeKey(ctx, alice, rk.AccessKey); err != nil {
 		t.Fatal(err)
 	}
 	// After the snapshot: a new key, a new bucket, an object.
@@ -603,13 +627,20 @@ func restoreTest(t *testing.T, g *rig, ak s3.Creds) {
 	t.Cleanup(func() {
 		_, _ = sysexec.Output(context.Background(), sysexec.Exec{}, "zfs", "destroy", "-r", out["kept"])
 	})
-	if err := g.svc.waitReady(ctx, time.Minute); err != nil {
-		t.Fatal(err)
+	// RustFS stays stopped (held) until hardyd starts it and brings it in
+	// step (review of #63, M1).
+	if st, err := g.svc.Status(ctx); err != nil || !st.Held || st.Active == "active" {
+		t.Fatalf("after the rollback: %+v %v", st, err)
 	}
-	g.svc.applied = nil
-	res, err := g.svc.Reconcile(ctx)
+	res, err := g.svc.Resume(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !g.svc.Ready() {
+		t.Fatalf("not ready after resuming: %+v", res)
+	}
+	if err := g.list(revoked, "alice-photos"); !denied(err) {
+		t.Fatalf("a key revoked after the snapshot works again after the rollback: %v", err)
 	}
 	if res.DroppedKeys < 1 || res.DroppedBuckets < 1 {
 		t.Fatalf("records of what came later weren't dropped: %+v", res)
@@ -660,5 +691,26 @@ func restoreTest(t *testing.T, g *rig, ak s3.Creds) {
 	}
 	if n, err := g.svc.Adopt(ctx, m); err != nil || n != 1 {
 		t.Fatalf("adopt: %d %v", n, err)
+	}
+	// A restore onto a fresh install (review of #63, L6): carol's records
+	// are gone; the reconcile makes them again from the manifest, and her
+	// access key stays in RustFS.
+	before, _ := g.svc.Store.Keys(ctx, carol)
+	for _, q := range []string{`DELETE FROM s3_keys WHERE user_id = ?`, `DELETE FROM s3_users WHERE user_id = ?`} {
+		if _, err := g.svc.Store.DB.ExecContext(ctx, q, carol); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err = g.svc.Reconcile(ctx)
+	if err != nil || res.Rebuilt != 1 || res.RemovedUsers != 0 || res.RemovedKeys != 0 {
+		t.Fatalf("rebuild: %+v %v", res, err)
+	}
+	after, _ := g.svc.Store.Keys(ctx, carol)
+	if len(after) != len(before) || len(after) == 0 || after[0].AccessKey != before[0].AccessKey {
+		t.Fatalf("carol's keys: %+v, were %+v", after, before)
+	}
+	sas, err := g.svc.client(mustRoot(t, g)).ListServiceAccounts(ctx, s3.IAMUser(carol))
+	if err != nil || len(sas) != len(before) {
+		t.Fatalf("carol's keys in RustFS: %+v %v", sas, err)
 	}
 }

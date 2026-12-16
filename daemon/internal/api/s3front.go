@@ -13,12 +13,19 @@ package api
 // There's no HardlineOS sign-in in front of S3: clients sign every
 // request. hardyd passes on only requests that carry a signature (header
 // or presigned query), never anonymous ones or browser form uploads, and
-// slows down addresses whose signatures RustFS keeps refusing. RustFS
-// checks every signature itself; ListBuckets lists only what the key's
-// owner may use (RustFS filters it by policy; checked in CI).
+// only S3 paths: the bucket (path style, or the host's first label while
+// published) must be a valid bucket name, which keeps RustFS's own routes
+// (admin, RPC, Iceberg, health, Swift) out, and STS is refused
+// (s3.FrontPath, security review of #63, H2). It slows down addresses
+// whose signatures RustFS keeps refusing, caps each address's connections
+// and requests in flight, and stays closed (503) until a reconcile has
+// brought RustFS in step after a (re)start. RustFS checks every signature
+// itself; ListBuckets lists only what the key's owner may use (RustFS
+// filters it by policy; checked in CI).
 
 import (
 	"bytes"
+	"container/list"
 	"context"
 	"crypto/tls"
 	"encoding/xml"
@@ -107,12 +114,71 @@ func (f *s3Front) listen(addr string) {
 			f.s.serveS3Front(w, r, false)
 		}),
 		ReadHeaderTimeout: 15 * time.Second,
-		IdleTimeout:       120 * time.Second,
-		MaxHeaderBytes:    64 << 10,
-		ErrorLog:          log.New(io.Discard, "", 0),
+		// A whole request or answer may take an hour (a 5 GiB part on a
+		// slow link); nothing is held open longer.
+		ReadTimeout:    s3IOTimeout,
+		WriteTimeout:   s3IOTimeout,
+		IdleTimeout:    120 * time.Second,
+		MaxHeaderBytes: 64 << 10,
+		ErrorLog:       log.New(io.Discard, "", 0),
 	}
 	f.srv, f.addr = srv, addr
-	go func() { _ = srv.Serve(tls.NewListener(ln, cfg)) }()
+	go func() { _ = srv.Serve(tls.NewListener(&s3ConnCap{Listener: ln, per: map[string]int{}}, cfg)) }()
+}
+
+// Connection and request limits per address.
+const (
+	s3IOTimeout     = time.Hour
+	s3ConnsPerAddr  = 64
+	s3InFlightLimit = 64
+)
+
+// s3ConnCap refuses an address's connections beyond s3ConnsPerAddr (the
+// endpoint's own listener; through the app gateway the gateway's limits
+// apply).
+type s3ConnCap struct {
+	net.Listener
+	mu  sync.Mutex
+	per map[string]int
+}
+
+func (l *s3ConnCap) Accept() (net.Conn, error) {
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		k := ""
+		if a, ok := c.RemoteAddr().(*net.TCPAddr); ok {
+			k = s3LimitKey(a.IP.String())
+		}
+		l.mu.Lock()
+		if l.per[k] >= s3ConnsPerAddr {
+			l.mu.Unlock()
+			_ = c.Close()
+			continue
+		}
+		l.per[k]++
+		l.mu.Unlock()
+		return &s3Conn{Conn: c, done: func() {
+			l.mu.Lock()
+			if l.per[k]--; l.per[k] <= 0 {
+				delete(l.per, k)
+			}
+			l.mu.Unlock()
+		}}, nil
+	}
+}
+
+type s3Conn struct {
+	net.Conn
+	once sync.Once
+	done func()
+}
+
+func (c *s3Conn) Close() error {
+	c.once.Do(c.done)
+	return c.Conn.Close()
 }
 
 // s3ErrorXML writes an S3-style error.
@@ -146,12 +212,25 @@ func (s *Server) serveS3Front(w http.ResponseWriter, r *http.Request, public boo
 		s3ErrorXML(w, http.StatusServiceUnavailable, "ServiceUnavailable", "S3 storage is off")
 		return
 	}
+	if !s.s3.Ready() {
+		// RustFS was (re)started and isn't in step with the records yet
+		// (keys revoked since a restored copy was made must not work).
+		h.Set("Retry-After", "30")
+		s3ErrorXML(w, http.StatusServiceUnavailable, "ServiceUnavailable", "S3 storage is starting; try again in a minute")
+		return
+	}
 	ip := s.clientIP(r)
 	if ok, wait := f.lim.allow(ip, public); !ok {
 		h.Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
 		s3ErrorXML(w, http.StatusServiceUnavailable, "SlowDown", "too many requests or refused signatures from this address; try again later")
 		return
 	}
+	if !f.lim.enter(ip) {
+		h.Set("Retry-After", "1")
+		s3ErrorXML(w, http.StatusServiceUnavailable, "SlowDown", "too many requests in progress from this address")
+		return
+	}
+	defer f.lim.leave(ip)
 	if r.Method == http.MethodPost && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 		// Browser form uploads carry their signature in the body.
 		s3ErrorXML(w, http.StatusForbidden, "AccessDenied", "form uploads aren't accepted here")
@@ -164,6 +243,10 @@ func (s *Server) serveS3Front(w http.ResponseWriter, r *http.Request, public boo
 	}
 	if !s3.SignedRequest(r) {
 		s3ErrorXML(w, http.StatusForbidden, "AccessDenied", "S3 storage takes signed requests only")
+		return
+	}
+	if err := s3.FrontPath(r, s.s3Domains(ctx, st)); err != nil {
+		s3ErrorXML(w, http.StatusForbidden, "AccessDenied", "S3 storage takes bucket and object requests only")
 		return
 	}
 	r = r.WithContext(context.WithValue(ctx, s3FrontKey{}, &s3FrontInfo{ip: ip, public: public}))
@@ -199,31 +282,55 @@ func (f *s3Front) modify(res *http.Response) error {
 	res.Body = io.NopCloser(bytes.NewReader(b))
 	res.ContentLength = int64(len(b))
 	res.Header.Del("Content-Length")
-	switch s3Code(b) {
-	case "InvalidAccessKeyId", "SignatureDoesNotMatch", "AuthorizationHeaderMalformed", "AuthorizationQueryParametersError", "ExpiredToken":
+	if s3RefusedSignature(b) {
 		f.lim.fail(info.ip, info.public)
 	}
 	return nil
 }
 
-// s3Limiter: per address, a request rate (token bucket) and refused
-// signatures (at most 30 in 10 minutes from outside, 100 from home, then
-// 15 minutes of SlowDown).
+// s3RefusedSignature reports whether an S3 error says the request's
+// signature or credentials were refused (RustFS answers a malformed SigV4
+// header with AccessDenied "Invalid SigV4 authorization header").
+func s3RefusedSignature(b []byte) bool {
+	var x struct {
+		Code    string `xml:"Code"`
+		Message string `xml:"Message"`
+	}
+	_ = xml.Unmarshal(b, &x)
+	switch x.Code {
+	case "InvalidAccessKeyId", "SignatureDoesNotMatch", "AuthorizationHeaderMalformed", "AuthorizationQueryParametersError", "ExpiredToken", "InvalidToken":
+		return true
+	case "AccessDenied":
+		m := strings.ToLower(x.Message)
+		return strings.Contains(m, "sigv4") || strings.Contains(m, "signature") || strings.Contains(m, "authorization header")
+	}
+	return false
+}
+
+// s3Limiter: per address, a request rate (token bucket), requests in
+// flight and refused signatures (at most 30 in 10 minutes from outside,
+// 100 from home, then 15 minutes of SlowDown). At most s3MaxAddresses are
+// remembered: the least recently seen ones with nothing in flight are
+// forgotten first, so the map's size is a hard cap.
 type s3Limiter struct {
 	mu    sync.Mutex
-	addrs map[string]*s3Addr
+	addrs map[string]*list.Element
+	lru   *list.List // of *s3Addr, most recently seen first
 	now   func() time.Time
 }
 
 type s3Addr struct {
+	key      string
 	tokens   float64
 	last     time.Time
 	fails    []time.Time
 	blocked  time.Time
-	lastSeen time.Time
+	inFlight int
 }
 
-func newS3Limiter() *s3Limiter { return &s3Limiter{addrs: map[string]*s3Addr{}, now: time.Now} }
+func newS3Limiter() *s3Limiter {
+	return &s3Limiter{addrs: map[string]*list.Element{}, lru: list.New(), now: time.Now}
+}
 
 // Limits.
 const (
@@ -254,19 +361,20 @@ func s3LimitKey(ip string) string {
 
 func (l *s3Limiter) get(ip string) *s3Addr {
 	k := s3LimitKey(ip)
-	a := l.addrs[k]
-	if a == nil {
-		if len(l.addrs) >= s3MaxAddresses {
-			now := l.now()
-			for k2, v := range l.addrs {
-				if now.Sub(v.lastSeen) > s3FailWindow && now.After(v.blocked) {
-					delete(l.addrs, k2)
-				}
-			}
-		}
-		a = &s3Addr{tokens: -1}
-		l.addrs[k] = a
+	if e := l.addrs[k]; e != nil {
+		l.lru.MoveToFront(e)
+		return e.Value.(*s3Addr)
 	}
+	for e := l.lru.Back(); e != nil && len(l.addrs) >= s3MaxAddresses; {
+		prev := e.Prev()
+		if a := e.Value.(*s3Addr); a.inFlight == 0 {
+			l.lru.Remove(e)
+			delete(l.addrs, a.key)
+		}
+		e = prev
+	}
+	a := &s3Addr{key: k, tokens: -1}
+	l.addrs[k] = l.lru.PushFront(a)
 	return a
 }
 
@@ -275,7 +383,6 @@ func (l *s3Limiter) allow(ip string, public bool) (bool, time.Duration) {
 	defer l.mu.Unlock()
 	now := l.now()
 	a := l.get(ip)
-	a.lastSeen = now
 	if now.Before(a.blocked) {
 		return false, a.blocked.Sub(now)
 	}
@@ -293,6 +400,28 @@ func (l *s3Limiter) allow(ip string, public bool) (bool, time.Duration) {
 	}
 	a.tokens--
 	return true, 0
+}
+
+// enter counts a request in flight (false: the address has too many).
+func (l *s3Limiter) enter(ip string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	a := l.get(ip)
+	if a.inFlight >= s3InFlightLimit {
+		return false
+	}
+	a.inFlight++
+	return true
+}
+
+func (l *s3Limiter) leave(ip string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if e := l.addrs[s3LimitKey(ip)]; e != nil {
+		if a := e.Value.(*s3Addr); a.inFlight > 0 {
+			a.inFlight--
+		}
+	}
 }
 
 func (l *s3Limiter) fail(ip string, public bool) {
