@@ -29,6 +29,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/cluster/convert"
 	"github.com/hardyos/hardyos/daemon/internal/cluster/ha"
 	"github.com/hardyos/hardyos/daemon/internal/cluster/netcheck"
+	"github.com/hardyos/hardyos/daemon/internal/docsign"
 	"github.com/hardyos/hardyos/daemon/internal/events"
 	"github.com/hardyos/hardyos/daemon/internal/files"
 	"github.com/hardyos/hardyos/daemon/internal/hostnames"
@@ -59,6 +60,8 @@ var mailOptions api.MailOptions
 var sftpAuth net.Listener
 
 func main() {
+	// The PDF worker (decision 599): this binary, started to parse one PDF.
+	docsign.RunWorkerIfAsked()
 	var (
 		httpsAddr   = flag.String("https", ":443", "HTTPS address (empty disables HTTPS and serves the app over -http)")
 		httpAddr    = flag.String("http", ":80", "HTTP address; redirects to HTTPS when HTTPS is enabled (empty disables)")

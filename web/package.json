@@ -11,5 +11,10 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "gen:api": "pnpm --filter @hardy/api-client gen"
+  },
+  "pnpm": {
+    "ignoredOptionalDependencies": [
+      "@napi-rs/canvas"
+    ]
   }
 }

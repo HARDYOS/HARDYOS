@@ -44,6 +44,7 @@ func RegisterJobKinds(m *jobs.Manager, pc *priv.Client) {
 	registerVMJobs(m, pc)
 	registerVMPolishJobs(m, pc)
 	registerDeviceJobs(m, pc)
+	registerDocSignJobs(m, pc)
 	m.Register(jobs.Kind{
 		Name:      JobKindSelfTest,
 		AdminOnly: true,

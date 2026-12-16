@@ -121,6 +121,9 @@ type Config struct {
 	// EndSessions ends a person's desktop and app window sessions (their
 	// account row now belongs to another directory object).
 	EndSessions func(ctx context.Context, userID int64)
+	// AccountReplaced runs after a domain account row was given to another
+	// directory object (its document signing certificates are revoked).
+	AccountReplaced func(ctx context.Context, userID int64, username string)
 	// ManagedAccess, when set, is asked about every sign-in to a client
 	// another part of HardlineOS keeps (Clients.Ensure, by its key): Photos
 	// lets only the people who may use the Immich app in. An error refuses

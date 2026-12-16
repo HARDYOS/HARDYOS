@@ -568,6 +568,22 @@ describe("File Manager", () => {
     expect(screen.getByText("Expired")).toBeTruthy();
   });
 
+  it("opens PDFs in the PDF editor from the menu, next to the preview", async () => {
+    const calls: Call[] = [];
+    serve({ "/files/shares": () => ({ shares: SHARES }), "/files/list": tree(mediaTree), "/office": () => ({ __status: 404 }) }, calls);
+    const openPdf = vi.fn();
+    wrap(<FileManagerView isAdmin openPdf={openPdf} initial={{ kind: "folder", share: "media", path: "" }} />);
+    await screen.findByRole("option", { name: /^Movies/ });
+    fireEvent.contextMenu(option("Report.pdf"));
+    expect(await screen.findByRole("menuitem", { name: "Preview" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open with PDF editor" }));
+    expect(openPdf).toHaveBeenCalledWith("media", "Report.pdf", "Report.pdf");
+    // Not for other files.
+    fireEvent.contextMenu(option("notes.txt"));
+    await screen.findByRole("menuitem", { name: "Preview" });
+    expect(screen.queryByRole("menuitem", { name: "Open with PDF editor" })).toBeNull();
+  });
+
   it("doesn't offer All links or sharing read-only files to non-admins", async () => {
     serve({ "/files/shares": () => ({ shares: SHARES }), "/files/list": tree(mediaTree) }, []);
     wrap(<FileManagerView isAdmin={false} initial={{ kind: "folder", share: "backups", path: "" }} />);

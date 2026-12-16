@@ -137,6 +137,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, me *au
 	}
 	s.record(r, me, "user.delete", u.Username, audit.Success, "")
 	s.office.dropUser(id, "the account was deleted")
+	s.pdfAccountGone(r.Context(), id, u.Username, "the account was deleted")
 	w.WriteHeader(http.StatusNoContent)
 }
 

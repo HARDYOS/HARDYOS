@@ -7,6 +7,16 @@ It was called HardyOS before 0.5.0; internal names (`hardyd`, `hardyctl`,
 
 **Status:** Phase 0–1 (foundations and core OS) in progress. Not ready for real data.
 
+## Features
+
+- ZFS storage with snapshots, previous versions, replication and cloud backups
+- A macOS-style web desktop with a File Manager, shared folders, share links, WebDAV, SMB, NFS and SFTP
+- Docker apps from the App Center, VMs with PCIe and GPU passthrough
+- Office documents, Photos, Mail, Notes
+- One sign-in: local and domain accounts, two-factor and passkeys, OIDC for apps
+- Clustering, Remote Access through NetBird, app hostnames with certificates
+- **PDF editor and signer** in the File Manager: view, search, mark up, fill forms, merge, split, reorder and turn pages, with undo; sign with your own server certificate and see who signed and whether the file changed ([docs/pdf-tools.md](docs/pdf-tools.md))
+
 ## Repository layout
 
 | Path | What lives there |
@@ -51,6 +61,7 @@ make iso          # writes dist/hardyos-<version>-amd64.iso
 - [Decisions](docs/decisions.md)
 - [Users and account requests](docs/users.md)
 - [Developer setup (WSL2 + VMware Workstation)](docs/dev-setup.md)
+- [PDF editor and signer](docs/pdf-tools.md)
 
 ## License
 

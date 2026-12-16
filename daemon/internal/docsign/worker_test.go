@@ -1,0 +1,138 @@
+package docsign
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hardyos/hardyos/daemon/internal/docsign/docsigntest"
+)
+
+func TestMain(m *testing.M) {
+	RunWorkerIfAsked()
+	os.Exit(m.Run())
+}
+
+func TestWorkerSignsAndVerifies(t *testing.T) {
+	a := testAuthority(t)
+	r, _ := a.Cert(cade, true)
+	cert, _ := ParseCertPEM(r.Cert.CertPEM)
+	ca, _ := ParseCertPEM(r.CAPEM)
+	clean, _ := CleanSignatureImage(signaturePNG(t))
+	stamp, _ := Stamp{Image: clean, Name: "Cade", User: "cade", Server: "nas", Time: time.Now(), Aspect: 2.5}.PNG()
+	w := &Worker{}
+	out, err := w.Sign(context.Background(), cade.UserID, Request{PDF: docsigntest.PDF(2), Cert: cert, CA: ca, Name: "Cade", Time: time.Now(),
+		Placement: &Placement{Page: 2, X: 100, Y: 100, Width: 200, Height: 80}, StampPNG: stamp,
+		Signer: &RemoteSigner{Ctx: context.Background(), Pub: cert.PublicKey, Fn: func(_ context.Context, d []byte) ([]byte, error) {
+			return a.SignDigest(cade.UserID, r.Cert.Serial, d)
+		}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _ := a.List()
+	v, err := w.Verify(context.Background(), cade.UserID, out, st.Roots(), st.Revoked())
+	if err != nil || !v.Trusted || v.Signatures[0].Username != "cade" {
+		t.Fatalf("verify = %+v %v", v, err)
+	}
+	// A refusal from the key holder ends the signing with that error.
+	_, err = w.Sign(context.Background(), cade.UserID, Request{PDF: docsigntest.PDF(1), Cert: cert, CA: ca, Time: time.Now(),
+		Signer: &RemoteSigner{Pub: cert.PublicKey, Fn: func(context.Context, []byte) ([]byte, error) { return nil, ErrRevoked }}})
+	if err == nil || !strings.Contains(err.Error(), "revoked") {
+		t.Fatalf("refused signing = %v", err)
+	}
+}
+
+// Inputs that crash the PDF parser (a fatal stack overflow, which recover
+// can't catch) only end the worker.
+func TestWorkerSurvivesCrashingPDFs(t *testing.T) {
+	w := &Worker{}
+	deep := []byte("%PDF-1.4\nxref\n0 1\n0000000000 65535 f \ntrailer\n<< /Size 1 /Root " + strings.Repeat("[", 3_000_000) + " >>\nstartxref\n9\n%%EOF\n")
+	start := time.Now()
+	_, err := w.Verify(context.Background(), 1, deep, nil, nil)
+	if !errors.Is(err, ErrNotPDF) {
+		t.Fatalf("deep nesting = %v", err)
+	}
+	t.Logf("deep nesting: %v in %s", err, time.Since(start))
+
+	// A page tree whose /Kids holds itself.
+	var b bytes.Buffer
+	offs := []int{}
+	obj := func(s string) {
+		offs = append(offs, b.Len())
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", len(offs), s)
+	}
+	b.WriteString("%PDF-1.7\n")
+	obj("<< /Type /Catalog /Pages 2 0 R >>")
+	obj("<< /Type /Pages /Kids [2 0 R] /Count 3 >>")
+	x := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(offs)+1)
+	for _, o := range offs {
+		fmt.Fprintf(&b, "%010d 00000 n \n", o)
+	}
+	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offs)+1, x)
+	a := testAuthority(t)
+	r, _ := a.Cert(cade, true)
+	cert, _ := ParseCertPEM(r.Cert.CertPEM)
+	ca, _ := ParseCertPEM(r.CAPEM)
+	clean, _ := CleanSignatureImage(signaturePNG(t))
+	_, err = w.Sign(context.Background(), cade.UserID, Request{PDF: b.Bytes(), Cert: cert, CA: ca, Time: time.Now(),
+		Placement: &Placement{Page: 2, X: 10, Y: 10, Width: 100, Height: 40}, StampPNG: clean,
+		Signer: &RemoteSigner{Pub: cert.PublicKey, Fn: func(_ context.Context, d []byte) ([]byte, error) { return a.SignDigest(cade.UserID, r.Cert.Serial, d) }}})
+	if !errors.Is(err, ErrNotPDF) {
+		t.Fatalf("page tree loop = %v", err)
+	}
+	// And this process is still here to say so.
+}
+
+func TestWorkerTimeout(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "slow")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w := &Worker{Exe: script, Timeout: 300 * time.Millisecond}
+	start := time.Now()
+	_, err := w.Verify(context.Background(), 1, docsigntest.PDF(1), nil, nil)
+	if !errors.Is(err, ErrWorker) || !strings.Contains(err.Error(), "stopped after") || time.Since(start) > 5*time.Second {
+		t.Fatalf("timeout = %v after %s", err, time.Since(start))
+	}
+}
+
+func TestWorkerLimits(t *testing.T) {
+	w := &Worker{}
+	var releases []func()
+	for i := 0; i < WorkerPerUser; i++ {
+		rel, err := w.acquire(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		releases = append(releases, rel)
+	}
+	if _, err := w.acquire(1); !errors.Is(err, ErrBusy) {
+		t.Fatal("one person got more than their share")
+	}
+	rel, err := w.acquire(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	releases = append(releases, rel)
+	if _, err := w.acquire(3); !errors.Is(err, ErrBusy) {
+		t.Fatal("more workers than the global limit")
+	}
+	for _, r := range releases {
+		r()
+	}
+	if rel, err := w.acquire(1); err != nil {
+		t.Fatal("slots weren't given back")
+	} else {
+		rel()
+	}
+	if _, err := w.Verify(context.Background(), 1, make([]byte, MaxPDFBytes+1), nil, nil); !errors.Is(err, ErrNotPDF) {
+		t.Fatalf("oversized = %v", err)
+	}
+}
