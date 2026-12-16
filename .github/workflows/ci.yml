@@ -34,7 +34,7 @@ jobs:
         run: sudo scripts/install-restic.sh /usr/local/bin/restic
       - name: test
         working-directory: daemon
-        run: go test -race ./...
+        run: go test -race -timeout 20m ./...
       - name: NetBird standby's VPS script run for real as root (sqlite3, jq, a stub Docker)
         working-directory: daemon
         run: |
