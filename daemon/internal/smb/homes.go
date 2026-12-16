@@ -3,7 +3,6 @@ package smb
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -144,11 +143,22 @@ func (m *Manager) makeHome(ctx context.Context, d *Domain, mount, parent, u stri
 	if _, err := m.sysOutput(ctx, "zfs", append(args, ds)...); err != nil {
 		return err
 	}
+	// Root changes the new folder only once the kernel says it is that
+	// dataset's mount, through a descriptor that doesn't follow links.
 	p := filepath.Join(mount, HomeName(d.NetBIOS, u))
-	if err := os.Lchown(p, int(uid), int(gid)); err != nil {
+	dev, err := m.verifyMount(p, ds)
+	if err != nil {
+		return fmt.Errorf("%s: %w", ds, err)
+	}
+	fd, err := shares.OpenRoot(p, dev, unix.O_RDONLY)
+	if err != nil {
 		return err
 	}
-	if err := os.Chmod(p, 0o700); err != nil {
+	defer unix.Close(fd)
+	if err := unix.Fchown(fd, int(uid), int(gid)); err != nil {
+		return err
+	}
+	if err := unix.Fchmod(fd, 0o700); err != nil {
 		return err
 	}
 	m.log().Info("home folder created", "account", account, "dataset", ds)

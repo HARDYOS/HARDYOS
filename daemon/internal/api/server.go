@@ -244,11 +244,13 @@ func New(cfg Config) *Server {
 		}
 		if cfg.Installer == nil {
 			s.signup = newSignupState(cfg.DB)
+			s.auditExpiries()
 			s.signin.Claim = s.claimSignup
 			if cfg.Jobs != nil {
 				s.registerSignupJobs(cfg.Jobs)
 			}
 			s.newMFA()
+			s.mfa.FactorConfirmed = s.signupFactorConfirmed
 			if s.cfg.PublicHost == nil {
 				s.cfg.PublicHost = func() string { h, _ := os.Hostname(); return strings.ToLower(h) }
 			}

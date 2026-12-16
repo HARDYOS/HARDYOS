@@ -184,6 +184,46 @@ func (s *Users) CreateHashed(ctx context.Context, nu NewUser, hash string) (*Use
 	return s.insert(ctx, name, nu, hash)
 }
 
+// CreateHashedRequiringMFA is CreateHashed for an approved account request:
+// the account and its two-factor requirement (RequireMFAForUser) are made
+// in one transaction, so it never exists without it (decision 593).
+func (s *Users) CreateHashedRequiringMFA(ctx context.Context, nu NewUser, hash, reason string) (*User, error) {
+	name, err := NormalizeUsername(nu.Username)
+	if err != nil {
+		return nil, err
+	}
+	if !nu.Role.Valid() {
+		return nil, ErrInvalidRole
+	}
+	if !strings.HasPrefix(hash, "$argon2id$") {
+		return nil, errors.New("unsupported password hash")
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := store.Now()
+	res, err := tx.ExecContext(ctx, `INSERT INTO users
+		(username, display_name, email, role, password_hash, break_glass, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+		name, strings.TrimSpace(nu.DisplayName), strings.TrimSpace(nu.Email), nu.Role, hash, now, now)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return nil, ErrUserExists
+		}
+		return nil, err
+	}
+	id, _ := res.LastInsertId()
+	if err := RequireMFAForUser(ctx, tx, id, reason); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return s.Get(ctx, id)
+}
+
 func (s *Users) insert(ctx context.Context, name string, nu NewUser, hash string) (*User, error) {
 	now := store.Now()
 	res, err := s.DB.ExecContext(ctx, `INSERT INTO users

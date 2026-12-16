@@ -668,8 +668,9 @@ export interface paths {
          * @description Stores a pending request only: no account exists and nothing can
          *     sign in until an administrator approves. The password is kept only
          *     as an Argon2id hash. Every attempt counts against the address (5 an
-         *     hour; IPv6 per /64) and the server (60 an hour); at most 3 requests
-         *     wait per address and 50 in all. A reserved name, a look-alike of
+         *     hour; IPv6 per /64) and the server (60 an hour from home, 60 from
+         *     the internet); at most 3 requests wait per address and 50 in all, of
+         *     which at most 30 from the internet. A reserved name, a look-alike of
          *     one, an existing account's or another request's name all answer
          *     the same `name_unavailable`. A filled honeypot field (`website`) or
          *     a form sent too fast gets the normal answer and nothing is stored.
@@ -735,7 +736,8 @@ export interface paths {
          * Approve a request and set the account up (admin, job, audited)
          * @description Decided once: a second approval, one after expiry or one racing a
          *     rejection is 409. The job (`signup.provision`) makes a domain account
-         *     when this server runs a domain controller (otherwise a local one)
+         *     (turned off until its first second factor) when this server runs a
+         *     domain controller (otherwise a local one)
          *     through the same root operations as Control Panel, then its groups,
          *     home folder (quota), mailbox, Photos and Office access, and requires
          *     two-factor set-up at the first sign-in. Every step is recorded on
@@ -783,7 +785,7 @@ export interface paths {
         put?: never;
         /**
          * Run an approved request's unfinished set-up again (admin, job, audited)
-         * @description Steps already done are skipped. A new username may be given while the account hasn't been made (its name was taken meanwhile).
+         * @description Steps already done are skipped. A new username may be given while the account hasn't been made (its name was taken meanwhile); without one, the name is checked again first. 409 `busy` while the request's job is queued or running.
          */
         post: operations["retrySignupRequest"];
         delete?: never;
@@ -12898,9 +12900,13 @@ export interface components {
              * @description home folder quota: null for File Services' default, 0 for none
              */
             quotaBytes?: number | null;
+            /** @description required (400 confirm_required otherwise) when a group gives power over the domain or this server: administrators', operators', policy and certificate groups, HardyOS Admins */
+            confirmPrivileged?: boolean;
         };
         SignupRejectRequest: {
             reason?: string;
+            /** @description e-mail the person (default: yes for requests from home, no for requests from the internet) */
+            notify?: boolean;
         };
         SignupRetryRequest: {
             /** @description a new name, only while the account hasn't been made */

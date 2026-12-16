@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/hardyos/hardyos/daemon/internal/auth"
 	"github.com/hardyos/hardyos/daemon/internal/signup"
@@ -20,18 +19,19 @@ import (
 type signupDirectory struct{ m *Manager }
 
 func (d signupDirectory) Lookup(ctx context.Context, name string) (*signup.DomainAccount, error) {
-	users, err := d.m.Users(ctx)
+	g, err := d.m.UserGroups(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	for _, u := range users {
-		if strings.EqualFold(u.Username, name) {
-			a := &signup.DomainAccount{Exists: true, GUID: u.ObjectGUID}
-			a.Created, _ = time.Parse(time.RFC3339, u.Created)
-			return a, nil
-		}
+	if !g.Exists {
+		return &signup.DomainAccount{}, nil
 	}
-	return &signup.DomainAccount{}, nil
+	return &signup.DomainAccount{Exists: true, GUID: strings.ToLower(g.ObjectGUID), Enabled: g.Enabled, PwdLastSet: g.PwdLastSet}, nil
+}
+
+func (d signupDirectory) SetEnabled(ctx context.Context, name string, on bool) error {
+	_, err := d.m.SetUserEnabled(ctx, name, on)
+	return err
 }
 
 func (d signupDirectory) Create(ctx context.Context, name, display, pw string) (string, error) {
@@ -80,20 +80,26 @@ func signupIntegration(t *testing.T, m *Manager, c *Config) {
 	if err != nil {
 		t.Fatalf("provisioning = %+v %v", res, err)
 	}
+	// Made off (until two-factor sign-in), in its group, recorded by GUID.
 	g, err := m.UserGroups(ctx, "emma.s")
-	if err != nil || !g.Exists || !g.Enabled || !slices.Contains(g.Groups, "Family") || !strings.EqualFold(g.ObjectGUID, res.Request.AccountRef()) {
+	if err != nil || !g.Exists || g.Enabled || !slices.Contains(g.Groups, "Family") || !strings.EqualFold(g.ObjectGUID, res.Request.AccountRef()) {
 		t.Fatalf("emma.s = %+v %v (ref %s)", g, err, res.Request.AccountRef())
 	}
 	info := auth.DomainInfo{Realm: c.Realm, NetBIOS: c.NetBIOS, DNS: c.Domain, LocalKDC: c.IP()}
 	k := auth.KerberosChecker{}
-	if err := k.CheckPassword(ctx, info, "emma.s", pw); !errors.Is(err, auth.ErrBadCredentials) {
+	if err := k.CheckPassword(ctx, info, "emma.s", pw); !errors.Is(err, auth.ErrBadCredentials) && !errors.Is(err, auth.ErrAccountRevoked) {
 		t.Fatalf("the asked-for password worked before the first sign-in: %v", err)
 	}
 	claim, ok := st.MatchClaim(ctx, "emma.s", pw)
-	if !ok {
-		t.Fatal("no claim for the first sign-in")
+	if !ok || claim.PwdLastSet != g.PwdLastSet {
+		t.Fatalf("claim = %+v %t (pwdLastSet %d)", claim, ok, g.PwdLastSet)
 	}
+	// What hardyd does: the first sign-in sets the password, the first
+	// second factor turns the account on.
 	if _, err := m.ResetPassword(ctx, PasswordReset{Username: claim.Account, Password: pw}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SetUserEnabled(ctx, claim.Account, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := k.CheckPassword(ctx, info, "emma.s", pw); err != nil {

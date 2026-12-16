@@ -67,7 +67,7 @@ var (
 	ErrPasskeyNotFound   = errors.New("no such passkey")
 	ErrPasskeyAnchor     = errors.New("this passkey belongs to an earlier owner of this account name; it no longer works")
 	ErrAnchorUnknown     = errors.New("sign in with your password once before using a passkey without it")
-	ErrLastFactor        = errors.New("administrators must keep a second factor: set up an authenticator app or add another passkey before removing this one")
+	ErrLastFactor        = errors.New("administrators (and accounts that must use two-factor sign-in) must keep a second factor: set up an authenticator app or add another passkey before removing this one")
 	// ErrPasskeyStale: a shared passkey is used only once the cluster
 	// accepted the use (decision 555); this server can't reach it now.
 	ErrPasskeyStale = errors.New("this server can't reach the rest of the cluster right now, so it can't be sure this passkey still works; sign in with your authenticator app, a recovery code or your password instead")
@@ -1319,7 +1319,7 @@ func (p *Passkeys) RemoveKeepingFactor(ctx context.Context, u *User, id int64, r
 	}
 	return immediateTx(ctx, p.DB, func(q txConn) error {
 		keepOne := false
-		if u.IsAdmin() {
+		if MustKeepFactor(ctx, q, u) {
 			var totp int
 			if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_totp WHERE user_id = ? AND enabled_at IS NOT NULL AND secret IS NOT NULL`, u.ID).Scan(&totp); err != nil {
 				return err

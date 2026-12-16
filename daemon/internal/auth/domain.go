@@ -173,11 +173,14 @@ type SignIn struct {
 	// signed in with an older password can end (nil: nothing is done).
 	PasswordSet func(ctx context.Context, u *User, at time.Time)
 	// Claim is asked before a domain password is checked, with the
-	// sAMAccountName as typed and the password: a domain account made from
-	// an approved account request still has a random password, and its
-	// first sign-in with the password the person asked for sets that one
-	// in the domain first (decision 591). nil: nothing is done.
-	Claim func(ctx context.Context, name, pw string)
+	// sAMAccountName as typed and the password. A domain account made from
+	// an approved account request is turned off, with a random password,
+	// until its first second factor is confirmed; true means pw is the
+	// password its request asked for (checked against the stored hash, for
+	// that directory object, its domain password unchanged since), and the
+	// sign-in goes on without Kerberos so the person can set up two-factor
+	// sign-in (decisions 591, 593). nil: never.
+	Claim func(ctx context.Context, name, pw string) bool
 
 	refreshing sync.Map // user ID -> *refreshState
 }
@@ -323,10 +326,43 @@ func (s *SignIn) Authenticate(ctx context.Context, typed, pw string) (*User, err
 	if info.LocalKDC == "" {
 		return nil, ErrNoLocalDC
 	}
-	if s.Claim != nil && pw != "" && len(pw) <= 1024 {
-		s.Claim(ctx, name, pw)
+	if s.Claim != nil && pw != "" && len(pw) <= 1024 && s.Claim(ctx, name, pw) {
+		return s.claimedSignIn(ctx, info, name)
 	}
 	return s.domainSignIn(ctx, info, name, pw)
+}
+
+// claimedSignIn finishes a sign-in whose password Claim checked: the
+// account may be turned off in the domain (it is until its first second
+// factor), but nothing else may be wrong with it.
+func (s *SignIn) claimedSignIn(ctx context.Context, info *DomainInfo, name string) (*User, error) {
+	ctx, cancel := context.WithTimeout(ctx, domainCheckTimeout)
+	defer cancel()
+	a, err := s.Domain.Account(ctx, name)
+	if err != nil {
+		return nil, ErrDomainUnavailable
+	}
+	switch {
+	case a == nil || !a.Exists:
+		return nil, ErrBadCredentials
+	case a.Expired:
+		return nil, ErrAccountExpired
+	case a.LockedOut:
+		return nil, ErrAccountLocked
+	}
+	u, err := s.Users.UpsertDomain(ctx, domainUpdate(info, a))
+	if err != nil {
+		return nil, err
+	}
+	if u.Disabled {
+		return nil, ErrDisabledHere
+	}
+	if err := s.checkDirectory(ctx, u, a, true); err != nil {
+		s.log().Warn("domain sign-in: recording the account's identity", "user", name, "err", err)
+		return nil, ErrDomainUnavailable
+	}
+	s.Users.touchLogin(ctx, u.ID)
+	return u, nil
 }
 
 func (s *SignIn) domainSignIn(ctx context.Context, info *DomainInfo, name, pw string) (*User, error) {

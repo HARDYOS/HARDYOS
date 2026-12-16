@@ -43,13 +43,27 @@ an administrator-made account is set up.
 - **Local accounts** get no groups, home folder or mailbox (those are domain
   features here); the approval dialog says so and the API refuses them.
 
+## Review of #64 (applied)
+
+- Retries never adopt an account by time: only the local account carrying
+  the request's own hash, or the domain account whose objectGUID was
+  recorded when it was made.
+- The two-factor requirement is written with the account (by user id or
+  objectGUID), and approved accounts keep their last factor.
+- The domain account stays off until the first second factor is confirmed;
+  the claim is bound to the object and its pwdLastSet, set by name and
+  checked again, and ends after an administrator's reset worked.
+- Separate home and internet budgets; no rejection mail for internet
+  requests unless asked; no display name in decision mails; privileged
+  groups need a confirmation; busy requests can't be re-run; more reserved
+  and look-alike names; home folders chowned through a no-follow
+  descriptor; expiries and claim ends audited.
+
 ## Known limits
 
 - A domain account's chosen password works from its first HardlineOS sign-in
-  (desktop or sign-in provider). Before that, SMB, Windows and mail don't know
-  it. The approval e-mail says to sign in to HardlineOS first.
+  (desktop or sign-in provider); until its first second factor the account
+  is off in the domain anyway.
 - An approved person who first signs in from outside needs an administrator's
   setup code for two-factor set-up, as every account without two-factor does.
-- The two-factor requirement makes them set it up; afterwards they manage it
-  like any user (only administrators are kept from removing their last
-  factor).
+- Windows and SMB check passwords only, as for every domain account.

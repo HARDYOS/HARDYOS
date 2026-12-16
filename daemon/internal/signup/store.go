@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hardyos/hardyos/daemon/internal/auth"
 	"github.com/hardyos/hardyos/daemon/internal/store"
 )
 
@@ -16,6 +17,9 @@ import (
 const (
 	// MaxPending requests wait at once; past it new ones are refused.
 	MaxPending = 50
+	// MaxPendingPublic of them may come from the internet, so a flood from
+	// there can't take the places the family at home needs.
+	MaxPendingPublic = 30
 	// MaxPendingPerAddr requests wait from one address (IPv6: one /64).
 	MaxPendingPerAddr = 3
 	// RequestTTL: a request nobody decided on expires.
@@ -125,6 +129,15 @@ type Store struct {
 	DB *store.DB
 	// Now replaces the clock in tests.
 	Now func() time.Time
+	// OnExpire is told how many requests expired (for the audit log).
+	OnExpire func(n int)
+}
+
+// expired reports a tidy's expiries after its transaction committed.
+func (s *Store) expired(n int) {
+	if n > 0 && s.OnExpire != nil {
+		s.OnExpire(n)
+	}
 }
 
 func (s *Store) now() time.Time {
@@ -195,6 +208,9 @@ func (s *Store) Tidy(ctx context.Context) (int, error) {
 		n, err = tidy(ctx, q, s.now())
 		return err
 	})
+	if err == nil {
+		s.expired(n)
+	}
 	return n, err
 }
 
@@ -245,16 +261,18 @@ func (s *Store) Create(ctx context.Context, n New) (*Request, error) {
 	}
 	now := s.now()
 	var id int64
+	var gone int
 	err := s.immediate(ctx, func(q txConn) error {
-		if _, err := tidy(ctx, q, now); err != nil {
+		var err error
+		if gone, err = tidy(ctx, q, now); err != nil {
 			return err
 		}
-		var total, mine int
-		if err := q.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(addr_key = ?), 0) FROM signup_requests WHERE state = 'pending'`, n.AddrKey).
-			Scan(&total, &mine); err != nil {
+		var total, mine, public int
+		if err := q.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(addr_key = ?), 0), COALESCE(SUM(origin = 'public'), 0)
+			FROM signup_requests WHERE state = 'pending'`, n.AddrKey).Scan(&total, &mine, &public); err != nil {
 			return err
 		}
-		if total >= MaxPending {
+		if total >= MaxPending || (n.Origin == OriginPublic && public >= MaxPendingPublic) {
 			return ErrFull
 		}
 		if mine >= MaxPendingPerAddr {
@@ -285,6 +303,7 @@ func (s *Store) Create(ctx context.Context, n New) (*Request, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.expired(gone)
 	return s.Get(ctx, id)
 }
 
@@ -417,12 +436,14 @@ func (s *Store) Approve(ctx context.Context, id int64, d Decision) (*Request, er
 	}
 	groups, _ := json.Marshal(nonNil(d.Groups))
 	now := s.now()
+	var gone int
 	err := s.immediate(ctx, func(q txConn) error {
-		if _, err := tidy(ctx, q, now); err != nil {
+		var err error
+		if gone, err = tidy(ctx, q, now); err != nil {
 			return err
 		}
 		var state, hash string
-		err := q.QueryRowContext(ctx, `SELECT state, password_hash FROM signup_requests WHERE id = ?`, id).Scan(&state, &hash)
+		err = q.QueryRowContext(ctx, `SELECT state, password_hash FROM signup_requests WHERE id = ?`, id).Scan(&state, &hash)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -437,13 +458,9 @@ func (s *Store) Approve(ctx context.Context, id int64, d Decision) (*Request, er
 		case hash == "":
 			return errors.New("the request has no password any more; ask for a new request")
 		}
-		sk := Skeleton(d.Username)
-		var clash int
-		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM signup_requests WHERE id != ? AND
-			((state = 'pending' AND skeleton = ?) OR (state = 'approved' AND final_username = ?))`, id, sk, d.Username).Scan(&clash); err != nil {
+		if clash, err := nameClash(ctx, q, id, d.Username); err != nil {
 			return err
-		}
-		if clash > 0 {
+		} else if clash {
 			return ErrNameUnavailable
 		}
 		var quota any
@@ -463,10 +480,34 @@ func (s *Store) Approve(ctx context.Context, id int64, d Decision) (*Request, er
 		}
 		return nil
 	})
+	s.expired(gone)
 	if err != nil {
 		return nil, err
 	}
 	return s.Get(ctx, id)
+}
+
+// nameClash reports whether another pending request or an approved one has
+// a name that looks like name (by skeleton), inside the caller's
+// transaction.
+func nameClash(ctx context.Context, q txConn, id int64, name string) (bool, error) {
+	sk := Skeleton(name)
+	rows, err := q.QueryContext(ctx, `SELECT CASE WHEN state = 'pending' THEN username ELSE final_username END FROM signup_requests
+		WHERE id != ? AND (state = 'pending' OR (state = 'approved' AND final_username != ''))`, id)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return false, err
+		}
+		if Skeleton(n) == sk || strings.EqualFold(n, name) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 // Rename changes an approved request's username before its account is
@@ -484,12 +525,9 @@ func (s *Store) Rename(ctx context.Context, id int64, username, principal string
 		if state != StateApproved || ref != "" {
 			return errors.New("the account was already made; its name can't change here")
 		}
-		var clash int
-		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM signup_requests WHERE id != ? AND
-			((state = 'pending' AND skeleton = ?) OR (state = 'approved' AND final_username = ?))`, id, Skeleton(username), username).Scan(&clash); err != nil {
+		if clash, err := nameClash(ctx, q, id, username); err != nil {
 			return err
-		}
-		if clash > 0 {
+		} else if clash {
 			return ErrNameUnavailable
 		}
 		_, err := q.ExecContext(ctx, `UPDATE signup_requests SET final_username = ?, principal = ?, steps = '[]', updated_at = ? WHERE id = ?`,
@@ -501,12 +539,14 @@ func (s *Store) Rename(ctx context.Context, id int64, username, principal string
 // Reject closes a pending request (its password hash goes), exactly once.
 func (s *Store) Reject(ctx context.Context, id int64, reason, by string) (*Request, error) {
 	now := s.now()
+	var gone int
 	err := s.immediate(ctx, func(q txConn) error {
-		if _, err := tidy(ctx, q, now); err != nil {
+		var err error
+		if gone, err = tidy(ctx, q, now); err != nil {
 			return err
 		}
 		var state string
-		err := q.QueryRowContext(ctx, `SELECT state FROM signup_requests WHERE id = ?`, id).Scan(&state)
+		err = q.QueryRowContext(ctx, `SELECT state FROM signup_requests WHERE id = ?`, id).Scan(&state)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -527,6 +567,7 @@ func (s *Store) Reject(ctx context.Context, id int64, reason, by string) (*Reque
 		}
 		return nil
 	})
+	s.expired(gone)
 	if err != nil {
 		return nil, err
 	}
@@ -562,24 +603,46 @@ func (s *Store) accountMadeLocal(ctx context.Context, id, uid int64) error {
 	return err
 }
 
-// accountMadeDomain records the domain account's objectGUID and moves the
-// hash into a claim for its first sign-in, in one transaction.
-func (s *Store) accountMadeDomain(ctx context.Context, id int64, account, guid string) error {
+// accountRefDomain records the new domain account's objectGUID (the only
+// thing that makes it this request's, decision 594) together with its
+// two-factor requirement, in one transaction, the moment it exists.
+func (s *Store) accountRefDomain(ctx context.Context, id int64, guid, reason string) error {
+	return s.immediate(ctx, func(q txConn) error {
+		if err := auth.RequireMFAForAnchor(ctx, q, guid, reason); err != nil {
+			return err
+		}
+		res, err := q.ExecContext(ctx, `UPDATE signup_requests SET account_ref = ?, updated_at = ? WHERE id = ? AND account_ref = ''`,
+			strings.ToLower(guid), store.Now(), id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return errors.New("the request already has an account")
+		}
+		return nil
+	})
+}
+
+// claimDomain moves the hash into the account's claim (bound to its
+// objectGUID and the password's last-set time as the directory said) and
+// clears it from the request, in one transaction.
+func (s *Store) claimDomain(ctx context.Context, id int64, account, guid string, pwdLastSet int64) error {
 	now := s.now()
 	return s.immediate(ctx, func(q txConn) error {
 		var hash string
 		if err := q.QueryRowContext(ctx, `SELECT password_hash FROM signup_requests WHERE id = ?`, id).Scan(&hash); err != nil {
 			return err
 		}
-		if hash != "" && guid != "" {
-			if _, err := q.ExecContext(ctx, `INSERT INTO signup_claims (account, guid, request_id, password_hash, expires_at) VALUES (?, ?, ?, ?, ?)
-				ON CONFLICT(account) DO UPDATE SET guid = excluded.guid, request_id = excluded.request_id, password_hash = excluded.password_hash, expires_at = excluded.expires_at`,
-				strings.ToLower(account), strings.ToLower(guid), id, hash, store.FormatTime(now.Add(ClaimTTL))); err != nil {
-				return err
-			}
+		if hash == "" {
+			return nil
 		}
-		_, err := q.ExecContext(ctx, `UPDATE signup_requests SET account_ref = ?, password_hash = '', updated_at = ? WHERE id = ?`,
-			guid, store.FormatTime(now), id)
+		if _, err := q.ExecContext(ctx, `INSERT INTO signup_claims (account, guid, request_id, password_hash, pwd_last_set, password_set, expires_at)
+			VALUES (?, ?, ?, ?, ?, 0, ?) ON CONFLICT(account) DO UPDATE SET guid = excluded.guid, request_id = excluded.request_id,
+			password_hash = excluded.password_hash, pwd_last_set = excluded.pwd_last_set, password_set = 0, expires_at = excluded.expires_at`,
+			strings.ToLower(account), strings.ToLower(guid), id, hash, pwdLastSet, store.FormatTime(now.Add(ClaimTTL))); err != nil {
+			return err
+		}
+		_, err := q.ExecContext(ctx, `UPDATE signup_requests SET password_hash = '', updated_at = ? WHERE id = ?`, store.FormatTime(now), id)
 		return err
 	})
 }

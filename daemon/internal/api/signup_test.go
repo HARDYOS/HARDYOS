@@ -144,6 +144,7 @@ func registerSignupDCOps(ps *priv.Server, dc *signinDC, homes *signupHomesFake) 
 		}
 		g := dc.add(a.Username, a.Password)
 		dc.mu.Lock()
+		g.PwdLastSet = time.Now().Unix() - 100
 		dc.nextRID++
 		g.ObjectGUID = fmt.Sprintf("%08d-aaaa-bbbb-cccc-dddddddddddd", dc.nextRID)
 		g.SID = fmt.Sprintf("%s-%d", signinDomainSID, 1200+dc.nextRID)
@@ -162,7 +163,20 @@ func registerSignupDCOps(ps *priv.Server, dc *signinDC, homes *signupHomesFake) 
 			return nil, priv.Errorf(priv.CodeBadArgs, "no such user")
 		}
 		dc.passwords[strings.ToLower(a.Username)] = a.Password
+		dc.accounts[strings.ToLower(a.Username)].PwdLastSet = time.Now().Unix()
 		return domain.User{Username: a.Username}, nil
+	})
+	ps.Handle(priv.OpDomainUserEnable, func(_ context.Context, raw json.RawMessage) (any, error) {
+		var a priv.DomainUserEnableArgs
+		_ = json.Unmarshal(raw, &a)
+		dc.mu.Lock()
+		defer dc.mu.Unlock()
+		g, ok := dc.accounts[strings.ToLower(a.Username)]
+		if !ok {
+			return nil, priv.Errorf(priv.CodeBadArgs, "no such user")
+		}
+		g.Enabled = a.Enabled
+		return domain.User{Username: a.Username, Enabled: a.Enabled}, nil
 	})
 	ps.Handle(priv.OpDomainGroupUpdate, func(_ context.Context, raw json.RawMessage) (any, error) {
 		var a domain.GroupUpdate
@@ -599,8 +613,33 @@ func TestSignupApproveDomain(t *testing.T) {
 	if now != signupPW {
 		t.Fatal("the chosen password wasn't set in the domain")
 	}
-	if e.server.signup.store.HasClaim(context.Background(), "emma") {
-		t.Error("the claim stayed")
+	// Until a second factor is confirmed the account stays off (no SMB or
+	// Windows sign-in) and the claim lets only the chosen password in.
+	e.dc.mu.Lock()
+	on := e.dc.accounts["emma"].Enabled
+	e.dc.mu.Unlock()
+	if on || !e.server.signup.store.HasClaim(context.Background(), "emma") {
+		t.Fatalf("before two-factor: enabled %t, claim %t", on, e.server.signup.store.HasClaim(context.Background(), "emma"))
+	}
+	if code := c.do("POST", "/api/v1/auth/login", map[string]string{"username": "emma", "password": signupPW}, &ch); code != 202 || ch.Step != auth.NeedEnroll {
+		t.Fatalf("second sign-in before two-factor = %d %+v", code, ch)
+	}
+	// Confirming the first factor turns the account on and ends the claim.
+	kit := newTOTPKit(e.server)
+	kit.enroll(t, `HOME\emma`)
+	e.dc.mu.Lock()
+	on = e.dc.accounts["emma"].Enabled
+	e.dc.mu.Unlock()
+	if !on || e.server.signup.store.HasClaim(context.Background(), "emma") {
+		t.Fatalf("after two-factor: enabled %t, claim %t", on, e.server.signup.store.HasClaim(context.Background(), "emma"))
+	}
+	if code := c.do("POST", "/api/v1/auth/login", map[string]string{"username": "emma", "password": signupPW}, &ch); code != 202 || ch.Step != auth.NeedCode {
+		t.Fatalf("sign-in after two-factor = %d %+v", code, ch)
+	}
+	// Approved accounts keep their last factor, like administrators.
+	u, _ := e.server.users.GetByName(context.Background(), `HOME\emma`)
+	if !auth.MustKeepFactor(context.Background(), e.db, u) {
+		t.Error("an approved account may remove its last factor")
 	}
 	// Retrying a finished request does nothing.
 	if code := e.admin.do("POST", fmt.Sprintf("/api/v1/signup/requests/%d/retry", id), map[string]any{}, nil); code != 409 {
@@ -624,10 +663,16 @@ func TestSignupNameTakenMeanwhile(t *testing.T) {
 	}
 	e.dc.add("noah", "N0ah-Passw0rd!")
 	var acc JobAccepted
-	if code := e.admin.do("POST", fmt.Sprintf("/api/v1/signup/requests/%d/retry", id), map[string]any{}, &acc); code != 202 {
-		t.Fatalf("run = %d", code)
+	// Running it again under the taken name is refused up front.
+	if code := e.admin.do("POST", fmt.Sprintf("/api/v1/signup/requests/%d/retry", id), map[string]any{}, nil); code != 409 {
+		t.Fatalf("retry under a taken name = %d", code)
 	}
-	j := waitJob(t, e.admin, acc.Job.(map[string]any)["id"].(string))
+	// A job that meets the taken name anyway fails without touching it.
+	job, err := e.server.cfg.Jobs.Submit(context.Background(), JobKindSignupProvision, "t", signupJobParams{ID: int64(id)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := waitJob(t, e.admin, job.ID)
 	if j["state"] != "failed" || !strings.Contains(fmt.Sprint(j["error"]), "account") {
 		t.Fatalf("job = %v", j)
 	}
@@ -650,6 +695,45 @@ func TestSignupNameTakenMeanwhile(t *testing.T) {
 	}
 	if got := e.requests(t, "approved")[0]; got["principal"] != `HOME\noah2` || got["provisioned"] != true {
 		t.Fatalf("renamed = %v", got)
+	}
+}
+
+// Privileged groups need the administrator to confirm; a rejection of a
+// request from the internet e-mails nobody unless asked.
+func TestSignupPrivilegedGroupsAndPublicReject(t *testing.T) {
+	e := newSignupEnv(t, true)
+	e.settings(t, true, true)
+	e.ask(t, e.client(t), "192.168.1.20", person("ruth"))
+	r := person("sven")
+	r.Email = "sven@example.com"
+	e.ask(t, e.client(t), outsideIP, r)
+	var ruth, sven int
+	for _, x := range e.requests(t, "pending") {
+		switch x["username"] {
+		case "ruth":
+			ruth = int(x["id"].(float64))
+		case "sven":
+			sven = int(x["id"].(float64))
+		}
+	}
+	var out map[string]any
+	if code := e.admin.do("POST", fmt.Sprintf("/api/v1/signup/requests/%d/approve", ruth), map[string]any{"groups": []string{"Domain Admins"}}, &out); code != 400 || out["code"] != "confirm_required" {
+		t.Fatalf("admin group without confirming = %d %v", code, out)
+	}
+	var acc JobAccepted
+	if code := e.admin.do("POST", fmt.Sprintf("/api/v1/signup/requests/%d/approve", ruth), map[string]any{"groups": []string{"Domain Admins"}, "confirmPrivileged": true}, &acc); code != 202 {
+		t.Fatalf("confirmed = %d", code)
+	}
+	waitJob(t, e.admin, acc.Job.(map[string]any)["id"].(string))
+	if code := e.admin.do("POST", fmt.Sprintf("/api/v1/signup/requests/%d/reject", sven), map[string]any{"reason": "no"}, &acc); code != 202 {
+		t.Fatalf("reject = %d", code)
+	}
+	waitJob(t, e.admin, acc.Job.(map[string]any)["id"].(string))
+	e.mailer.mu.Lock()
+	sent := len(e.mailer.sent)
+	e.mailer.mu.Unlock()
+	if sent != 0 {
+		t.Fatalf("%d e-mails to a public request's address", sent)
 	}
 }
 
@@ -685,6 +769,17 @@ func TestSignupClaimBoundToAccount(t *testing.T) {
 	e.dc.mu.Unlock()
 	if pw != "Some0ne-Else!" || e.server.signup.store.HasClaim(context.Background(), "olivia") {
 		t.Fatalf("password %q, claim kept %t", pw, e.server.signup.store.HasClaim(context.Background(), "olivia"))
+	}
+	// A password set outside HardlineOS (pwdLastSet moved) ends the claim.
+	approve("quinn")
+	e.dc.mu.Lock()
+	e.dc.accounts["quinn"].PwdLastSet += 60
+	e.dc.mu.Unlock()
+	if code := e.client(t).do("POST", "/api/v1/auth/login", map[string]string{"username": "quinn", "password": signupPW}, nil); code != 401 {
+		t.Fatalf("claim used after an outside reset: %d", code)
+	}
+	if e.server.signup.store.HasClaim(context.Background(), "quinn") {
+		t.Fatal("claim kept after an outside reset")
 	}
 	// An administrator's reset drops the claim.
 	approve("piaa")

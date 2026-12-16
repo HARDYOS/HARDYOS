@@ -6,7 +6,7 @@ import { bytes, dateTime, relativeTime } from "../../format";
 import { Alert, Badge, Button, Card, EmptyState, ErrorBox, Field, Loading, PageHeader, TextInput, Toggle } from "../../ui";
 import { Dialog } from "../../ui/Dialog";
 import { JobProgress } from "../shared";
-import { approvalSummary, parseQuotaGB, stepLabel, stepTone } from "./accountRequestRules";
+import { approvalSummary, isPrivilegedGroup, parseQuotaGB, stepLabel, stepTone } from "./accountRequestRules";
 
 const useSettings = () => useQuery({ queryKey: ["signup", "settings"], queryFn: () => unwrap(api.GET("/signup/settings")) });
 const useRequests = () => useQuery({ queryKey: ["signup", "requests"], queryFn: () => unwrap(api.GET("/signup/requests")), refetchInterval: 30_000 });
@@ -228,6 +228,7 @@ function ApproveDialog({ r, view, onClose, onStarted }: { r: SignupRequestRecord
   const [username, setUsername] = useState(r.username);
   const [groups, setGroups] = useState<string[]>([]);
   const [quota, setQuota] = useState(view.defaultQuotaBytes ? String(Math.round(view.defaultQuotaBytes / 2 ** 30)) : "");
+  const [confirmPrivileged, setConfirmPrivileged] = useState(false);
   const domainGroups = useQuery({
     enabled: view.domain,
     queryKey: ["domain", "groups"],
@@ -239,12 +240,12 @@ function ApproveDialog({ r, view, onClose, onStarted }: { r: SignupRequestRecord
       unwrap(
         api.POST("/signup/requests/{id}/approve", {
           params: { path: { id: r.id } },
-          body: view.domain ? { username, groups, quotaBytes: q.bytes } : { username },
+          body: view.domain ? { username, groups, quotaBytes: q.bytes, confirmPrivileged } : { username },
         }),
       ),
     onSuccess: (res) => onStarted(res.job.id),
   });
-  const adminPicked = groups.some((g) => /admin/i.test(g));
+  const adminPicked = groups.some(isPrivilegedGroup);
   return (
     <Dialog
       title={`Approve ${r.displayName}`}
@@ -255,7 +256,7 @@ function ApproveDialog({ r, view, onClose, onStarted }: { r: SignupRequestRecord
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" busy={approve.isPending} disabled={!username || (view.domain && q.error != null)}>
+          <Button type="submit" variant="primary" busy={approve.isPending} disabled={!username || (view.domain && q.error != null) || (adminPicked && !confirmPrivileged)}>
             Approve and set up
           </Button>
         </>
@@ -287,7 +288,18 @@ function ApproveDialog({ r, view, onClose, onStarted }: { r: SignupRequestRecord
                 )
               }
             </Field>
-            {adminPicked && <Alert tone="warn">An administrators' group makes this person an administrator of HardlineOS and the domain.</Alert>}
+            {adminPicked && (
+              <Alert tone="warn" title="A powerful group">
+                <p style={{ margin: "0 0 8px" }}>
+                  {groups.filter(isPrivilegedGroup).join(", ")} give power over the domain or this server (an administrators' group makes this person an
+                  administrator of HardlineOS and the domain).
+                </p>
+                <label className="row" style={{ gap: 8 }}>
+                  <input type="checkbox" checked={confirmPrivileged} onChange={(e) => setConfirmPrivileged(e.target.checked)} />
+                  <span>I want to give {username} this power</span>
+                </label>
+              </Alert>
+            )}
             <Field
               label="Home folder size (GB)"
               error={q.error}
@@ -309,8 +321,10 @@ function ApproveDialog({ r, view, onClose, onStarted }: { r: SignupRequestRecord
 
 function RejectDialog({ r, onClose, onStarted }: { r: SignupRequestRecord; onClose: () => void; onStarted: (job: string) => void }) {
   const [reason, setReason] = useState("");
+  // Requests from the internet: their address is only the sender's say-so.
+  const [notify, setNotify] = useState(r.origin === "home");
   const reject = useMutation({
-    mutationFn: () => unwrap(api.POST("/signup/requests/{id}/reject", { params: { path: { id: r.id } }, body: { reason } })),
+    mutationFn: () => unwrap(api.POST("/signup/requests/{id}/reject", { params: { path: { id: r.id } }, body: { reason, notify } })),
     onSuccess: (res) => onStarted(res.job.id),
   });
   return (
@@ -328,9 +342,17 @@ function RejectDialog({ r, onClose, onStarted }: { r: SignupRequestRecord; onClo
       }
     >
       <div className="stack">
-        <Field label="Reason (optional)" hint={r.email ? `Sent to ${r.email} when e-mail is set up.` : "They left no address; nobody is told."}>
+        <Field label="Reason (optional)" hint={r.email && notify ? `Sent to ${r.email} when e-mail is set up.` : "Only kept here."}>
           {(id) => <textarea id={id} className="input" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />}
         </Field>
+        {r.email && (
+          <Toggle
+            label={`E-mail ${r.email}`}
+            description={r.origin === "public" ? "This request came from the internet: anyone could have typed this address." : "Tell them the request wasn't approved."}
+            checked={notify}
+            onChange={setNotify}
+          />
+        )}
         {reject.error != null && <Alert tone="bad">{errorMessage(reject.error)}</Alert>}
       </div>
     </Dialog>

@@ -9,8 +9,12 @@ export function approvalSummary(v: SignupSettingsView): string[] {
     out.push(v.mail ? `No mailbox: ${v.mail}.` : "A mailbox on the family mail domain.");
   }
   out.push("Photos and Office, when they're installed and limited to chosen people.");
-  out.push("Two-factor sign-in, set up at their first sign-in.");
-  out.push(v.email ? `People aren't e-mailed the decision: ${v.email}.` : "People who left an address are e-mailed the decision.");
+  out.push(v.domain ? "Two-factor sign-in, set up at their first sign-in; the domain account stays off until then." : "Two-factor sign-in, set up at their first sign-in.");
+  out.push(
+    v.email
+      ? `People aren't e-mailed the decision: ${v.email}.`
+      : "People who left an address are e-mailed when approved; a rejection is e-mailed if you choose (off for requests from the internet).",
+  );
   out.push(`At most ${v.maxPending} requests wait at once (${v.maxPendingPerAddr} per address); each expires after 30 days.`);
   return out;
 }
@@ -52,4 +56,27 @@ export function stepTone(status: string): "good" | "warn" | "bad" | "neutral" {
       return "warn";
   }
   return "neutral";
+}
+
+const PRIVILEGED = new Set([
+  "domain admins",
+  "enterprise admins",
+  "schema admins",
+  "administrators",
+  "account operators",
+  "server operators",
+  "backup operators",
+  "print operators",
+  "group policy creator owners",
+  "cert publishers",
+  "dnsadmins",
+  "key admins",
+  "enterprise key admins",
+  "hardyos admins",
+  "hardlineos admins",
+]);
+
+/** Groups with power over the domain or this server (hardyd checks by SID too and asks to confirm). */
+export function isPrivilegedGroup(name: string): boolean {
+  return PRIVILEGED.has(name.toLowerCase()) || /admin/i.test(name);
 }

@@ -142,9 +142,13 @@ undo only writes the network files).
   `domain.group.update`, `domain.user.password`), the new
   `files.home.ensure` (`smb.Manager.EnsureHome`), the mail server's account
   sync, the App Store's access lists and `notify.Dispatcher.SendDirect`.
-- `auth.SignIn.Claim` sets a claimed password before Kerberos is asked;
-  `mfa_required` makes `MFA.Requirement`/`MustEnroll` treat the account like
-  an administrator past the grace period.
+- `auth.SignIn.Claim` lets a turned-off domain account made from a request
+  in with the asked-for password (bound to its objectGUID and pwdLastSet)
+  and sets it in the domain the first time; `MFA.FactorConfirmed` turns the
+  account on once its first second factor is confirmed. `mfa_required` (by
+  local user id or objectGUID) makes `MFA.Requirement`/`MustEnroll` treat
+  the account like an administrator past the grace period, and
+  `MustKeepFactor` keeps its last factor.
 
 ## Jobs and events
 

@@ -30,7 +30,8 @@ func TestUsernames(t *testing.T) {
 	for _, n := range []string{"admin", "administrator", "adm1n", "4dmin", "a.d.m.i.n", "myadmin", "admin2", "root", "r00t", "root2",
 		"guest", "gue5t", "krbtgt", "hardyd", "hardyos", "hardy0s", "hardline", "hardllne", "system", "systemd", "5ystem",
 		"service", "servlce", "domain-admins", "domain.users", "enterprise-admins", "schema-admins", "dnsadmins",
-		"www-data", "postmaster", "nobody", "daemon", "hardyos-files", "radicale", "rnail", "everyone"} {
+		"www-data", "postmaster", "nobody", "daemon", "hardyos-files", "radicale", "rnail", "everyone",
+		"aclmin", "c1adm", "localsystem", "networkservice", "localservice", "defaultaccount", "wdagutilityaccount", "trustedinstaller"} {
 		norm, err := NormalizeUsername(n)
 		if err == nil && !Reserved(norm) {
 			t.Errorf("%q isn't reserved", n)
@@ -134,6 +135,28 @@ func TestStoreCapsAndNames(t *testing.T) {
 	}
 	if _, err := s.Create(ctx, newReq("toomany", "fresh")); !errors.Is(err, ErrFull) {
 		t.Errorf("past the total cap: %v", err)
+	}
+}
+
+// Requests from the internet can't take the places kept for home.
+func TestStorePublicCap(t *testing.T) {
+	s, _ := newStore(t)
+	ctx := context.Background()
+	const letters = "abcdefghjkpqstuxyz"
+	for i := 0; i < MaxPendingPublic; i++ {
+		n := newReq(fmt.Sprintf("p%c%c", letters[i/len(letters)], letters[i%len(letters)]), fmt.Sprintf("pub%d", i))
+		n.Origin = OriginPublic
+		if _, err := s.Create(ctx, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n := newReq("outsider", "pubx")
+	n.Origin = OriginPublic
+	if _, err := s.Create(ctx, n); !errors.Is(err, ErrFull) {
+		t.Fatalf("past the public cap: %v", err)
+	}
+	if _, err := s.Create(ctx, newReq("family", "home1")); err != nil {
+		t.Fatalf("home request refused: %v", err)
 	}
 }
 
@@ -254,9 +277,20 @@ func (d *fakeDir) Create(_ context.Context, u, _, pw string) (string, error) {
 	}
 	d.n++
 	g := fmt.Sprintf("0000000%d-1111-2222-3333-444444444444", d.n)
-	d.accounts[u] = &DomainAccount{Exists: true, GUID: g, Created: time.Now()}
+	d.accounts[u] = &DomainAccount{Exists: true, GUID: g, Enabled: true, PwdLastSet: 1000}
 	d.pw[u] = pw
 	return g, nil
+}
+
+func (d *fakeDir) SetEnabled(_ context.Context, u string, on bool) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	a, ok := d.accounts[strings.ToLower(u)]
+	if !ok {
+		return errors.New("no such user")
+	}
+	a.Enabled = on
+	return nil
 }
 
 func (d *fakeDir) AddToGroups(_ context.Context, u string, groups []string) error {
@@ -355,7 +389,7 @@ func TestProvisionLocal(t *testing.T) {
 	if err != nil || u.Role != auth.RoleUser || u.Email != "" {
 		t.Fatalf("sign-in = %+v %v", u, err)
 	}
-	if on, _ := auth.MFARequiredFor(ctx, s.DB, "alice"); !on {
+	if !auth.PolicyRequired(ctx, s.DB, u) {
 		t.Error("two-factor sign-in isn't required")
 	}
 	mfa := &auth.MFA{DB: s.DB}
@@ -372,7 +406,8 @@ func TestProvisionLocal(t *testing.T) {
 	if err != nil || !res.Request.Provisioned || len(mailer.sent) != 1 || len(apps.granted) != 1 {
 		t.Fatalf("retry = %+v %v sent=%d granted=%v", res, err, len(mailer.sent), apps.granted)
 	}
-	if !strings.Contains(mailer.sent[0], "alice@example.com|Your account is ready|") || strings.Contains(mailer.sent[0], "Family-Photos") {
+	if !strings.Contains(mailer.sent[0], "alice@example.com|Your account is ready|") || strings.Contains(mailer.sent[0], "Family-Photos") ||
+		strings.Contains(mailer.sent[0], "Person") {
 		t.Errorf("mail = %q", mailer.sent[0])
 	}
 	if _, err := p.Run(ctx, r.ID); err != nil || len(mailer.sent) != 1 {
@@ -466,8 +501,18 @@ func TestProvisionDomain(t *testing.T) {
 	if c, ok := s.MatchClaim(ctx, "Alice", "Family-Photos-2026"); !ok || c.RequestID != r.ID {
 		t.Error("claim doesn't match the chosen password")
 	}
-	if on, _ := auth.MFARequiredFor(ctx, s.DB, `home\alice`); !on {
-		t.Error("two-factor sign-in isn't required")
+	var anchors int
+	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM mfa_required WHERE anchor = ?`, res.Request.AccountRef()).Scan(&anchors)
+	if anchors != 1 {
+		t.Error("two-factor sign-in isn't required for the account's anchor")
+	}
+	// The account is off until its first second factor; its claim is
+	// bound to the account and its password's last-set time.
+	if dir.accounts["alice"].Enabled {
+		t.Error("the new account is on before two-factor sign-in")
+	}
+	if c, ok := s.GetClaim(ctx, "alice"); !ok || c.GUID != res.Request.AccountRef() || c.PwdLastSet != 1000 || c.PasswordSet {
+		t.Errorf("claim = %+v", c)
 	}
 	homes.fail = nil
 	res, err = p.Run(ctx, r.ID)
@@ -488,27 +533,43 @@ func TestProvisionDomain(t *testing.T) {
 	}
 }
 
-// An account under the name that the directory made before the step began
-// isn't adopted; one made by an interrupted run of this request is.
-func TestProvisionDomainAdoption(t *testing.T) {
+// Only the account whose objectGUID the request recorded is ever its own:
+// an account found under the name is someone else's, however it got there
+// (made 48 hours after an interrupted run, or a minute before), and is
+// never changed.
+func TestProvisionDomainNeverAdopts(t *testing.T) {
 	s, _ := newStore(t)
 	ctx := context.Background()
 	dir := &fakeDir{accounts: map[string]*DomainAccount{}, pw: map[string]string{}, groups: map[string][]string{}}
 	p := &Provisioner{Store: s, Users: &auth.Users{DB: s.DB}, Domain: dir}
 	r, _ := s.Create(ctx, newReq("alice", "a"))
 	_, _ = s.Approve(ctx, r.ID, Decision{Username: "alice", Source: SourceDomain, Principal: `HOME\alice`})
-	dir.accounts["alice"] = &DomainAccount{Exists: true, GUID: "x", Created: time.Now().Add(-time.Hour)}
-	if res, _ := p.Run(ctx, r.ID); stepStatus(res.Request)[StepAccount] != StepFailed {
-		t.Fatalf("someone else's account adopted: %+v", res.Request.Steps)
-	}
-	// An interrupted run: "running" since a minute ago, and the account
-	// appeared then.
-	started := s.now().Add(-time.Minute)
-	_ = s.saveSteps(ctx, r.ID, []Step{{Name: StepAccount, Status: StepRunning, At: started}}, false)
-	dir.accounts["alice"] = &DomainAccount{Exists: true, GUID: "mine", Created: started.Add(10 * time.Second)}
+	// An interrupted run left the step "running" two days ago; an
+	// administrator made an account "alice" since.
+	_ = s.saveSteps(ctx, r.ID, []Step{{Name: StepAccount, Status: StepRunning, At: s.now().Add(-48 * time.Hour)}}, false)
+	dir.accounts["alice"] = &DomainAccount{Exists: true, GUID: "admins-own", Enabled: true, PwdLastSet: 5}
 	res, err := p.Run(ctx, r.ID)
-	if err != nil || res.Request.AccountRef() != "mine" {
-		t.Fatalf("own account not adopted: %+v %v", res.Request.Steps, err)
+	if err == nil || stepStatus(res.Request)[StepAccount] != StepFailed || res.Request.AccountRef() != "" {
+		t.Fatalf("someone else's account adopted: %+v %v", res.Request.Steps, err)
+	}
+	if !dir.accounts["alice"].Enabled || s.HasClaim(ctx, "alice") {
+		t.Fatal("someone else's account was changed or claimed")
+	}
+	var n int
+	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM mfa_required WHERE anchor = 'admins-own'`).Scan(&n)
+	if n != 0 {
+		t.Error("requirement written for someone else's account")
+	}
+	// With its own recorded objectGUID a retry carries on.
+	delete(dir.accounts, "alice")
+	if res, err := p.Run(ctx, r.ID); err != nil || res.Request.AccountRef() == "" || dir.accounts["alice"].Enabled {
+		t.Fatalf("own account = %+v %v", res.Request.Steps, err)
+	}
+	ref := strings.ToLower(dir.accounts["alice"].GUID)
+	// A later run finds it by its objectGUID; one replaced under the name
+	// isn't it.
+	if res, err := p.Run(ctx, r.ID); err != nil || res.Request.AccountRef() != ref {
+		t.Fatalf("rerun = %v", err)
 	}
 }
 
@@ -520,16 +581,20 @@ func TestRejectMail(t *testing.T) {
 	r, _ := s.Create(ctx, n)
 	m := &fakeMailer{}
 	p := &Provisioner{Store: s, Mailer: m, ServerName: "nas"}
-	if _, _, err := p.Rejected(ctx, r.ID); !errors.Is(err, ErrNotPending) {
+	if _, _, err := p.Rejected(ctx, r.ID, false); !errors.Is(err, ErrNotPending) {
 		t.Errorf("mail before the rejection: %v", err)
 	}
 	if _, err := s.Reject(ctx, r.ID, "Ask Dad first.", "cade"); err != nil {
 		t.Fatal(err)
 	}
-	if _, st, err := p.Rejected(ctx, r.ID); err != nil || st.Status != StepOK {
+	// Not told unless the administrator chose to.
+	if _, st, err := p.Rejected(ctx, r.ID, false); err != nil || st.Status != StepSkipped || len(m.sent) != 0 {
+		t.Fatalf("unasked mail: %+v %v %v", st, err, m.sent)
+	}
+	if _, st, err := p.Rejected(ctx, r.ID, true); err != nil || st.Status != StepOK {
 		t.Fatal(st, err)
 	}
-	if _, _, err := p.Rejected(ctx, r.ID); err != nil || len(m.sent) != 1 || !strings.Contains(m.sent[0], "Ask Dad first.") {
+	if _, _, err := p.Rejected(ctx, r.ID, true); err != nil || len(m.sent) != 1 || !strings.Contains(m.sent[0], "Ask Dad first.") {
 		t.Errorf("sent %v", m.sent)
 	}
 }

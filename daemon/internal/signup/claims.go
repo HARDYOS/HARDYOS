@@ -25,6 +25,11 @@ type Claim struct {
 	// under the same name.
 	GUID      string
 	RequestID int64
+	// PwdLastSet is the domain password's last-set time HardlineOS last
+	// saw (unix seconds); another means someone set it elsewhere.
+	PwdLastSet int64
+	// PasswordSet: the first sign-in already set the asked-for password.
+	PasswordSet bool
 }
 
 // MatchClaim reports whether pw is the password asked for by the request
@@ -35,8 +40,10 @@ func (s *Store) MatchClaim(ctx context.Context, account, pw string) (*Claim, boo
 	acct := strings.ToLower(strings.TrimSpace(account))
 	var c Claim
 	var hash, expires string
-	err := s.DB.QueryRowContext(ctx, `SELECT account, guid, request_id, password_hash, expires_at FROM signup_claims WHERE account = ?`, acct).
-		Scan(&c.Account, &c.GUID, &c.RequestID, &hash, &expires)
+	var set int
+	err := s.DB.QueryRowContext(ctx, `SELECT account, guid, request_id, password_hash, pwd_last_set, password_set, expires_at FROM signup_claims WHERE account = ?`, acct).
+		Scan(&c.Account, &c.GUID, &c.RequestID, &hash, &c.PwdLastSet, &set, &expires)
+	c.PasswordSet = set != 0
 	if err != nil {
 		return nil, false
 	}
@@ -55,6 +62,28 @@ func (s *Store) HasClaim(ctx context.Context, account string) bool {
 	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM signup_claims WHERE account = ? AND expires_at > ?`,
 		strings.ToLower(strings.TrimSpace(account)), store.FormatTime(s.now())).Scan(&n)
 	return err == nil && n > 0
+}
+
+// GetClaim returns account's claim without checking a password (for
+// turning the account on once a second factor is confirmed).
+func (s *Store) GetClaim(ctx context.Context, account string) (*Claim, bool) {
+	var c Claim
+	var set int
+	err := s.DB.QueryRowContext(ctx, `SELECT account, guid, request_id, pwd_last_set, password_set FROM signup_claims WHERE account = ? AND expires_at > ?`,
+		strings.ToLower(strings.TrimSpace(account)), store.FormatTime(s.now())).Scan(&c.Account, &c.GUID, &c.RequestID, &c.PwdLastSet, &set)
+	if err != nil || c.GUID == "" {
+		return nil, false
+	}
+	c.PasswordSet = set != 0
+	return &c, true
+}
+
+// ClaimPasswordSet records that the first sign-in set the asked-for
+// password in the domain, and the new last-set time the directory reports.
+func (s *Store) ClaimPasswordSet(ctx context.Context, account string, pwdLastSet int64) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE signup_claims SET password_set = 1, pwd_last_set = ? WHERE account = ?`,
+		pwdLastSet, strings.ToLower(strings.TrimSpace(account)))
+	return err
 }
 
 // DropClaim removes account's claim (used, or the account went).

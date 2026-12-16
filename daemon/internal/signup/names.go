@@ -66,11 +66,13 @@ func NormalizeUsername(name string) (string, error) {
 var leet = strings.NewReplacer("4", "a", "3", "e", "7", "t", "8", "b", "9", "g", "6", "b", "2", "z")
 
 // Skeleton is what a username looks like: lookalike.Skeleton after the
-// digits that pass for letters are mapped, with "rn" read as "m" and "vv"
-// as "w". "Adm1n", "4dmin" and "a.d.m.i.n" are all "admln".
+// digits that pass for letters are mapped, with "rn" read as "m", "cl" as
+// "d" and "vv" as "w". "Adm1n", "4dmin", "aclmin" and "a.d.m.i.n" are all
+// "admln".
 func Skeleton(name string) string {
 	s := lookalike.Skeleton(leet.Replace(strings.ToLower(name)))
 	s = strings.ReplaceAll(s, "rn", "m")
+	s = strings.ReplaceAll(s, "cl", "d")
 	return strings.ReplaceAll(s, "vv", "w")
 }
 
@@ -103,12 +105,15 @@ var reservedNames = []string{
 	"event log readers", "certificate service dcom access", "incoming forest trust builders",
 	"pre-windows 2000 compatible access", "windows authorization access group",
 	"terminal server license servers", "authenticated users", "dns",
+	// Windows' well-known accounts.
+	"localsystem", "networkservice", "localservice", "defaultaccount", "wdagutilityaccount",
+	"trustedinstaller", "system32", "krbtgt_",
 }
 
 // reservedParts can't appear anywhere in a username's skeleton ("myadmin",
 // "hardyos2"), and reservedPrefixes can't start one ("root2", "system-x").
 var (
-	reservedParts    = []string{"admln", "hardyos", "hardllne", "krbtgt", "postmaster", "superuser", "sysadmln"}
+	reservedParts    = []string{"admln", "adm", "hardyos", "hardllne", "krbtgt", "postmaster", "superuser", "sysadmln"}
 	reservedPrefixes = []string{"root", "system", "servlce", "guest", "hardyd", "domaln", "enterprlse", "schema"}
 )
 

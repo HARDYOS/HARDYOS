@@ -9,7 +9,6 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/hardyos/hardyos/daemon/internal/auth"
 	"github.com/hardyos/hardyos/daemon/internal/store"
@@ -32,7 +31,10 @@ var stepOrder = []string{StepAccount, StepGroups, StepHome, StepMailbox, StepApp
 type DomainAccount struct {
 	Exists  bool
 	GUID    string
-	Created time.Time // zero when the directory doesn't say
+	Enabled bool
+	// PwdLastSet is when its password was last set (unix seconds, 0:
+	// never or unknown).
+	PwdLastSet int64
 }
 
 // Directory makes domain accounts through the same root operations as
@@ -45,6 +47,8 @@ type Directory interface {
 	Create(ctx context.Context, username, displayName, password string) (string, error)
 	// AddToGroups puts the account in groups it isn't in yet.
 	AddToGroups(ctx context.Context, username string, groups []string) error
+	// SetEnabled turns the account on or off (domain.user.enabled).
+	SetEnabled(ctx context.Context, username string, on bool) error
 }
 
 // Homes makes a domain account's home folder (File Services › Home
@@ -278,10 +282,18 @@ func (p *Provisioner) step(ctx context.Context, name string, req *Request, prior
 		}
 		return ok(name, strings.Join(lines, "; "))
 	case StepTwoFactor:
-		if err := auth.RequireMFA(ctx, p.Store.DB, req.Principal, fmt.Sprintf("account request %d", req.ID)); err != nil {
+		// Recorded with the account; written again here if it went missing.
+		var err error
+		if domainAcct {
+			err = auth.RequireMFAForAnchor(ctx, p.Store.DB, req.AccountRef(), reqReason(req))
+		} else {
+			uid, _ := strconv.ParseInt(req.AccountRef(), 10, 64)
+			err = auth.RequireMFAForUser(ctx, p.Store.DB, uid, reqReason(req))
+		}
+		if err != nil {
 			return failed(name, err)
 		}
-		return ok(name, "set up at the first sign-in (authenticator app or passkey)")
+		return ok(name, "set up at the first sign-in (authenticator app or passkey), and kept")
 	case StepEmail:
 		return p.mailDecision(ctx, req, true, "")
 	}
@@ -320,7 +332,9 @@ func (p *Provisioner) localAccount(ctx context.Context, req *Request) Step {
 	// Always a user: the role, like a domain account's groups, is only ever
 	// raised by an administrator afterwards. The contact address isn't the
 	// account's e-mail (decision 591).
-	u, err := p.Users.CreateHashed(ctx, auth.NewUser{Username: req.FinalUsername, DisplayName: req.DisplayName, Role: auth.RoleUser}, hash)
+	// Made with its two-factor requirement in one transaction: it never
+	// exists without it (decision 593).
+	u, err := p.Users.CreateHashedRequiringMFA(ctx, auth.NewUser{Username: req.FinalUsername, DisplayName: req.DisplayName, Role: auth.RoleUser}, hash, reqReason(req))
 	if err != nil {
 		if errors.Is(err, auth.ErrUserExists) {
 			return failed(StepAccount, ErrNameTaken)
@@ -335,61 +349,79 @@ func (p *Provisioner) localAccount(ctx context.Context, req *Request) Step {
 
 // ErrNameTaken: the chosen name belongs to an account this request didn't
 // make. Retrying with another name is the way on.
-var ErrNameTaken = errors.New("another account has this username now; retry with another name")
+var ErrNameTaken = errors.New("another account has this username now (if an earlier run of this request was interrupted while making it, check it in Control Panel › Domain › Users and delete it); retry with another name")
 
-// adoptWindow: an account found under the name is this request's own when
-// it was made at most this long before the step started (an earlier run
-// that stopped before recording it).
-const adoptWindow = 2 * time.Minute
+func reqReason(req *Request) string { return fmt.Sprintf("account request %d", req.ID) }
 
-func (p *Provisioner) domainAccount(ctx context.Context, req *Request, prev Step) Step {
+// domainAccount makes the domain account. Its objectGUID is recorded the
+// moment it exists, with its two-factor requirement, and only an account
+// with that recorded objectGUID is ever this request's: an account found
+// under the name without it is someone else's, however recent (decision
+// 594). The account is then turned off and the request's password hash
+// becomes the claim its first sign-in uses; it is turned on once the
+// first second factor is confirmed (decision 593).
+func (p *Provisioner) domainAccount(ctx context.Context, req *Request, _ Step) Step {
 	if p.Domain == nil {
 		return failed(StepAccount, errors.New("this server has no domain controller now; reject the request or set the domain up again"))
 	}
-	a, err := p.Domain.Lookup(ctx, req.FinalUsername)
+	name := req.FinalUsername
+	ref := req.AccountRef()
+	if ref == "" {
+		a, err := p.Domain.Lookup(ctx, name)
+		if err != nil {
+			return failed(StepAccount, err)
+		}
+		if a.Exists {
+			return failed(StepAccount, ErrNameTaken)
+		}
+		if h, err := p.Store.passwordHash(ctx, req.ID); err != nil || h == "" {
+			return failed(StepAccount, errors.New("the request's password is gone; ask for a new request"))
+		}
+		guid, err := p.Domain.Create(ctx, name, req.DisplayName, p.randomPassword())
+		if err != nil {
+			return failed(StepAccount, err)
+		}
+		if guid == "" {
+			if a, err := p.Domain.Lookup(ctx, name); err == nil && a.Exists {
+				guid = a.GUID
+			}
+		}
+		if guid == "" {
+			return failed(StepAccount, errors.New("the domain account was made but its identity (objectGUID) couldn't be read; delete it in Control Panel › Domain › Users and run this again"))
+		}
+		if err := p.Store.accountRefDomain(ctx, req.ID, guid, reqReason(req)); err != nil {
+			return failed(StepAccount, err)
+		}
+		ref = guid
+	}
+	a, err := p.Domain.Lookup(ctx, name)
 	if err != nil {
 		return failed(StepAccount, err)
 	}
-	if ref := req.AccountRef(); ref != "" {
-		if !a.Exists || !strings.EqualFold(a.GUID, ref) {
-			return failed(StepAccount, errors.New("the domain account made for this request is gone or was replaced; reject the request and ask for a new one"))
-		}
-		return ok(StepAccount, "domain account "+req.Principal)
-	}
-	if a.Exists {
-		started := prev.At
-		if prev.Status == StepRunning && !started.IsZero() && !a.Created.IsZero() && !a.Created.Before(started.Add(-adoptWindow)) && a.GUID != "" {
-			if err := p.Store.accountMadeDomain(ctx, req.ID, req.FinalUsername, a.GUID); err != nil {
-				return failed(StepAccount, err)
-			}
-			return ok(StepAccount, "domain account "+req.Principal)
-		}
-		return failed(StepAccount, ErrNameTaken)
+	if !a.Exists || !strings.EqualFold(a.GUID, ref) {
+		return failed(StepAccount, errors.New("the domain account made for this request is gone or was replaced; reject the request and ask for a new one"))
 	}
 	hash, err := p.Store.passwordHash(ctx, req.ID)
 	if err != nil {
 		return failed(StepAccount, err)
 	}
-	if hash == "" {
-		return failed(StepAccount, errors.New("the request's password is gone; ask for a new request"))
-	}
-	pw := p.randomPassword()
-	guid, err := p.Domain.Create(ctx, req.FinalUsername, req.DisplayName, pw)
-	if err != nil {
-		return failed(StepAccount, err)
-	}
-	if guid == "" {
-		if a, err := p.Domain.Lookup(ctx, req.FinalUsername); err == nil && a.Exists {
-			guid = a.GUID
+	if hash != "" || p.Store.HasClaim(ctx, name) {
+		// Off until the first second factor (its first sign-in comes in
+		// through the claim).
+		if err := p.Domain.SetEnabled(ctx, name, false); err != nil {
+			return failed(StepAccount, fmt.Errorf("turning the new account off until two-factor sign-in is set up: %w", err))
 		}
 	}
-	if guid == "" {
-		return failed(StepAccount, errors.New("the domain account was made but its identity (objectGUID) couldn't be read; set its password in Control Panel › Domain › Users"))
+	if hash != "" {
+		a, err := p.Domain.Lookup(ctx, name)
+		if err != nil || !a.Exists || !strings.EqualFold(a.GUID, ref) {
+			return failed(StepAccount, errors.New("the domain account changed while it was being set up; reject the request"))
+		}
+		if err := p.Store.claimDomain(ctx, req.ID, name, ref, a.PwdLastSet); err != nil {
+			return failed(StepAccount, err)
+		}
 	}
-	if err := p.Store.accountMadeDomain(ctx, req.ID, req.FinalUsername, guid); err != nil {
-		return failed(StepAccount, err)
-	}
-	return ok(StepAccount, "domain account "+req.Principal+"; the password asked for works from the first sign-in")
+	return ok(StepAccount, "domain account "+req.Principal+", off until two-factor sign-in is set up at the first sign-in with the password asked for")
 }
 
 func (p *Provisioner) randomPassword() string {
@@ -451,13 +483,13 @@ func (p *Provisioner) mailDecision(ctx context.Context, req *Request, approved b
 // DecisionMail is the short note a person gets. It holds no secret: the
 // password is the one they chose.
 func DecisionMail(req *Request, approved bool, reason, server, url string) (subject, body string) {
-	name := req.DisplayName
+	// No display name: it was typed by whoever sent the request.
 	if server == "" {
 		server = "HardlineOS"
 	}
 	if approved {
 		subject = "Your account is ready"
-		body = fmt.Sprintf("Hello %s,\n\nYour account on %s is ready. Your username is %s and your password is the one you chose.", name, server, req.FinalUsername)
+		body = fmt.Sprintf("Hello,\n\nYour account on %s is ready. Your username is %s and your password is the one you chose.", server, req.FinalUsername)
 		if url != "" {
 			body += "\n\nSign in at " + url
 		}
@@ -465,7 +497,7 @@ func DecisionMail(req *Request, approved bool, reason, server, url string) (subj
 		return subject, body
 	}
 	subject = "Your account request"
-	body = fmt.Sprintf("Hello %s,\n\nYour request for an account on %s wasn't approved.", name, server)
+	body = fmt.Sprintf("Hello,\n\nYour request for an account on %s wasn't approved.", server)
 	if reason = strings.TrimSpace(reason); reason != "" {
 		body += "\n\n" + reason
 	}
@@ -474,7 +506,9 @@ func DecisionMail(req *Request, approved bool, reason, server, url string) (subj
 
 // Rejected tells the person their request (rejected by Store.Reject) wasn't
 // approved, once, and records how that went.
-func (p *Provisioner) Rejected(ctx context.Context, id int64) (*Request, Step, error) {
+// Nothing is sent unless sendMail: for a request from the internet the
+// address is no one's but the sender's say-so (decision 592).
+func (p *Provisioner) Rejected(ctx context.Context, id int64, sendMail bool) (*Request, Step, error) {
 	req, err := p.Store.Get(ctx, id)
 	if err != nil {
 		return nil, Step{}, err
@@ -482,7 +516,10 @@ func (p *Provisioner) Rejected(ctx context.Context, id int64) (*Request, Step, e
 	if req.State != StateRejected {
 		return nil, Step{}, ErrNotPending
 	}
-	st := p.mailDecision(ctx, req, false, req.RejectReason)
+	st := skipped(StepEmail, "not sent (the administrator chose not to tell them)")
+	if sendMail {
+		st = p.mailDecision(ctx, req, false, req.RejectReason)
+	}
 	st.At = p.Store.now()
 	if err := p.Store.saveSteps(ctx, id, []Step{st}, false); err != nil {
 		return req, st, err

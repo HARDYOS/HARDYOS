@@ -72,7 +72,7 @@ func (p *Passkeys) removeShared(ctx context.Context, u *User, r *pkRow, rpID str
 		return err
 	}
 	keepOne := false
-	if u.IsAdmin() {
+	if MustKeepFactor(ctx, p.DB, u) {
 		var totp, own int
 		if err := p.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_totp WHERE user_id = ? AND enabled_at IS NOT NULL AND secret IS NOT NULL`, u.ID).Scan(&totp); err != nil {
 			return err

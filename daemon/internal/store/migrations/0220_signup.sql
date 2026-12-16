@@ -45,21 +45,35 @@ CREATE UNIQUE INDEX signup_requests_pending_skeleton ON signup_requests (skeleto
 CREATE INDEX signup_requests_state ON signup_requests (state, created_at);
 CREATE INDEX signup_requests_addr ON signup_requests (addr_key, state);
 
--- A domain account made from a request has a random password nobody
--- knows; the person's own (its hash) waits here until their first
--- sign-in sets it in the domain (decision 591).
+-- A domain account made from a request is made turned off, with a random
+-- password nobody knows. The hash of the person's own password waits here:
+-- a sign-in whose password matches it, for that very directory object
+-- (guid) and while the domain password is still the one HardlineOS last
+-- set (pwd_last_set), is let in to set up two-factor sign-in; the first
+-- sign-in sets the password in the domain (password_set), and the first
+-- confirmed second factor turns the account on and ends the claim
+-- (decisions 591, 593).
 CREATE TABLE signup_claims (
     account       TEXT PRIMARY KEY,         -- sAMAccountName, lower case
-    guid          TEXT NOT NULL,            -- the account's objectGUID: a claim is only for that account
+    guid          TEXT NOT NULL,            -- the account's objectGUID
     request_id    INTEGER NOT NULL,
     password_hash TEXT NOT NULL,
+    pwd_last_set  INTEGER NOT NULL DEFAULT 0, -- unix seconds, as the directory said last
+    password_set  INTEGER NOT NULL DEFAULT 0,
     expires_at    TEXT NOT NULL
 );
 
 -- Accounts that must set up two-factor sign-in before anything else (as
--- an administrator past the grace period), by principal in lower case.
+-- an administrator past the grace period) and keep a second factor: a
+-- local account by its id, a domain account by its directory anchor
+-- (objectGUID, as oidc_subjects.guid records it).
 CREATE TABLE mfa_required (
-    principal  TEXT PRIMARY KEY,
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    anchor     TEXT NOT NULL DEFAULT '',
     reason     TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    CHECK ((user_id IS NOT NULL) != (anchor != ''))
 );
+CREATE UNIQUE INDEX mfa_required_user ON mfa_required (user_id) WHERE user_id IS NOT NULL;
+CREATE UNIQUE INDEX mfa_required_anchor ON mfa_required (anchor) WHERE anchor != '';

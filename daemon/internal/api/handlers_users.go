@@ -135,11 +135,6 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, me *au
 		writeUserError(s, w, err)
 		return
 	}
-	if u.Source == auth.SourceLocal {
-		// A new account of the same name starts without an approved
-		// request's two-factor requirement (decision 593).
-		_ = auth.DropMFARequirement(r.Context(), s.cfg.DB, u.Username)
-	}
 	s.record(r, me, "user.delete", u.Username, audit.Success, "")
 	s.office.dropUser(id, "the account was deleted")
 	w.WriteHeader(http.StatusNoContent)

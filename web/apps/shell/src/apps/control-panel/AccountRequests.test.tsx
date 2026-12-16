@@ -1,6 +1,6 @@
 import type { SignupSettingsView } from "@hardy/api-client";
 import { describe, expect, it } from "vitest";
-import { approvalSummary, parseQuotaGB, stepLabel, stepTone } from "./accountRequestRules";
+import { approvalSummary, isPrivilegedGroup, parseQuotaGB, stepLabel, stepTone } from "./accountRequestRules";
 
 const view: SignupSettingsView = {
   enabled: true,
@@ -22,7 +22,7 @@ describe("account requests", () => {
     expect(s).toContain("domain account (HOME)");
     expect(s).toContain("A home folder");
     expect(s).toContain("No mailbox: the mail server isn't installed.");
-    expect(s).toContain("e-mailed the decision");
+    expect(s).toContain("e-mailed when approved");
     expect(approvalSummary({ ...view, domain: false }).join("\n")).toContain("local HardlineOS account");
   });
 
@@ -33,6 +33,12 @@ describe("account requests", () => {
     expect(parseQuotaGB("-1").error).not.toBeNull();
     expect(parseQuotaGB("lots").error).not.toBeNull();
     expect(parseQuotaGB("0.0000001").error).toBe("At least 1 MB");
+  });
+
+  it("spots powerful groups", () => {
+    expect(isPrivilegedGroup("Domain Admins")).toBe(true);
+    expect(isPrivilegedGroup("Backup Operators")).toBe(true);
+    expect(isPrivilegedGroup("Family")).toBe(false);
   });
 
   it("labels steps", () => {

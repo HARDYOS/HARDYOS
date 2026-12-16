@@ -373,19 +373,21 @@ func domainName(st *domain.Status) string {
 	return ""
 }
 
-// domainCall runs a directory change and records it (never the password).
-func (s *Server) domainCall(w http.ResponseWriter, r *http.Request, u *auth.User, op, action, target string, args, out any, status int) {
+// domainCall runs a directory change and records it (never the password);
+// it reports whether the change worked.
+func (s *Server) domainCall(w http.ResponseWriter, r *http.Request, u *auth.User, op, action, target string, args, out any, status int) bool {
 	if err := s.cfg.Priv.Call(r.Context(), op, args, out); err != nil {
 		s.record(r, u, action, target, audit.Failure, err.Error())
 		s.writePrivError(w, err)
-		return
+		return false
 	}
 	s.record(r, u, action, target, audit.Success, "")
 	if out == nil {
 		w.WriteHeader(http.StatusNoContent)
-		return
+		return true
 	}
 	writeJSON(w, status, out)
+	return true
 }
 
 func (s *Server) handleDomainUsers(w http.ResponseWriter, r *http.Request, _ *auth.User) {
@@ -428,11 +430,12 @@ func (s *Server) handleDomainUserPassword(w http.ResponseWriter, r *http.Request
 	}
 	name := r.PathValue("username")
 	var out domain.User
-	// An administrator's password wins over a waiting account request's
-	// (decision 591): the request's password can't overwrite it later.
-	s.dropSignupClaim(r.Context(), name)
-	s.domainCall(w, r, u, priv.OpDomainUserPassword, "domain.user.password", name,
-		domain.PasswordReset{Username: name, Password: req.Password, MustChangePassword: req.MustChangePassword}, &out, http.StatusOK)
+	if s.domainCall(w, r, u, priv.OpDomainUserPassword, "domain.user.password", name,
+		domain.PasswordReset{Username: name, Password: req.Password, MustChangePassword: req.MustChangePassword}, &out, http.StatusOK) {
+		// An administrator's password wins over a waiting account
+		// request's (decision 591), once it is set.
+		s.dropSignupClaim(r.Context(), name)
+	}
 }
 
 type enabledRequest struct {
@@ -452,8 +455,9 @@ func (s *Server) handleDomainUserEnable(w http.ResponseWriter, r *http.Request, 
 
 func (s *Server) handleDomainUserDelete(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	name := r.PathValue("username")
-	s.dropSignupClaim(r.Context(), name)
-	s.domainCall(w, r, u, priv.OpDomainUserDelete, "domain.user.delete", name, priv.DomainUserRef{Username: name}, nil, 0)
+	if s.domainCall(w, r, u, priv.OpDomainUserDelete, "domain.user.delete", name, priv.DomainUserRef{Username: name}, nil, 0) {
+		s.dropSignupClaim(r.Context(), name)
+	}
 }
 
 func (s *Server) handleDomainGroups(w http.ResponseWriter, r *http.Request, _ *auth.User) {

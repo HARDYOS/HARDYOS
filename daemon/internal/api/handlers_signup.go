@@ -102,6 +102,13 @@ type signupDeps struct {
 	DomainOn func(ctx context.Context) (netbios string, on bool)
 }
 
+// auditExpiries records expired requests (decision 592).
+func (s *Server) auditExpiries() {
+	s.signup.store.OnExpire = func(n int) {
+		s.recordSystem(context.Background(), "signup.expire", "", fmt.Sprintf("%d account request(s) expired after 30 days; their passwords are gone", n))
+	}
+}
+
 func newSignupState(db *store.DB) *signupState {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
@@ -109,7 +116,7 @@ func newSignupState(db *store.DB) *signupState {
 		store:   &signup.Store{DB: db},
 		formKey: key,
 		perAddr: &auth.LoginLimiter{MaxFailures: signupPerAddr, Window: signupWindow, Lockout: signupWindow},
-		global:  &auth.LoginLimiter{MaxFailures: signupGlobal, Window: signupWindow, Lockout: 10 * time.Minute},
+		global:  &auth.LoginLimiter{MaxFailures: signupGlobal, Window: signupWindow, Lockout: signupWindow},
 		hashing: make(chan struct{}, 2),
 		minFill: signupMinFill,
 	}
@@ -233,7 +240,7 @@ func (s *Server) handleSignupSubmit(w http.ResponseWriter, r *http.Request) {
 	for _, l := range []struct {
 		lim *auth.LoginLimiter
 		key string
-	}{{s.signup.perAddr, key}, {s.signup.global, "all"}} {
+	}{{s.signup.perAddr, key}, {s.signup.global, "all-" + origin}} {
 		if ok, wait := l.lim.Try(l.key); !ok {
 			secs := int(math.Ceil(wait.Seconds()))
 			w.Header().Set("Retry-After", strconv.Itoa(secs))
@@ -391,6 +398,7 @@ func (s *Server) signupNameTaken(ctx context.Context, name string, except int64,
 		}
 		names = append(names, pending...)
 	}
+	names = append(names, s.signupMachineNames(ctx)...)
 	dir, err := s.domainNames(ctx, strict)
 	if err != nil {
 		if strict {
@@ -405,6 +413,46 @@ func (s *Server) signupNameTaken(ctx context.Context, name string, except int64,
 		}
 	}
 	return false, nil
+}
+
+// signupMachineNames are names of computers a username mustn't look like:
+// this server's host name and file server name, the domain's NetBIOS name
+// and its domain controllers' names (computer accounts are NAME$).
+func (s *Server) signupMachineNames(ctx context.Context) []string {
+	var out []string
+	add := func(n string) {
+		n = strings.ToLower(strings.TrimSpace(n))
+		if i := strings.IndexByte(n, '.'); i >= 0 {
+			n = n[:i]
+		}
+		if n != "" {
+			out = append(out, n)
+		}
+	}
+	h, _ := os.Hostname()
+	add(h)
+	if s.cfg.PublicHost != nil {
+		add(s.cfg.PublicHost())
+	}
+	add(domain.DCHostName)
+	if s.cfg.Priv == nil {
+		return out
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var st domain.Status
+	if err := s.cfg.Priv.Call(ctx, priv.OpDomainStatus, nil, &st); err == nil && st.Config != nil {
+		add(st.Config.NetBIOS)
+		for _, dc := range st.Config.Others {
+			add(dc.Name)
+		}
+		add(st.Config.HostName())
+	}
+	var fs smb.Status
+	if err := s.cfg.Priv.Call(ctx, priv.OpFilesStatus, nil, &fs); err == nil {
+		add(fs.ServerName)
+	}
+	return out
 }
 
 // domainNames are the domain's account and group names (cached for the
@@ -501,59 +549,128 @@ func (s *Server) signupNotify(ctx context.Context, title, body string) {
 	}
 }
 
-// claimSignup is SignIn.Claim: the first sign-in of a domain account made
-// from a request, with the password the person asked for, sets that
-// password in the domain (the root op an administrator's reset uses) and
-// uses up the claim. Anything else leaves the sign-in to Kerberos.
-func (s *Server) claimSignup(ctx context.Context, name, pw string) {
-	if s.signup == nil || s.cfg.Priv == nil || !s.signup.store.HasClaim(ctx, name) {
-		return
+// pwdUnix is a password's last-set time as stored in a claim.
+func pwdUnix(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
+}
+
+// claimSignup is SignIn.Claim (decisions 591, 593). A domain account made
+// from an approved request is off and has a random password; a sign-in
+// with the password its request asked for (the stored Argon2id hash) is
+// let in, so the person can set up two-factor sign-in, only while:
+//   - the account is still the directory object the request made
+//     (objectGUID), and
+//   - its domain password is still the one HardlineOS last saw
+//     (pwdLastSet): a password set anywhere else ends the claim.
+//
+// The first such sign-in sets the asked-for password in the domain (the
+// root op an administrator's reset uses) and checks the account again
+// afterwards. Anything else leaves the sign-in to Kerberos.
+func (s *Server) claimSignup(ctx context.Context, name, pw string) bool {
+	if s.signup == nil || s.cfg.Priv == nil || s.signin == nil || s.signin.Domain == nil || !s.signup.store.HasClaim(ctx, name) {
+		return false
 	}
 	c, ok := s.signup.store.MatchClaim(ctx, name, pw)
 	if !ok {
-		return
+		return false
 	}
-	// Only the directory object the request made: an account deleted and
-	// made again under the name (or anything else) never gets the
-	// request's password.
-	if s.signin == nil || s.signin.Domain == nil {
-		return
-	}
-	actx, acancel := context.WithTimeout(ctx, 10*time.Second)
-	a, err := s.signin.Domain.Account(actx, c.Account)
-	acancel()
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
+	a, err := s.signin.Domain.Account(dctx, c.Account)
 	if err != nil {
-		return // the directory can't be asked: Kerberos answers as usual
+		return false // the directory can't be asked: Kerberos answers as usual
 	}
 	if !a.Exists || !strings.EqualFold(a.ObjectGUID, c.GUID) {
-		_ = s.signup.store.DropClaim(ctx, c.Account)
-		s.recordSystem(ctx, "signup.claim", c.Account, "dropped: the account isn't the one the request made")
-		return
+		s.dropSignupClaimFor(ctx, c.Account, "the account isn't the one the request made")
+		return false
 	}
-	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
-	defer cancel()
+	if pwdUnix(a.PasswordSetAt) != c.PwdLastSet {
+		s.dropSignupClaimFor(ctx, c.Account, "the account's password was set outside this sign-in (Domain › Users or another tool)")
+		return false
+	}
+	if c.PasswordSet {
+		return true
+	}
 	var out domain.User
-	if err := s.cfg.Priv.Call(cctx, priv.OpDomainUserPassword, domain.PasswordReset{Username: c.Account, Password: pw}, &out); err != nil {
+	if err := s.cfg.Priv.Call(dctx, priv.OpDomainUserPassword, domain.PasswordReset{Username: c.Account, Password: pw}, &out); err != nil {
 		s.log.Warn("account request: setting the first password failed", "account", c.Account, "err", err)
-		s.recordSystem(ctx, "signup.claim", c.Account, "failed: "+err.Error())
+		s.recordSystem(ctx, "signup.claim", c.Account, "setting the asked-for password failed: "+err.Error())
 		s.signupNotify(ctx, "An approved account can't sign in",
 			fmt.Sprintf("Setting %s's chosen password in the domain failed (%v). Set a password in Control Panel › Domain › Users.", c.Account, err))
-		return
+		return false
 	}
-	if err := s.signup.store.DropClaim(ctx, c.Account); err != nil {
-		s.log.Warn("account request: removing a used claim", "account", c.Account, "err", err)
+	// Set by name: check the name still is the same object afterwards.
+	after, err := s.signin.Domain.Account(dctx, c.Account)
+	if err != nil || !after.Exists || !strings.EqualFold(after.ObjectGUID, c.GUID) {
+		s.dropSignupClaimFor(ctx, c.Account, "the account changed while its first password was set")
+		s.signupNotify(ctx, "Check a domain account's password",
+			fmt.Sprintf("%s was replaced in the domain while an approved request's password was being set. Set its password again in Control Panel › Domain › Users.", c.Account))
+		return false
 	}
-	s.recordSystem(ctx, "signup.claim", c.Account, fmt.Sprintf("first sign-in of request %d: the chosen password is now the domain password", c.RequestID))
+	if err := s.signup.store.ClaimPasswordSet(ctx, c.Account, pwdUnix(after.PasswordSetAt)); err != nil {
+		s.log.Warn("account request: recording the first password", "account", c.Account, "err", err)
+		return false
+	}
+	s.recordSystem(ctx, "signup.claim", c.Account, fmt.Sprintf("first sign-in of request %d: the asked-for password is now the domain password; the account stays off until two-factor sign-in is set up", c.RequestID))
+	return true
 }
 
-// dropSignupClaim forgets a waiting claim for a domain account an
-// administrator sets a password for or deletes.
-func (s *Server) dropSignupClaim(ctx context.Context, account string) {
-	if s.signup != nil {
-		if err := s.signup.store.DropClaim(ctx, account); err != nil {
-			s.log.Warn("account request: dropping a claim", "account", account, "err", err)
-		}
+// signupFactorConfirmed is MFA.FactorConfirmed: an approved request's
+// domain account, still off and claimed, is turned on now that it has a
+// second factor, and the claim ends. If turning it on fails the claim
+// stays and administrators are told to turn it on themselves.
+func (s *Server) signupFactorConfirmed(ctx context.Context, uid int64) {
+	if s.signup == nil || s.cfg.Priv == nil || s.signin == nil || s.signin.Domain == nil {
+		return
 	}
+	u, err := s.users.Get(ctx, uid)
+	if err != nil || u.Source != auth.SourceDomain {
+		return
+	}
+	sam := u.Username[strings.LastIndexByte(u.Username, '\\')+1:]
+	c, ok := s.signup.store.GetClaim(ctx, sam)
+	if !ok || !c.PasswordSet {
+		return
+	}
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	defer cancel()
+	a, err := s.signin.Domain.Account(dctx, c.Account)
+	if err != nil {
+		return
+	}
+	if !a.Exists || !strings.EqualFold(a.ObjectGUID, c.GUID) || pwdUnix(a.PasswordSetAt) != c.PwdLastSet {
+		s.dropSignupClaimFor(ctx, c.Account, "the account or its password changed before two-factor sign-in was set up")
+		return
+	}
+	var out domain.User
+	if err := s.cfg.Priv.Call(dctx, priv.OpDomainUserEnable, priv.DomainUserEnableArgs{Username: c.Account, Enabled: true}, &out); err != nil {
+		s.log.Warn("account request: turning the account on failed", "account", c.Account, "err", err)
+		s.signupNotify(ctx, "An approved account is still off",
+			fmt.Sprintf("%s set up two-factor sign-in, but turning the account on in the domain failed (%v). Turn it on in Control Panel › Domain › Users.", c.Account, err))
+		return
+	}
+	s.dropSignupClaimFor(ctx, c.Account, fmt.Sprintf("request %d: two-factor sign-in is set up; the account is on", c.RequestID))
+}
+
+// dropSignupClaimFor ends a claim, audited with why.
+func (s *Server) dropSignupClaimFor(ctx context.Context, account, why string) {
+	if s.signup == nil || !s.signup.store.HasClaim(ctx, account) {
+		return
+	}
+	if err := s.signup.store.DropClaim(ctx, account); err != nil {
+		s.log.Warn("account request: dropping a claim", "account", account, "err", err)
+		return
+	}
+	s.recordSystem(ctx, "signup.claim.end", strings.ToLower(account), why)
+}
+
+// dropSignupClaim ends the claim of a domain account an administrator set
+// a password for or deleted (after the change worked).
+func (s *Server) dropSignupClaim(ctx context.Context, account string) {
+	s.dropSignupClaimFor(ctx, account, "an administrator set its password or deleted it in Domain › Users")
 }
 
 // ---- administrators ----------------------------------------------------------------
@@ -650,6 +767,42 @@ type SignupApproveRequest struct {
 	// QuotaBytes is the home folder's quota (domain accounts only): nil
 	// for File Services' default, 0 for none.
 	QuotaBytes *uint64 `json:"quotaBytes"`
+	// ConfirmPrivileged must be true when Groups has a group with power
+	// over the domain or this server (administrators', operators', policy
+	// and certificate groups, HardyOS Admins).
+	ConfirmPrivileged bool `json:"confirmPrivileged"`
+}
+
+// privilegedGroupNames are built-in groups with power over the domain or
+// its computers (by name; their SIDs are checked too).
+var privilegedGroupNames = map[string]bool{
+	"domain admins": true, "enterprise admins": true, "schema admins": true, "administrators": true,
+	"account operators": true, "server operators": true, "backup operators": true, "print operators": true,
+	"group policy creator owners": true, "cert publishers": true, "dnsadmins": true, "key admins": true,
+	"enterprise key admins": true, "hardyos admins": true, "hardlineos admins": true,
+}
+
+// privilegedGroup reports a group with power: by name, by well-known RID
+// (512 Domain Admins, 517 Cert Publishers, 518 Schema Admins, 519
+// Enterprise Admins, 520 Group Policy Creator Owners, 526/527 Key Admins),
+// any BUILTIN group (S-1-5-32-*), or the recorded HardyOS Admins SID.
+func privilegedGroup(g domain.Group, adminsSID string) bool {
+	if privilegedGroupNames[strings.ToLower(g.Name)] {
+		return true
+	}
+	sid := strings.ToUpper(g.SID)
+	if sid == "" {
+		return false
+	}
+	if adminsSID != "" && strings.EqualFold(sid, adminsSID) || strings.HasPrefix(sid, "S-1-5-32-") {
+		return true
+	}
+	for _, rid := range []string{"-512", "-517", "-518", "-519", "-520", "-526", "-527"} {
+		if strings.HasSuffix(sid, rid) {
+			return true
+		}
+	}
+	return false
 }
 
 // signupApproval checks an administrator's choices for request id.
@@ -676,24 +829,38 @@ func (s *Server) signupApproval(ctx context.Context, id int64, req *signup.Reque
 	netbios, on := s.signupDomain(ctx)
 	if on {
 		d.Source, d.Principal = signup.SourceDomain, strings.ToUpper(netbios)+`\`+name
-		groups, err := s.domainGroupNames(ctx)
+		groups, err := s.domainGroups(ctx)
 		if err != nil {
 			return d, http.StatusServiceUnavailable, "domain_unavailable", err
 		}
+		adminsSID := ""
+		if s.signin != nil && s.signin.Domain != nil {
+			if info, err := s.signin.Domain.Info(ctx); err == nil && info != nil {
+				adminsSID = info.AdminsGroupSID
+			}
+		}
+		var privileged []string
 		seen := map[string]bool{}
 		for _, g := range a.Groups {
 			g = strings.TrimSpace(g)
 			if domain.CheckGroupName(g) != nil {
 				return d, http.StatusBadRequest, "invalid", fmt.Errorf("%q isn't a group name", g)
 			}
-			i := slices.IndexFunc(groups, func(x string) bool { return strings.EqualFold(x, g) })
+			i := slices.IndexFunc(groups, func(x domain.Group) bool { return strings.EqualFold(x.Name, g) })
 			if i < 0 {
 				return d, http.StatusBadRequest, "invalid", fmt.Errorf("the domain has no group %q", g)
 			}
 			if !seen[strings.ToLower(g)] {
 				seen[strings.ToLower(g)] = true
-				d.Groups = append(d.Groups, groups[i])
+				d.Groups = append(d.Groups, groups[i].Name)
+				if privilegedGroup(groups[i], adminsSID) {
+					privileged = append(privileged, groups[i].Name)
+				}
 			}
+		}
+		if len(privileged) > 0 && !a.ConfirmPrivileged {
+			return d, http.StatusBadRequest, "confirm_required",
+				fmt.Errorf("%s give power over the domain or this server; confirm (confirmPrivileged) to approve with them", strings.Join(privileged, ", "))
 		}
 		if len(d.Groups) > 32 {
 			return d, http.StatusBadRequest, "invalid", errors.New("at most 32 groups")
@@ -712,18 +879,14 @@ func (s *Server) signupApproval(ctx context.Context, id int64, req *signup.Reque
 	return d, 0, "", nil
 }
 
-func (s *Server) domainGroupNames(ctx context.Context) ([]string, error) {
+func (s *Server) domainGroups(ctx context.Context) ([]domain.Group, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	var res priv.DomainGroupsResult
 	if err := s.cfg.Priv.Call(ctx, priv.OpDomainGroups, nil, &res); err != nil {
 		return nil, err
 	}
-	out := make([]string, 0, len(res.Groups))
-	for _, g := range res.Groups {
-		out = append(out, g.Name)
-	}
-	return out, nil
+	return res.Groups, nil
 }
 
 func (s *Server) handleSignupApprove(w http.ResponseWriter, r *http.Request, u *auth.User) {
@@ -777,16 +940,20 @@ func (s *Server) handleSignupApprove(w http.ResponseWriter, r *http.Request, u *
 	if d.QuotaBytes != nil {
 		detail += " quota=" + strconv.FormatUint(*d.QuotaBytes, 10)
 	}
-	s.submitSignup(w, r, u, JobKindSignupProvision, "Set up "+d.Username+"'s account", id, "signup.approve", detail)
+	s.submitSignup(w, r, u, JobKindSignupProvision, "Set up "+d.Username+"'s account", signupJobParams{ID: id}, "signup.approve", detail)
 }
 
 type signupJobParams struct {
 	ID int64 `json:"id"`
+	// Mail: tell the person (rejections only; approvals always do when
+	// they left an address).
+	Mail bool `json:"mail,omitempty"`
 }
 
-func (s *Server) submitSignup(w http.ResponseWriter, r *http.Request, u *auth.User, kind, title string, id int64, action, detail string) {
+func (s *Server) submitSignup(w http.ResponseWriter, r *http.Request, u *auth.User, kind, title string, params signupJobParams, action, detail string) {
+	id := params.ID
 	uid := u.ID
-	j, err := s.cfg.Jobs.Submit(r.Context(), kind, title, signupJobParams{ID: id}, &uid)
+	j, err := s.cfg.Jobs.Submit(r.Context(), kind, title, params, &uid)
 	if err != nil {
 		s.record(r, u, action, strconv.FormatInt(id, 10), audit.Failure, err.Error())
 		internalError(s, w, err)
@@ -797,10 +964,13 @@ func (s *Server) submitSignup(w http.ResponseWriter, r *http.Request, u *auth.Us
 	writeJSON(w, http.StatusAccepted, JobAccepted{Job: j, Warnings: []string{}})
 }
 
-// SignupRejectRequest gives an optional reason (sent to the person when
-// they left an address and e-mail is set up).
+// SignupRejectRequest gives an optional reason, and whether to e-mail the
+// person (when they left an address and e-mail is set up). Notify defaults
+// to on for requests from home and off for those from the internet, whose
+// address is only the sender's say-so (decision 592).
 type SignupRejectRequest struct {
 	Reason string `json:"reason"`
+	Notify *bool  `json:"notify"`
 }
 
 func (s *Server) handleSignupReject(w http.ResponseWriter, r *http.Request, u *auth.User) {
@@ -820,12 +990,18 @@ func (s *Server) handleSignupReject(w http.ResponseWriter, r *http.Request, u *a
 	if !s.jobsReady(w) {
 		return
 	}
-	if _, err := s.signup.store.Reject(r.Context(), id, reason, u.Username); err != nil {
+	rej, err := s.signup.store.Reject(r.Context(), id, reason, u.Username)
+	if err != nil {
 		s.record(r, u, "signup.reject", strconv.FormatInt(id, 10), audit.Failure, err.Error())
 		writeSignupError(w, err)
 		return
 	}
-	s.submitSignup(w, r, u, JobKindSignupReject, "Tell the person their request wasn't approved", id, "signup.reject", "reason given: "+strconv.FormatBool(reason != ""))
+	mail := rej.Origin == signup.OriginHome
+	if a.Notify != nil {
+		mail = *a.Notify
+	}
+	s.submitSignup(w, r, u, JobKindSignupReject, "Close the account request", signupJobParams{ID: id, Mail: mail}, "signup.reject",
+		fmt.Sprintf("reason given: %t, e-mail: %t", reason != "", mail && rej.Email != ""))
 }
 
 // SignupRetryRequest may rename the account when its name was taken
@@ -859,6 +1035,10 @@ func (s *Server) handleSignupRetry(w http.ResponseWriter, r *http.Request, u *au
 		writeError(w, http.StatusConflict, "done", "everything for this account is already set up")
 		return
 	}
+	if s.signupJobActive(r.Context(), req) {
+		writeError(w, http.StatusConflict, "busy", "the request's set-up is still running; wait for it to finish")
+		return
+	}
 	detail := fmt.Sprintf("request %d", id)
 	if n := strings.TrimSpace(a.Username); n != "" && !strings.EqualFold(n, req.FinalUsername) {
 		name, err := signup.NormalizeUsername(n)
@@ -888,8 +1068,34 @@ func (s *Server) handleSignupRetry(w http.ResponseWriter, r *http.Request, u *au
 			return
 		}
 		detail += " renamed to " + principal
+		req.FinalUsername = name
+	} else if req.AccountRef() == "" {
+		// The account isn't made yet: its name is checked again, strictly,
+		// so nothing someone made under it meanwhile is touched.
+		taken, err := s.signupNameTaken(r.Context(), req.FinalUsername, id, true)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "domain_unavailable", err.Error())
+			return
+		}
+		if taken {
+			writeError(w, http.StatusConflict, "name_unavailable", "another account has this username now; run it again with another name")
+			return
+		}
 	}
-	s.submitSignup(w, r, u, JobKindSignupProvision, "Finish setting up "+req.FinalUsername+"'s account", id, "signup.retry", detail)
+	s.submitSignup(w, r, u, JobKindSignupProvision, "Finish setting up "+req.FinalUsername+"'s account", signupJobParams{ID: id}, "signup.retry", detail)
+}
+
+// signupJobActive reports whether the request's latest job is still queued
+// or running.
+func (s *Server) signupJobActive(ctx context.Context, req *signup.Request) bool {
+	if req.JobID == "" || s.cfg.Jobs == nil {
+		return false
+	}
+	j, err := s.cfg.Jobs.Get(ctx, req.JobID)
+	if err != nil {
+		return false
+	}
+	return j.State == jobs.Queued || j.State == jobs.Running
 }
 
 // ---- jobs ----------------------------------------------------------------------
@@ -925,7 +1131,7 @@ func (s *Server) registerSignupJobs(m *jobs.Manager) {
 			return nil, err
 		}
 		jc.Progress(50, "Telling the person")
-		req, st, err := s.signupProvisioner(jc).Rejected(jc, p.ID)
+		req, st, err := s.signupProvisioner(jc).Rejected(jc, p.ID, p.Mail)
 		if err != nil {
 			return nil, err
 		}
@@ -983,20 +1189,19 @@ func (s *Server) signupBackends(jc *jobs.Context) signupDeps {
 type privDirectoryWriter struct{ pc *priv.Client }
 
 func (d *privDirectoryWriter) Lookup(ctx context.Context, username string) (*signup.DomainAccount, error) {
-	var res priv.DomainUsersResult
-	if err := d.pc.Call(ctx, priv.OpDomainUsers, nil, &res); err != nil {
+	var g domain.UserGroups
+	if err := d.pc.Call(ctx, priv.OpDomainUserGroups, priv.DomainUserRef{Username: username}, &g); err != nil {
 		return nil, err
 	}
-	for _, u := range res.Users {
-		if strings.EqualFold(u.Username, username) {
-			a := &signup.DomainAccount{Exists: true, GUID: u.ObjectGUID}
-			if t, err := time.Parse(time.RFC3339, u.Created); err == nil {
-				a.Created = t
-			}
-			return a, nil
-		}
+	if !g.Exists {
+		return &signup.DomainAccount{}, nil
 	}
-	return &signup.DomainAccount{}, nil
+	return &signup.DomainAccount{Exists: true, GUID: strings.ToLower(g.ObjectGUID), Enabled: g.Enabled, PwdLastSet: g.PwdLastSet}, nil
+}
+
+func (d *privDirectoryWriter) SetEnabled(ctx context.Context, username string, on bool) error {
+	var out domain.User
+	return d.pc.Call(ctx, priv.OpDomainUserEnable, priv.DomainUserEnableArgs{Username: username, Enabled: on}, &out)
 }
 
 func (d *privDirectoryWriter) Create(ctx context.Context, username, displayName, password string) (string, error) {
