@@ -7576,7 +7576,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What S3 storage's reconcile left for an administrator: accounts and keys RustFS has that HardlineOS has no records of (turned off), and what can be restored from the storage's record */
+        /** What S3 storage's reconcile left for an administrator (cached from the last pass, checkedAt): accounts and keys RustFS has that HardlineOS has no records of (turned off), and, while waiting with no S3 records, what can be restored from the storage's record (planDigest, worked out at most every 30 seconds) */
         get: operations["getS3Attention"];
         put?: never;
         post?: never;
@@ -7978,6 +7978,19 @@ export interface components {
             strayKeys: number;
             restorable: components["schemas"]["S3RestorableAccount"][];
             canRestore: boolean;
+            /** @description Identifies restorable (account ids and access keys); send it back to restore exactly that */
+            planDigest: string;
+            /**
+             * Format: date-time
+             * @description When the reconcile last looked
+             */
+            checkedAt: string;
+        };
+        S3RestoreAccountsRequest: {
+            /** @description "restore S3 accounts and keys from this storage" */
+            confirm: string;
+            /** @description S3Attention.planDigest of the list shown; refused when the plan changed since */
+            planDigest: string;
         };
         S3RestorableAccount: {
             /** Format: int64 */
@@ -7995,6 +8008,8 @@ export interface components {
             owned: number;
             disabledUsers: number;
             disabledKeys: number;
+            /** @description The IAM users removed */
+            removedNames?: string[];
             errors: string[] | null;
         };
         S3SettingsView: components["schemas"]["S3Settings"] & {
@@ -25895,7 +25910,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ConfirmRequest"];
+                "application/json": components["schemas"]["S3RestoreAccountsRequest"];
             };
         };
         responses: {

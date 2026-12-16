@@ -398,7 +398,7 @@ func TestRestoreAccountsOnlyByAdministrator(t *testing.T) {
 	if att, err := bad.Attention(ctx); err != nil || att.CanRestore || !att.Waiting || len(att.Unknown) != 2 {
 		t.Fatalf("attention: %+v %v", att, err)
 	}
-	if _, err := bad.RestoreAccounts(ctx, ConfirmRestore); err == nil {
+	if _, err := bad.RestoreAccounts(ctx, ConfirmRestore, planDigest(nil)); err == nil {
 		t.Fatal("restored from an unreadable manifest")
 	}
 	if rfs.deletes() != 0 || rfs.userStatus(s3.IAMUser(a.ID)) != "disabled" || rfs.keyStatus("HLAAAAAAAAAAAAAAAAAA") != "on" {
@@ -416,10 +416,16 @@ func TestRestoreAccountsOnlyByAdministrator(t *testing.T) {
 	if err != nil || !att.CanRestore || len(att.Restorable) != 1 || att.Restorable[0].UserID != a.ID || len(att.Restorable[0].Keys) != 1 || att.Restorable[0].Keys[0] != "laptop" {
 		t.Fatalf("attention: %+v %v", att, err)
 	}
-	if _, err := svc.RestoreAccounts(ctx, "yes"); err == nil {
+	if _, err := svc.RestoreAccounts(ctx, "yes", att.PlanDigest); err == nil {
 		t.Fatal("restored without the typed confirmation")
 	}
-	got, err := svc.RestoreAccounts(ctx, ConfirmRestore)
+	// Only exactly the plan shown (third review of #63, L-1).
+	for _, d := range []string{"", planDigest(nil), strings.Repeat("0", 64)} {
+		if _, err := svc.RestoreAccounts(ctx, ConfirmRestore, d); err == nil {
+			t.Fatalf("restored with digest %q", d)
+		}
+	}
+	got, err := svc.RestoreAccounts(ctx, ConfirmRestore, att.PlanDigest)
 	if err != nil || len(got) != 1 || got[0].UserID != a.ID {
 		t.Fatalf("restore: %+v %v", got, err)
 	}
@@ -440,7 +446,7 @@ func TestRestoreAccountsOnlyByAdministrator(t *testing.T) {
 	if rfs.userStatus(s3.IAMUser(a.ID)) != "enabled" || rfs.keyStatus("HLAAAAAAAAAAAAAAAAAA") != "on" || rfs.userStatus(s3.IAMUser(b.ID)) != "" {
 		t.Fatalf("calls:\n%s", rfs.log())
 	}
-	if _, err := svc.RestoreAccounts(ctx, ConfirmRestore); err == nil {
+	if _, err := svc.RestoreAccounts(ctx, ConfirmRestore, att.PlanDigest); err == nil {
 		t.Fatal("restored over existing records")
 	}
 	// A rollback brings back an older state with an extra key under alice
@@ -531,5 +537,107 @@ func TestSharesGoWithAccountAndSuspension(t *testing.T) {
 	_ = st.Suspend(ctx, a.ID, "test")
 	if cleared, _ := st.Unsuspend(ctx, a.ID); !cleared {
 		t.Fatal("not cleared")
+	}
+}
+
+// Third review of #63, M-A: while an administrator's decision waits, an
+// ordinary person can't end it by getting an S3 account (which would make
+// the records non-empty, so the next pass deleted everyone else's): not
+// before the first pass, not after it, not after a restart. Only CleanUp
+// or RestoreAccounts end the wait.
+func TestWaitingForAdminHoldsAgainstNewAccounts(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "h.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	c, err := (&auth.Users{DB: db}).Create(ctx, auth.NewUser{Username: "carol", Role: auth.RoleUser, Password: "correct horse battery c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := &Store{DB: db}
+	_ = st.SaveSettings(ctx, Settings{Enabled: true, Pool: "tank", MaxBuckets: 100})
+	rfs := newFakeRustFS(map[string]string{"hl-u41": "enabled", "hl-u42": "enabled"},
+		map[string]string{"HLAAAAAAAAAAAAAAAAAA": "hl-u41", "HLBBBBBBBBBBBBBBBBBB": "hl-u42"})
+	defer rfs.Close()
+	accts := &fakeAccounts{m: map[int64]Account{c.ID: {ID: c.ID, Username: "carol", Principal: "carol", Active: true}}}
+	mk := func() *Service {
+		return &Service{Store: st, Accounts: accts, Endpoint: rfs.URL, Priv: manifestCaller{err: errors.New("none")}}
+	}
+	untouched := func(when string) {
+		t.Helper()
+		if rfs.deletes() != 0 || rfs.userStatus("hl-u41") == "" || rfs.userStatus("hl-u42") == "" {
+			t.Fatalf("%s: calls:\n%s", when, rfs.log())
+		}
+		if rows, _ := st.Users(ctx); len(rows) != 0 {
+			t.Fatalf("%s: records made: %+v", when, rows)
+		}
+	}
+	// Before any pass: records empty and RustFS has IAM users.
+	svc := mk()
+	if _, _, err := svc.CreateKey(ctx, c.ID, "laptop", nil); !errors.Is(err, ErrWaitingForAdmin) {
+		t.Fatalf("before a pass: %v", err)
+	}
+	untouched("before a pass")
+	if _, err := svc.Reconcile(ctx); !errors.Is(err, ErrNeedsAdmin) {
+		t.Fatal(err)
+	}
+	if err := svc.CreateBucket(ctx, c.ID, "carols-bucket"); !errors.Is(err, ErrWaitingForAdmin) {
+		t.Fatalf("waiting: %v", err)
+	}
+	if _, _, err := svc.CreateKey(ctx, c.ID, "laptop", nil); !errors.Is(err, ErrWaitingForAdmin) {
+		t.Fatalf("waiting: %v", err)
+	}
+	if _, err := svc.Reconcile(ctx); !errors.Is(err, ErrNeedsAdmin) || svc.Ready() {
+		t.Fatalf("second pass: %v", err)
+	}
+	untouched("after the passes")
+	// Even with a record made some other way, the wait holds: nothing is
+	// deleted until an administrator decides.
+	if err := st.PutUser(ctx, c.ID, strings.Repeat("s", 40)); err != nil {
+		t.Fatal(err)
+	}
+	rfs.mu.Lock()
+	rfs.users[s3.IAMUser(c.ID)] = "enabled"
+	rfs.mu.Unlock()
+	if _, err := svc.Reconcile(ctx); !errors.Is(err, ErrNeedsAdmin) || rfs.deletes() != 0 {
+		t.Fatalf("with a record: %v\n%s", err, rfs.log())
+	}
+	// A restart remembers the wait.
+	svc2 := mk()
+	if _, err := svc2.Reconcile(ctx); !errors.Is(err, ErrNeedsAdmin) || rfs.deletes() != 0 {
+		t.Fatalf("after a restart: %v\n%s", err, rfs.log())
+	}
+	svc2.mu.Lock()
+	err = svc2.mayCreateLocked(ctx, svc2.client(s3.Creds{}))
+	svc2.mu.Unlock()
+	if !errors.Is(err, ErrWaitingForAdmin) {
+		t.Fatalf("after a restart: %v", err)
+	}
+	// The administrator decides; then the passes go on as usual.
+	if res, err := svc2.CleanUp(ctx, ConfirmCleanUp); err != nil || res.RemovedUsers != 2 || len(res.RemovedNames) != 2 {
+		t.Fatalf("clean up: %+v %v", res, err)
+	}
+	if _, err := svc2.Reconcile(ctx); err != nil || !svc2.Ready() {
+		t.Fatalf("after cleaning up: %v", err)
+	}
+	if a, _ := svc2.Attention(ctx); a.Waiting {
+		t.Fatalf("still waiting: %+v", a)
+	}
+}
+
+// Close keeps a pass that began before it from opening the endpoint.
+func TestCloseBeatsAnOlderPass(t *testing.T) {
+	s := &Service{}
+	gen := s.generation()
+	s.Close()
+	s.setReadyFor(gen, true)
+	if s.Ready() {
+		t.Fatal("opened by a pass older than Close")
+	}
+	s.setReadyFor(s.generation(), true)
+	if !s.Ready() {
+		t.Fatal("a current pass didn't open it")
 	}
 }

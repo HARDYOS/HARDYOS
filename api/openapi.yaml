@@ -8563,7 +8563,7 @@ paths:
   /s3/attention:
     get:
       operationId: getS3Attention
-      summary: "What S3 storage's reconcile left for an administrator: accounts and keys RustFS has that HardlineOS has no records of (turned off), and what can be restored from the storage's record"
+      summary: "What S3 storage's reconcile left for an administrator (cached from the last pass, checkedAt): accounts and keys RustFS has that HardlineOS has no records of (turned off), and, while waiting with no S3 records, what can be restored from the storage's record (planDigest, worked out at most every 30 seconds)"
       tags: [s3]
       responses:
         "200":
@@ -8601,7 +8601,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/ConfirmRequest" }
+            schema: { $ref: "#/components/schemas/S3RestoreAccountsRequest" }
       responses:
         "200":
           description: Restored
@@ -9052,7 +9052,7 @@ components:
           description: "Why it's held: replaced, restore-undone (a restore failed and the earlier data was put back) or restore-failed (hardyd doesn't start it on its own)"
     S3Attention:
       type: object
-      required: [waiting, reason, unknown, strayKeys, restorable, canRestore]
+      required: [waiting, reason, unknown, strayKeys, restorable, canRestore, planDigest, checkedAt]
       properties:
         waiting: { type: boolean, description: "Accounts or keys were turned off and wait for an administrator; the endpoint stays closed" }
         reason: { type: string }
@@ -9065,6 +9065,14 @@ components:
           type: array
           items: { $ref: "#/components/schemas/S3RestorableAccount" }
         canRestore: { type: boolean }
+        planDigest: { type: string, description: "Identifies restorable (account ids and access keys); send it back to restore exactly that" }
+        checkedAt: { type: string, format: date-time, description: When the reconcile last looked }
+    S3RestoreAccountsRequest:
+      type: object
+      required: [confirm, planDigest]
+      properties:
+        confirm: { type: string, description: '"restore S3 accounts and keys from this storage"' }
+        planDigest: { type: string, description: "S3Attention.planDigest of the list shown; refused when the plan changed since" }
     S3RestorableAccount:
       type: object
       required: [userId, username, keys]
@@ -9087,6 +9095,10 @@ components:
         owned: { type: integer }
         disabledUsers: { type: integer }
         disabledKeys: { type: integer }
+        removedNames:
+          type: array
+          items: { type: string }
+          description: The IAM users removed
         errors:
           type: array
           items: { type: string }

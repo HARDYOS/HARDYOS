@@ -4,10 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/hardyos/hardyos/daemon/internal/s3"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/hardyos/hardyos/daemon/internal/notify"
+	"github.com/hardyos/hardyos/daemon/internal/s3"
+	"github.com/hardyos/hardyos/daemon/internal/store"
 )
 
 // Service is hardyd's side of S3 storage: settings, records, RustFS's IAM
@@ -57,21 +59,52 @@ type Service struct {
 	// answers 503: a restored dataset or a guard refusal could otherwise
 	// serve access keys that were revoked (security review of #63, M1).
 	ready atomic.Bool
-	// gen counts (re)starts of RustFS by hardyd (closeLocked).
-	gen uint64
-	// attention is what the last reconcile left for an administrator.
+	// readyMu guards gen and every change of ready: gen counts closings
+	// of the endpoint (RustFS (re)started by hardyd, a rollback or a
+	// restore beginning), so a reconcile that began before one can't open
+	// it (security re-review of #63, L-a).
+	readyMu sync.Mutex
+	gen     uint64
+	// attention is what a reconcile left for an administrator, kept in
+	// the database too (SettingAttention) so a restart doesn't forget it;
+	// attLoaded: it was read from there. While it's waiting nothing is
+	// deleted and no account gets a new IAM user until an administrator
+	// decides (CleanUp, RestoreAccounts; third review of #63, M-A).
 	attention *Attention
+	attLoaded bool
+	// attView is what GET /s3/attention serves (with the restore plan,
+	// worked out at most every 30 seconds).
+	attView atomic.Pointer[Attention]
 }
 
 // Ready reports whether RustFS's access keys may be served (see ready).
 func (s *Service) Ready() bool { return s.ready.Load() }
 
-// closeLocked closes the endpoint and starts a new generation: a
-// reconcile that began before RustFS was (re)started can't open it
-// (security re-review of #63, L-a). ready is only ever set under s.mu.
-func (s *Service) closeLocked() {
+// Close closes the endpoint and starts a new generation: a reconcile that
+// began before can't open it (security re-review of #63, L-a). The
+// rollback and restore jobs call it before RustFS's data is replaced.
+func (s *Service) Close() {
+	s.readyMu.Lock()
+	defer s.readyMu.Unlock()
 	s.gen++
 	s.ready.Store(false)
+}
+
+func (s *Service) closeLocked() { s.Close() }
+
+func (s *Service) generation() uint64 {
+	s.readyMu.Lock()
+	defer s.readyMu.Unlock()
+	return s.gen
+}
+
+// setReadyFor sets ready only if the endpoint wasn't closed since gen.
+func (s *Service) setReadyFor(gen uint64, v bool) {
+	s.readyMu.Lock()
+	defer s.readyMu.Unlock()
+	if s.gen == gen {
+		s.ready.Store(v)
+	}
 }
 
 // SetReady sets ready by hand (tests of the endpoint).
@@ -468,6 +501,8 @@ func (s *Service) ensureUserLocked(ctx context.Context, a Account, apply bool) (
 		if s.Store.DB.QueryRowContext(ctx, `SELECT limit_bytes FROM s3_users WHERE user_id = ?`, a.ID).Scan(&row) == nil {
 			limit = row
 		}
+	} else if err := s.mayCreateLocked(ctx, root); err != nil {
+		return nil, err
 	} else if err := root.RemoveUser(ctx, s3.IAMUser(a.ID)); err != nil && !notFound(err) {
 		// A fresh IAM user: whatever had the name before (a removed
 		// account's leftovers) goes with its access keys first.
@@ -488,6 +523,40 @@ func (s *Service) ensureUserLocked(ctx context.Context, a Account, apply bool) (
 }
 
 func err2[T any](_ T, err error) error { return err }
+
+// ErrWaitingForAdmin: S3 storage has accounts HardlineOS has no records
+// of and waits for an administrator's decision; until then nobody gets a
+// new S3 account.
+var ErrWaitingForAdmin = errors.New("S3 storage waits for an administrator (Control Panel › S3 Storage) before anyone new can use it")
+
+// mayCreateLocked refuses a new account's IAM user while an
+// administrator's decision is waiting, or while hardyd has no S3 records
+// and RustFS has IAM users (the reconcile may not have seen them yet): a
+// first record would make the next pass delete everyone else's accounts
+// and keys and end the wait without an administrator (third review of
+// #63, M-A). Anything it can't check refuses.
+func (s *Service) mayCreateLocked(ctx context.Context, root *s3.Client) error {
+	if waiting, err := s.waitingLocked(ctx); err != nil || waiting {
+		return ErrWaitingForAdmin
+	}
+	empty, err := s.recordsEmptyLocked(ctx)
+	if err != nil {
+		return err
+	}
+	if !empty {
+		return nil
+	}
+	users, err := root.ListUsers(ctx)
+	if err != nil {
+		return err
+	}
+	for name := range users {
+		if _, ok := s3.ParseIAMUser(name); ok {
+			return ErrWaitingForAdmin
+		}
+	}
+	return nil
+}
 
 func notFound(err error) bool {
 	return s3.IsStatus(err, http.StatusNotFound) || s3.IsCode(err, "XMinioAdminNoSuchUser", "NoSuchUser", "XRustfsAdminNoSuchUser", "NoSuchServiceAccount") ||
@@ -633,6 +702,13 @@ func (s *Service) CreateBucket(ctx context.Context, uid int64, name string) erro
 	root, err := s.root(ctx)
 	if err != nil {
 		return err
+	}
+	if _, err := s.Store.User(ctx, uid); errors.Is(err, sql.ErrNoRows) {
+		// Their IAM user is made below: not while an administrator's
+		// decision waits (third review of #63, M-A).
+		if err := s.mayCreateLocked(ctx, root); err != nil {
+			return err
+		}
 	}
 	if err := root.CreateBucket(ctx, name); err != nil {
 		if s3.IsCode(err, "BucketAlreadyExists", "BucketAlreadyOwnedByYou") {
@@ -1114,12 +1190,10 @@ func (s *Service) Reconcile(ctx context.Context) (*ReconcileResult, error) {
 		return &ReconcileResult{}, nil
 	}
 	s.mu.Lock()
-	gen := s.gen
+	gen := s.generation()
 	res, inStep, err := s.reconcileLocked(ctx)
-	// Set under the lock, and only for the generation the pass began in.
-	if s.gen == gen {
-		s.ready.Store(err == nil && inStep)
-	}
+	// Only for the generation the pass began in.
+	s.setReadyFor(gen, err == nil && inStep)
 	att := s.attention
 	s.mu.Unlock()
 	switch {
@@ -1211,6 +1285,7 @@ func (s *Service) removeLocked(ctx context.Context, root *s3.Client, u *unknowns
 		_ = root.RemovePolicy(ctx, s3.PolicyName(id))
 		delete(s.applied, id)
 		res.RemovedUsers++
+		res.RemovedNames = append(res.RemovedNames, name)
 	}
 	for _, keys := range u.strays {
 		for _, k := range keys {
@@ -1270,23 +1345,40 @@ func (s *Service) reconcileLocked(ctx context.Context) (*ReconcileResult, bool, 
 		return nil, false, err
 	}
 	guard := s.guardLocked(ctx, root, users, rows)
-	if guard != nil || (len(rows) == 0 && u.any()) {
+	prev, aerr := s.attentionLocked(ctx)
+	// Only CleanUp or RestoreAccounts end a wait (third review of #63,
+	// M-A); an unreadable state counts as waiting.
+	waiting := aerr != nil || (prev != nil && prev.Waiting)
+	if guard != nil || (len(rows) == 0 && u.any()) || waiting {
 		// Not safe to delete: turn off instead and wait for an
 		// administrator; the endpoint stays closed.
 		s.disableLocked(ctx, root, users, u, res)
 		reason := fmt.Sprintf("RustFS has %d accounts and %d access keys HardlineOS has no records of.", len(u.users), countKeys(u.strays))
-		if guard != nil {
+		switch {
+		case guard != nil:
 			reason = guard.Error() + "."
-		} else if len(rows) == 0 {
+		case len(rows) == 0 && u.any():
 			reason = fmt.Sprintf("HardlineOS has no S3 records, but RustFS has %d accounts (a fresh install or a lost database?).", len(u.users))
+		case prev != nil && prev.Reason != "":
+			reason = prev.Reason
 		}
-		s.attention = &Attention{Waiting: u.any(), Reason: reason, Unknown: u.users, StrayKeys: countKeys(u.strays)}
+		unknown := u.users
+		if unknown == nil {
+			unknown = []string{}
+		}
+		att := &Attention{Waiting: u.any() || waiting, Reason: reason, Unknown: unknown, StrayKeys: countKeys(u.strays), CheckedAt: s.now().UTC(),
+			Restorable: []RestorableAccount{}}
+		if err := s.setAttentionLocked(ctx, att); err != nil {
+			res.Errors = append(res.Errors, "keeping the administrator's decision pending: "+err.Error())
+		}
 		if guard != nil {
 			return res, false, guard
 		}
 		return res, false, ErrNeedsAdmin
 	}
-	s.attention = nil
+	if prev != nil {
+		_ = s.setAttentionLocked(ctx, nil)
+	}
 	inStep := s.removeLocked(ctx, root, u, res) && u.listed
 	// Records of keys RustFS lost.
 	for _, r := range rows {
@@ -1395,6 +1487,92 @@ type Attention struct {
 	// CanRestore: hardyd has no S3 records and the manifest names
 	// accounts that exist here.
 	CanRestore bool `json:"canRestore"`
+	// PlanDigest identifies Restorable (its account ids and access
+	// keys); RestoreAccounts refuses when the plan changed since.
+	PlanDigest string `json:"planDigest"`
+	// CheckedAt is when the reconcile last looked.
+	CheckedAt time.Time `json:"checkedAt"`
+	// planAt is when Restorable was worked out.
+	planAt time.Time
+}
+
+func noAttention() Attention {
+	return Attention{Unknown: []string{}, Restorable: []RestorableAccount{}}
+}
+
+// SettingAttention keeps a pending administrator's decision.
+const SettingAttention = "s3.attention"
+
+// attentionLocked is the pending decision (read from the database once).
+func (s *Service) attentionLocked(ctx context.Context) (*Attention, error) {
+	if s.attLoaded {
+		return s.attention, nil
+	}
+	raw, err := s.Store.DB.GetSetting(ctx, SettingAttention)
+	switch {
+	case errors.Is(err, store.ErrNotFound) || (err == nil && raw == ""):
+		s.attention = nil
+	case err != nil:
+		return nil, err
+	default:
+		var a Attention
+		if err := json.Unmarshal([]byte(raw), &a); err != nil {
+			return nil, err
+		}
+		s.attention = &a
+	}
+	s.attLoaded = true
+	return s.attention, nil
+}
+
+// waitingLocked reports whether an administrator's decision is pending.
+func (s *Service) waitingLocked(ctx context.Context) (bool, error) {
+	a, err := s.attentionLocked(ctx)
+	if err != nil {
+		return true, err
+	}
+	return a != nil && a.Waiting, nil
+}
+
+// setAttentionLocked records (or with nil ends) a pending decision.
+func (s *Service) setAttentionLocked(ctx context.Context, a *Attention) error {
+	var err error
+	if a == nil {
+		err = s.Store.DB.SetSetting(ctx, SettingAttention, "")
+	} else {
+		b, _ := json.Marshal(a)
+		err = s.Store.DB.SetSetting(ctx, SettingAttention, string(b))
+	}
+	s.attention, s.attLoaded = a, true
+	nv := noAttention()
+	if a != nil {
+		nv = *a
+		if nv.Unknown == nil {
+			nv.Unknown = []string{}
+		}
+		nv.Restorable = []RestorableAccount{}
+		if v := s.attView.Load(); v != nil && a.Waiting {
+			// Keep a recent restore plan; the rest is the reconcile's.
+			nv.Restorable, nv.CanRestore, nv.PlanDigest, nv.planAt = v.Restorable, v.CanRestore, v.PlanDigest, v.planAt
+		}
+	}
+	s.attView.Store(&nv)
+	return err
+}
+
+// planDigest identifies a restore plan: its sorted account ids and
+// access keys.
+func planDigest(plan []restorePlan) string {
+	var lines []string
+	for _, p := range plan {
+		lines = append(lines, fmt.Sprintf("%d:", p.view.UserID))
+		for _, k := range p.keys {
+			lines = append(lines, fmt.Sprintf("%d:%s", p.view.UserID, k.AccessKey))
+		}
+	}
+	sort.Strings(lines)
+	h := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return hex.EncodeToString(h[:])
 }
 
 // RestorableAccount is one account RestoreAccounts would bring back.
@@ -1410,13 +1588,65 @@ const (
 	ConfirmRestore = "restore S3 accounts and keys from this storage"
 )
 
-// Attention reads what waits for an administrator now (computed afresh).
+// Attention is what waits for an administrator: what the last reconcile
+// left (not RustFS asked afresh), and, while it waits with no S3 records
+// here, what can be restored (worked out at most every 30 seconds). While
+// a pass or a change holds the lock, the last answer is served.
 func (s *Service) Attention(ctx context.Context) (*Attention, error) {
+	empty := func() *Attention { a := noAttention(); return &a }
 	if !s.On(ctx) {
-		return &Attention{Unknown: []string{}, Restorable: []RestorableAccount{}}, nil
+		return empty(), nil
 	}
-	s.mu.Lock()
+	if !s.mu.TryLock() {
+		if v := s.attView.Load(); v != nil {
+			c := *v
+			return &c, nil
+		}
+		// Not read yet since hardyd started: wait for the lock once.
+		s.mu.Lock()
+	}
 	defer s.mu.Unlock()
+	att, err := s.attentionLocked(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if att == nil {
+		s.attView.Store(empty())
+		return empty(), nil
+	}
+	out := *att
+	if out.Unknown == nil {
+		out.Unknown = []string{}
+	}
+	out.Restorable, out.CanRestore, out.PlanDigest = []RestorableAccount{}, false, ""
+	if !att.Waiting {
+		s.attView.Store(&out)
+		return &out, nil
+	}
+	if v := s.attView.Load(); v != nil && s.now().Sub(v.planAt) < 30*time.Second {
+		out.Restorable, out.CanRestore, out.PlanDigest, out.planAt = v.Restorable, v.CanRestore, v.PlanDigest, v.planAt
+		s.attView.Store(&out)
+		return &out, nil
+	}
+	out.planAt = s.now()
+	if empty, err := s.recordsEmptyLocked(ctx); err == nil && empty && len(att.Unknown) > 0 {
+		plan, err := s.planLocked(ctx)
+		if err == nil {
+			for _, p := range plan {
+				out.Restorable = append(out.Restorable, p.view)
+			}
+			out.CanRestore = len(plan) > 0
+			out.PlanDigest = planDigest(plan)
+		} else {
+			out.Reason = strings.TrimSpace(out.Reason + " The dataset's record of accounts can't be read: " + err.Error())
+		}
+	}
+	s.attView.Store(&out)
+	return &out, nil
+}
+
+// planLocked works out the restore plan against RustFS now.
+func (s *Service) planLocked(ctx context.Context) ([]restorePlan, error) {
 	root, err := s.root(ctx)
 	if err != nil {
 		return nil, err
@@ -1425,32 +1655,7 @@ func (s *Service) Attention(ctx context.Context) (*Attention, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.Store.Users(ctx)
-	if err != nil {
-		return nil, err
-	}
-	u, err := s.unknownsLocked(ctx, root, users, rows)
-	if err != nil {
-		return nil, err
-	}
-	out := &Attention{Unknown: u.users, StrayKeys: countKeys(u.strays), Restorable: []RestorableAccount{}}
-	if out.Unknown == nil {
-		out.Unknown = []string{}
-	}
-	if s.attention != nil {
-		out.Waiting, out.Reason = s.attention.Waiting, s.attention.Reason
-	}
-	if empty, err := s.recordsEmptyLocked(ctx); err == nil && empty && len(u.users) > 0 {
-		if plan, err := s.restorePlanLocked(ctx, root, users); err == nil {
-			for _, p := range plan {
-				out.Restorable = append(out.Restorable, p.view)
-			}
-			out.CanRestore = len(plan) > 0
-		} else {
-			out.Reason = strings.TrimSpace(out.Reason + " The dataset's record of accounts can't be read: " + err.Error())
-		}
-	}
-	return out, nil
+	return s.restorePlanLocked(ctx, root, users)
 }
 
 // recordsEmptyLocked: hardyd has no S3 accounts and no access keys at all.
@@ -1520,9 +1725,12 @@ func (s *Service) restorePlanLocked(ctx context.Context, root *s3.Client, users 
 // access keys), its limit, and the access keys the manifest lists for it,
 // turned on again. Everything else stays off until CleanUp or the next
 // safe reconcile removes it. Returns what was restored.
-func (s *Service) RestoreAccounts(ctx context.Context, confirm string) ([]RestorableAccount, error) {
+func (s *Service) RestoreAccounts(ctx context.Context, confirm, digest string) ([]RestorableAccount, error) {
 	if strings.TrimSpace(confirm) != ConfirmRestore {
 		return nil, s3.Invalid("type %q to confirm", ConfirmRestore)
+	}
+	if digest == "" {
+		return nil, s3.Invalid("look at what will be restored first (Control Panel › S3 Storage)")
 	}
 	if !s.On(ctx) {
 		return nil, ErrOff
@@ -1547,6 +1755,13 @@ func (s *Service) RestoreAccounts(ctx context.Context, confirm string) ([]Restor
 	plan, err := s.restorePlanLocked(ctx, root, users)
 	if err != nil {
 		return nil, err
+	}
+	// Exactly what the administrator was shown (third review of #63, L-1).
+	if planDigest(plan) != digest {
+		return nil, s3.Invalid("what can be restored changed since you looked; look again and confirm what's listed now")
+	}
+	if len(plan) == 0 {
+		return nil, s3.Invalid("the storage's record names no account that can be restored here")
 	}
 	out := []RestorableAccount{}
 	var errs []error
@@ -1575,6 +1790,10 @@ func (s *Service) RestoreAccounts(ctx context.Context, confirm string) ([]Restor
 		}
 		delete(s.applied, p.view.UserID)
 		out = append(out, p.view)
+	}
+	// The administrator decided: the next pass removes what's left.
+	if err := s.setAttentionLocked(ctx, nil); err != nil {
+		errs = append(errs, err)
 	}
 	return out, errors.Join(errs...)
 }
@@ -1617,7 +1836,12 @@ func (s *Service) CleanUp(ctx context.Context, confirm string) (*ReconcileResult
 	}
 	res := &ReconcileResult{}
 	s.removeLocked(ctx, root, u, res)
-	s.attention = nil
+	if len(res.Errors) == 0 {
+		// The administrator decided; a failed removal keeps the wait.
+		if err := s.setAttentionLocked(ctx, nil); err != nil {
+			return res, err
+		}
+	}
 	return res, nil
 }
 
@@ -1632,9 +1856,11 @@ type ReconcileResult struct {
 	Owned int `json:"owned"`
 	// DisabledUsers and DisabledKeys were turned off rather than removed
 	// (not safe to remove on its own; an administrator decides).
-	DisabledUsers int      `json:"disabledUsers"`
-	DisabledKeys  int      `json:"disabledKeys"`
-	Errors        []string `json:"errors"`
+	DisabledUsers int `json:"disabledUsers"`
+	DisabledKeys  int `json:"disabledKeys"`
+	// RemovedNames are the IAM users removed (for the audit).
+	RemovedNames []string `json:"removedNames,omitempty"`
+	Errors       []string `json:"errors"`
 }
 
 // Changed reports whether anything was changed.

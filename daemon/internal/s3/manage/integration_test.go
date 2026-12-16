@@ -403,6 +403,26 @@ func TestRustFSIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "second key works", func() error { return g.list(ak2, "alice-photos") })
+	// A key turned off (what a reconcile does to keys it doesn't know)
+	// is refused while its IAM user stays enabled, and works again when
+	// turned on (third review of #63, L-6).
+	rc := g.svc.client(mustRoot(t, g))
+	if err := rc.SetServiceAccountStatus(ctx, k2.AccessKey, false); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a turned-off key is refused", func() error {
+		if err := g.list(ak2, "alice-photos"); !denied(err) {
+			return fmt.Errorf("still works: %v", err)
+		}
+		return nil
+	})
+	if err := g.list(ak, "alice-photos"); err != nil {
+		t.Fatalf("the parent's other key stopped: %v", err)
+	}
+	if err := rc.SetServiceAccountStatus(ctx, k2.AccessKey, true); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the key turned on again works", func() error { return g.list(ak2, "alice-photos") })
 	if _, err := g.svc.RevokeKey(ctx, bob, k2.AccessKey); !errors.Is(err, ErrNoKey) {
 		t.Fatalf("bob revoked alice's key: %v", err)
 	}
@@ -717,7 +737,7 @@ func restoreTest(t *testing.T, g *rig, ak s3.Creds) {
 	if err != nil || !att.CanRestore || len(att.Restorable) < 2 {
 		t.Fatalf("attention: %+v %v", att, err)
 	}
-	if _, err := g.svc.RestoreAccounts(ctx, ConfirmRestore); err != nil {
+	if _, err := g.svc.RestoreAccounts(ctx, ConfirmRestore, att.PlanDigest); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.svc.Reconcile(ctx); err != nil || !g.svc.Ready() {

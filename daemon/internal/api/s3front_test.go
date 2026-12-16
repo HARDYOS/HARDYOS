@@ -481,3 +481,38 @@ func TestS3AutoResumeBacksOff(t *testing.T) {
 		t.Fatalf("wait %v", w)
 	}
 }
+
+// Third review of #63, L-4: the per-network limiter is for requests from
+// outside only; at home, refused signatures from many devices on one /24
+// don't block the others.
+func TestS3FrontNetworkLimitPublicOnly(t *testing.T) {
+	s, _ := newS3FrontServer(t, 403, `<?xml version="1.0"?><Error><Code>SignatureDoesNotMatch</Code><Message>no</Message></Error>`)
+	s.inside.lanFor = func() []netip.Prefix { return []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")} }
+	s.inside.at = time.Time{}
+	// 20 home devices, each just under its own limit: 20x99 refusals,
+	// more than the network limit would allow.
+	for d := 2; d < 22; d++ {
+		for i := 0; i < s3FailsHome-1; i++ {
+			r := s3Req("GET", "/bucket/key", sigHeader)
+			r.Host = "nas.home.example.net:44700"
+			r.RemoteAddr = fmt.Sprintf("192.168.1.%d:4000", d)
+			w := httptest.NewRecorder()
+			s.serveS3Front(w, r, false)
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("device %d try %d: %d %s", d, i, w.Code, w.Body.String())
+			}
+		}
+	}
+	// From outside, rotating addresses in one /24 is blocked as a network.
+	blocked := false
+	for i := 0; i < s3FailsPublic*10+5 && !blocked; i++ {
+		r := s3Req("GET", "/bucket/key", sigHeader)
+		r.RemoteAddr = fmt.Sprintf("198.51.100.%d:4000", 1+i%200)
+		w := httptest.NewRecorder()
+		s.serveS3Front(w, r, true)
+		blocked = w.Code == http.StatusServiceUnavailable
+	}
+	if !blocked {
+		t.Fatal("rotating addresses from outside weren't blocked")
+	}
+}

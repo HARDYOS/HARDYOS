@@ -394,6 +394,12 @@ func (r *Root) Apply(ctx context.Context, a ApplyArgs) (*Status, error) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.held() && r.heldReason() == HeldRestoreFailed {
+		// Half-written data from a failed restore is never started: only
+		// a rollback or another restore replaces it (third review of #63,
+		// L-3).
+		return nil, invalid("a restore of S3 storage stopped half way and its data couldn't be put back: roll back to the hardyos-before-restore snapshot, or restore again, first")
+	}
 	if err := r.apply(ctx, a); err != nil {
 		return nil, err
 	}

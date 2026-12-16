@@ -222,6 +222,13 @@ func TestRootRestoreDataFailure(t *testing.T) {
 		if got := r.heldReason(); got != want {
 			t.Fatalf("rollback ok %v: held %q", rollbackOK, got)
 		}
+		if !rollbackOK {
+			// Never started on the half-written data (third review of
+			// #63, L-3); a rollback replaces it first.
+			if _, err := r.Apply(context.Background(), goodArgs()); err == nil || !strings.Contains(err.Error(), "half way") {
+				t.Fatalf("applied over a failed restore: %v", err)
+			}
+		}
 		lines := strings.Join(f.Lines(), "\n")
 		if strings.Contains(lines, "systemctl start") || strings.Contains(lines, "systemctl restart") {
 			t.Fatalf("started:\n%s", lines)

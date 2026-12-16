@@ -267,7 +267,12 @@ function People({ defaultLimit }: { defaultLimit: number }) {
 /** Accounts and keys RustFS has that HardlineOS has no records of: turned off until an administrator decides (restore or remove). */
 function AccountsAttention() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["s3", "attention"], queryFn: () => unwrap(api.GET("/s3/attention")), refetchInterval: 30_000 });
+  // Polled only while a decision waits (the server answers from its last pass).
+  const q = useQuery({
+    queryKey: ["s3", "attention"],
+    queryFn: () => unwrap(api.GET("/s3/attention")),
+    refetchInterval: (query) => (query.state.data?.waiting ? 30_000 : false),
+  });
   const [ask, setAsk] = useState<"restore" | "cleanup" | null>(null);
   if (!q.data || (!q.data.waiting && q.data.unknown.length === 0 && q.data.strayKeys === 0)) return null;
   const a = q.data;
@@ -313,7 +318,9 @@ function AccountsAttention() {
           typeToConfirm="restore S3 accounts and keys from this storage"
           onClose={() => setAsk(null)}
           onConfirm={async () => {
-            await unwrap(api.POST("/s3/accounts/restore", { body: { confirm: "restore S3 accounts and keys from this storage" } }));
+            await unwrap(
+              api.POST("/s3/accounts/restore", { body: { confirm: "restore S3 accounts and keys from this storage", planDigest: a.planDigest } }),
+            );
             toast("success", "S3 accounts restored");
             await done();
           }}
@@ -335,6 +342,11 @@ function AccountsAttention() {
           }}
         >
           Every account and access key in RustFS that HardlineOS has no record of is deleted. Buckets and objects stay.
+          {a.canRestore && (
+            <Alert tone="warn">
+              This includes accounts that could be restored ({a.restorable.map((r) => r.username).join(", ")}). Their access keys are deleted for good.
+            </Alert>
+          )}
         </ConfirmDialog>
       )}
     </Card>

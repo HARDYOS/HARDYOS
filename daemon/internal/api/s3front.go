@@ -58,8 +58,8 @@ type s3Front struct {
 
 	proxy *httputil.ReverseProxy
 	lim   *s3Limiter
-	// agg counts the same per network (IPv6 /48, IPv4 /24): rotating
-	// addresses within one doesn't escape a block.
+	// agg counts the same per network (IPv6 /48, IPv4 /24) for requests
+	// from outside: rotating addresses within one doesn't escape a block.
 	agg *s3Limiter
 }
 
@@ -244,10 +244,14 @@ func (s *Server) serveS3Front(w http.ResponseWriter, r *http.Request, public boo
 		s3ErrorXML(w, http.StatusServiceUnavailable, "SlowDown", "too many requests or refused signatures from this address; try again later")
 		return
 	}
-	if ok, wait := f.agg.allow(ip, public); !ok {
-		h.Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
-		s3ErrorXML(w, http.StatusServiceUnavailable, "SlowDown", "too many requests or refused signatures from this network; try again later")
-		return
+	// Per network only from outside: at home every device shares one
+	// /24 (third review of #63, L-4).
+	if public {
+		if ok, wait := f.agg.allow(ip, public); !ok {
+			h.Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
+			s3ErrorXML(w, http.StatusServiceUnavailable, "SlowDown", "too many requests or refused signatures from this network; try again later")
+			return
+		}
 	}
 	if !f.lim.enter(ip) {
 		h.Set("Retry-After", "1")
@@ -381,7 +385,9 @@ func (f *s3Front) modify(res *http.Response) error {
 	res.Header.Del("Content-Length")
 	if s3RefusedSignature(b) {
 		f.lim.fail(info.ip, info.public)
-		f.agg.fail(info.ip, info.public)
+		if info.public {
+			f.agg.fail(info.ip, info.public)
+		}
 	}
 	return nil
 }

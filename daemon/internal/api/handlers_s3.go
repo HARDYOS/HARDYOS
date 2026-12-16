@@ -81,6 +81,8 @@ type s3Params struct {
 	Limit    int64          `json:"limit,omitempty"`
 	Settings *S3Settings    `json:"settings,omitempty"`
 	Pool     string         `json:"pool,omitempty"`
+	// Digest is the restore plan the administrator was shown.
+	Digest string `json:"digest,omitempty"`
 }
 
 // s3State is the API's S3 runtime: uploads in progress and the endpoint.
@@ -328,6 +330,17 @@ func (s *Server) s3Host() string {
 	return strings.ToLower(h)
 }
 
+// s3NotHalfRestored refuses to start RustFS on data a failed restore
+// left half written (third review of #63, L-3): only a rollback or
+// another restore replaces it. Root refuses too.
+func (s *Server) s3NotHalfRestored(ctx context.Context) error {
+	st, err := s.s3.Status(ctx)
+	if err == nil && st.Held && st.HeldReason == s3.HeldRestoreFailed {
+		return s3.Invalid("a restore of S3 storage stopped half way and its data couldn't be put back: roll back to the hardyos-before-restore snapshot, or restore again, first")
+	}
+	return nil
+}
+
 // s3Kick asks RunS3 for a pass now.
 func (s *Server) s3Kick() {
 	select {
@@ -410,6 +423,9 @@ func (s *Server) registerS3Jobs(m *jobs.Manager) {
 			}
 		}
 		st.Enabled, st.Pool = true, p.Pool
+		if err := s.s3NotHalfRestored(ctx); err != nil {
+			return nil, err
+		}
 		return s.s3.Apply(ctx, st)
 	}))
 	kind(JobKindS3Disable, true, same(func(ctx context.Context, p s3Params) (any, error) {
@@ -435,6 +451,9 @@ func (s *Server) registerS3Jobs(m *jobs.Manager) {
 				return nil, err
 			}
 			return nil, s.s3.Store.SaveSettings(ctx, st)
+		}
+		if err := s.s3NotHalfRestored(ctx); err != nil {
+			return nil, err
 		}
 		out, err := s.s3.Apply(ctx, st)
 		if err == nil {
@@ -495,6 +514,10 @@ func (s *Server) registerS3Jobs(m *jobs.Manager) {
 	}))
 	kind(JobKindS3CleanUp, true, same(func(ctx context.Context, p s3Params) (any, error) {
 		res, err := s.s3.CleanUp(ctx, p.Confirm)
+		if res != nil && (res.RemovedUsers > 0 || res.RemovedKeys > 0) {
+			s.recordSystem(ctx, "s3.accounts.cleaned", "s3", fmt.Sprintf("removed the IAM users %s and %d stray access keys HardlineOS had no records of",
+				strings.Join(res.RemovedNames, ", "), res.RemovedKeys))
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -502,11 +525,15 @@ func (s *Server) registerS3Jobs(m *jobs.Manager) {
 		return res, nil
 	}))
 	kind(JobKindS3Restore, true, same(func(ctx context.Context, p s3Params) (any, error) {
-		got, err := s.s3.RestoreAccounts(ctx, p.Confirm)
-		if got != nil {
+		got, err := s.s3.RestoreAccounts(ctx, p.Confirm, p.Digest)
+		if len(got) > 0 {
 			names := make([]string, 0, len(got))
 			for _, a := range got {
-				names = append(names, fmt.Sprintf("%s (%d access keys)", a.Username, len(a.Keys)))
+				keys := "no access keys"
+				if len(a.Keys) > 0 {
+					keys = "access keys " + strings.Join(a.Keys, ", ")
+				}
+				names = append(names, fmt.Sprintf("%s (%s)", a.Username, keys))
 			}
 			s.recordSystem(ctx, "s3.accounts.restored", "s3", "restored from the storage's record: "+strings.Join(names, ", "))
 		}
@@ -526,6 +553,8 @@ func (s *Server) registerS3Jobs(m *jobs.Manager) {
 	}))
 	kind(JobKindS3Rollback, true, same(func(ctx context.Context, p s3Params) (any, error) {
 		var out map[string]string
+		// Closed before the data is replaced (third review of #63, L-6).
+		s.s3.Close()
 		s.dropS3Uploads(0)
 		if err := s.cfg.Priv.Call(ctx, s3.OpRollback, s3.SnapshotArgs{Name: p.Name, Confirm: p.Confirm}, &out); err != nil {
 			return nil, err
@@ -594,6 +623,8 @@ func (s *Server) writeS3Error(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalid", err.Error())
 	case errors.Is(err, manage.ErrOff):
 		writeError(w, http.StatusConflict, "off", err.Error())
+	case errors.Is(err, manage.ErrWaitingForAdmin):
+		writeError(w, http.StatusServiceUnavailable, "waiting_for_admin", err.Error())
 	case errors.Is(err, manage.ErrNoBucket), errors.Is(err, manage.ErrNoKey), errors.Is(err, sql.ErrNoRows):
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, manage.ErrNotAllowed):
@@ -893,15 +924,22 @@ func (s *Server) handleS3CleanUp(w http.ResponseWriter, r *http.Request, u *auth
 	}
 }
 
+// S3RestoreAccountsRequest confirms restoring accounts: the typed phrase
+// and the plan the administrator was shown (S3Attention.planDigest).
+type S3RestoreAccountsRequest struct {
+	Confirm    string `json:"confirm"`
+	PlanDigest string `json:"planDigest"`
+}
+
 // handleS3RestoreAccounts restores S3 accounts and access keys from the
 // storage's own record onto a server with no S3 records ("restore S3
-// accounts and keys" typed).
+// accounts and keys from this storage" typed, and the plan's digest).
 func (s *Server) handleS3RestoreAccounts(w http.ResponseWriter, r *http.Request, u *auth.User) {
-	var req ConfirmRequest
+	var req S3RestoreAccountsRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if out, ok := s.runS3Job(w, r, u, JobKindS3Restore, "Restore S3 accounts and access keys from the storage", "s3", s3Params{Confirm: req.Confirm}); ok {
+	if out, ok := s.runS3Job(w, r, u, JobKindS3Restore, "Restore S3 accounts and access keys from the storage", "s3", s3Params{Confirm: req.Confirm, Digest: req.PlanDigest}); ok {
 		writeJSON(w, http.StatusOK, out)
 	}
 }

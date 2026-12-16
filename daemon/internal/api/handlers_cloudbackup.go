@@ -515,6 +515,12 @@ func (s *Server) handleCloudRestore(w http.ResponseWriter, r *http.Request, u *a
 		writeError(w, http.StatusBadRequest, "invalid", "choose how to restore")
 		return
 	}
+	if s.s3 != nil && strings.TrimSpace(req.Confirm) == "s3" {
+		// Restoring S3 storage (only its item takes "s3"): the endpoint
+		// closes before the data is replaced and opens again once the
+		// reconcile has checked it (third review of #63, L-6).
+		s.s3.Close()
+	}
 	p := cloudbackups.RestoreParams{RestoreArgs: cloudbackup.RestoreArgs{Target: req.Target, Snapshot: req.Snapshot, Paths: req.Paths,
 		Mode: req.Mode, Folder: req.Folder, Confirm: req.Confirm, Mail: req.Mail}}
 	s.submit(w, r, u, cloudbackups.JobRestore, "Restore from backup", p, "backup.restore."+req.Mode, req.Target+"/"+req.Snapshot+describeMailRestore(req.Mail), nil)

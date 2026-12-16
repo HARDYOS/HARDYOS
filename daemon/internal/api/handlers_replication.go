@@ -355,6 +355,11 @@ func (s *Server) handleReplicationRestore(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "confirm_required", "confirm the restore: it copies the replica back onto this server")
 		return
 	}
+	if req.Kind == replica.KindS3 && s.s3 != nil {
+		// The endpoint closes before S3 storage's data is replaced (third
+		// review of #63, L-6).
+		s.s3.Close()
+	}
 	p := replication.RestoreParams{Target: t.ID, Kind: req.Kind, ID: req.ID, Snapshot: req.Snapshot, Pool: req.Pool, NewID: req.NewID, Name: strings.TrimSpace(req.Name), Mail: req.Mail, Confirm: req.ConfirmName}
 	s.submit(w, r, u, replication.JobRestore, "Restore "+req.ID+" from "+t.Name, p, "replication.restore", t.Name+" "+req.Kind+"/"+req.ID+"@"+req.Snapshot+describeMailRestore(req.Mail), nil)
 }
