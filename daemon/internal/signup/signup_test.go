@@ -282,12 +282,15 @@ func (d *fakeDir) Create(_ context.Context, u, _, pw string) (string, error) {
 	return g, nil
 }
 
-func (d *fakeDir) SetEnabled(_ context.Context, u string, on bool) error {
+func (d *fakeDir) SetEnabled(_ context.Context, u, guid string, on bool) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	a, ok := d.accounts[strings.ToLower(u)]
 	if !ok {
 		return errors.New("no such user")
+	}
+	if !strings.EqualFold(a.GUID, guid) {
+		return errors.New("replaced")
 	}
 	a.Enabled = on
 	return nil
@@ -560,6 +563,13 @@ func TestProvisionDomainNeverAdopts(t *testing.T) {
 	if n != 0 {
 		t.Error("requirement written for someone else's account")
 	}
+	// A crash just now ("running" since this second) and an account that
+	// appeared in the same second: still not adopted without its GUID.
+	_ = s.saveSteps(ctx, r.ID, []Step{{Name: StepAccount, Status: StepRunning, At: s.now()}}, false)
+	dir.accounts["alice"] = &DomainAccount{Exists: true, GUID: "fresh-other", Enabled: true, PwdLastSet: 6}
+	if res, err := p.Run(ctx, r.ID); err == nil || res.Request.AccountRef() != "" || !dir.accounts["alice"].Enabled {
+		t.Fatalf("recent account adopted: %+v %v", res.Request.Steps, err)
+	}
 	// With its own recorded objectGUID a retry carries on.
 	delete(dir.accounts, "alice")
 	if res, err := p.Run(ctx, r.ID); err != nil || res.Request.AccountRef() == "" || dir.accounts["alice"].Enabled {
@@ -567,9 +577,40 @@ func TestProvisionDomainNeverAdopts(t *testing.T) {
 	}
 	ref := strings.ToLower(dir.accounts["alice"].GUID)
 	// A later run finds it by its objectGUID; one replaced under the name
-	// isn't it.
+	// (another GUID) isn't it and is left alone.
 	if res, err := p.Run(ctx, r.ID); err != nil || res.Request.AccountRef() != ref {
 		t.Fatalf("rerun = %v", err)
+	}
+	dir.accounts["alice"] = &DomainAccount{Exists: true, GUID: "replacement", Enabled: true, PwdLastSet: 9}
+	_ = s.saveSteps(ctx, r.ID, nil, false)
+	if res, err := p.Run(ctx, r.ID); err == nil || stepStatus(res.Request)[StepAccount] != StepFailed || !dir.accounts["alice"].Enabled {
+		t.Fatalf("replacement = %+v %v", res.Request.Steps, err)
+	}
+}
+
+// An approval whose account never got made doesn't keep the hash past the
+// claim time; a rename can't strand an account made with the request's
+// hash.
+func TestApprovedHashAndRename(t *testing.T) {
+	s, c := newStore(t)
+	ctx := context.Background()
+	users := &auth.Users{DB: s.DB}
+	r, _ := s.Create(ctx, newReq("alice", "a"))
+	_, _ = s.Approve(ctx, r.ID, Decision{Username: "alice", Source: SourceLocal, Principal: "alice"})
+	if _, err := users.CreateHashed(ctx, auth.NewUser{Username: "alice", Role: auth.RoleUser}, testHash); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Rename(ctx, r.ID, "alicia", "alicia"); err == nil {
+		t.Fatal("renamed away from the request's own account")
+	}
+	b, _ := s.Create(ctx, newReq("bob", "b"))
+	_, _ = s.Approve(ctx, b.ID, Decision{Username: "bob", Source: SourceLocal, Principal: "bob"})
+	c.t = c.t.Add(ClaimTTL + time.Hour)
+	if _, err := s.Tidy(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := s.passwordHash(ctx, b.ID); h != "" {
+		t.Fatal("an approval without an account kept the hash")
 	}
 }
 

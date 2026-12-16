@@ -449,8 +449,10 @@ func (s *Server) handleDomainUserEnable(w http.ResponseWriter, r *http.Request, 
 	}
 	name := r.PathValue("username")
 	var out domain.User
-	s.domainCall(w, r, u, priv.OpDomainUserEnable, "domain.user.enabled", name,
-		priv.DomainUserEnableArgs{Username: name, Enabled: req.Enabled}, &out, http.StatusOK)
+	if s.domainCall(w, r, u, priv.OpDomainUserEnable, "domain.user.enabled", name,
+		priv.DomainUserEnableArgs{Username: name, Enabled: req.Enabled}, &out, http.StatusOK) {
+		s.dropSignupClaim(r.Context(), name)
+	}
 }
 
 func (s *Server) handleDomainUserDelete(w http.ResponseWriter, r *http.Request, u *auth.User) {

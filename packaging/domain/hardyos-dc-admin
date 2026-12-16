@@ -287,8 +287,17 @@ class Directory:
             self.db.modify(msg)
         return self._user_json(self._user(a["username"]))
 
+    def _expect_guid(self, m, a):
+        """With objectGuid given, the account must be that directory object
+        (an account request's, decision 591): a name now held by another
+        object is refused, never changed."""
+        want = (a.get("objectGuid") or "").lower()
+        if want and guid_of(m) != want:
+            raise Fail("%s isn't the expected account any more (it was replaced)" % a["username"])
+
     def user_password(self, a):
         m = self._user(a["username"])
+        self._expect_guid(m, a)
         try:
             self.db.setpassword(
                 "(distinguishedName=%s)" % ldb.binary_encode(str(m.dn)), a["password"],
@@ -309,6 +318,7 @@ class Directory:
 
     def user_enable(self, a):
         m = self._user(a["username"])
+        self._expect_guid(m, a)
         if a.get("enabled"):
             self.db.enable_account("(distinguishedName=%s)" % ldb.binary_encode(str(m.dn)))
             self._unlock(m)

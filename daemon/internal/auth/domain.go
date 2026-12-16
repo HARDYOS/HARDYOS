@@ -336,6 +336,12 @@ func (s *SignIn) Authenticate(ctx context.Context, typed, pw string) (*User, err
 // account may be turned off in the domain (it is until its first second
 // factor), but nothing else may be wrong with it.
 func (s *SignIn) claimedSignIn(ctx context.Context, info *DomainInfo, name string) (*User, error) {
+	if s.Anchor == nil {
+		// Without a recorded anchor the account's two-factor requirement
+		// (kept by objectGUID) couldn't follow it: fail closed.
+		s.log().Warn("domain sign-in: an account request's first sign-in needs the sign-in provider's identity records", "user", name)
+		return nil, ErrDomainUnavailable
+	}
 	ctx, cancel := context.WithTimeout(ctx, domainCheckTimeout)
 	defer cancel()
 	a, err := s.Domain.Account(ctx, name)

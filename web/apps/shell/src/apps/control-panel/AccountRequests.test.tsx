@@ -38,6 +38,7 @@ describe("account requests", () => {
   it("spots powerful groups", () => {
     expect(isPrivilegedGroup("Domain Admins")).toBe(true);
     expect(isPrivilegedGroup("Backup Operators")).toBe(true);
+    expect(isPrivilegedGroup("Cloneable Domain Controllers")).toBe(true);
     expect(isPrivilegedGroup("Family")).toBe(false);
   });
 

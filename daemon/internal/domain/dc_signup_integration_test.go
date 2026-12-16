@@ -29,8 +29,8 @@ func (d signupDirectory) Lookup(ctx context.Context, name string) (*signup.Domai
 	return &signup.DomainAccount{Exists: true, GUID: strings.ToLower(g.ObjectGUID), Enabled: g.Enabled, PwdLastSet: g.PwdLastSet}, nil
 }
 
-func (d signupDirectory) SetEnabled(ctx context.Context, name string, on bool) error {
-	_, err := d.m.SetUserEnabled(ctx, name, on)
+func (d signupDirectory) SetEnabled(ctx context.Context, name, guid string, on bool) error {
+	_, err := d.m.SetUserEnabledGUID(ctx, name, on, guid)
 	return err
 }
 
@@ -96,10 +96,14 @@ func signupIntegration(t *testing.T, m *Manager, c *Config) {
 	}
 	// What hardyd does: the first sign-in sets the password, the first
 	// second factor turns the account on.
-	if _, err := m.ResetPassword(ctx, PasswordReset{Username: claim.Account, Password: pw}); err != nil {
+	// Bound to the object: another GUID is refused and changes nothing.
+	if _, err := m.ResetPassword(ctx, PasswordReset{Username: claim.Account, Password: pw, ObjectGUID: "00000000-0000-0000-0000-000000000001"}); err == nil {
+		t.Fatal("password set on a name held by another object")
+	}
+	if _, err := m.ResetPassword(ctx, PasswordReset{Username: claim.Account, Password: pw, ObjectGUID: claim.GUID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.SetUserEnabled(ctx, claim.Account, true); err != nil {
+	if _, err := m.SetUserEnabledGUID(ctx, claim.Account, true, claim.GUID); err != nil {
 		t.Fatal(err)
 	}
 	if err := k.CheckPassword(ctx, info, "emma.s", pw); err != nil {

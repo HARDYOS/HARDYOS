@@ -23,6 +23,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/signup"
 	"github.com/hardyos/hardyos/daemon/internal/smb"
 	"github.com/hardyos/hardyos/daemon/internal/store"
+	"github.com/hardyos/hardyos/daemon/internal/updates"
 )
 
 // signupEnv is a server whose sign-in page offers "Request an account",
@@ -74,7 +75,9 @@ func newSignupEnv(t *testing.T, withDomain bool) *signupEnv {
 	priv.RegisterBuiltins(ps)
 	dc := &signinDC{provisioned: true, reachable: true, accounts: map[string]*domain.UserGroups{}, passwords: map[string]string{},
 		adminsSID: signinAdminsSID, groups: []domain.Group{{Name: "Family", SID: signinDomainSID + "-1104", Members: []string{}},
-			{Name: "Domain Admins", SID: signinDomainSID + "-512", Members: []string{}}}}
+			{Name: "Domain Admins", SID: signinDomainSID + "-512", Members: []string{"Helpers"}},
+			{Name: "Helpers", SID: signinDomainSID + "-1110", Members: []string{}},
+			{Name: "Odd Name", SID: signinDomainSID + "-516", Members: []string{}}}}
 	homes := &signupHomesFake{quotas: map[string]*uint64{}}
 	if withDomain {
 		dc.register(ps)
@@ -89,8 +92,9 @@ func newSignupEnv(t *testing.T, withDomain bool) *signupEnv {
 		t.Fatal(err)
 	}
 	center := &notify.Center{DB: db, Events: broker}
+	upd := &updates.Service{Priv: pc, Jobs: m, DB: db, Dir: t.TempDir(), Notify: center}
 	s := New(Config{DB: db, Jobs: m, Events: broker, Priv: pc, Insecure: true, Kerberos: dc, DomainInfoTTL: time.Millisecond,
-		Notify: center, TrustedProxies: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}})
+		Notify: center, Updates: upd, TrustedProxies: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}})
 	s.inside.lanFor = func() []netip.Prefix { return []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")} }
 	s.inside.routerFor = func() (netip.Addr, string) { return netip.MustParseAddr("192.168.1.1"), testRouterMAC }
 	s.signup.minFill = 0
@@ -159,8 +163,12 @@ func registerSignupDCOps(ps *priv.Server, dc *signinDC, homes *signupHomesFake) 
 		}
 		dc.mu.Lock()
 		defer dc.mu.Unlock()
-		if _, ok := dc.accounts[strings.ToLower(a.Username)]; !ok {
+		g, ok := dc.accounts[strings.ToLower(a.Username)]
+		if !ok {
 			return nil, priv.Errorf(priv.CodeBadArgs, "no such user")
+		}
+		if a.ObjectGUID != "" && !strings.EqualFold(a.ObjectGUID, g.ObjectGUID) {
+			return nil, priv.Errorf(priv.CodeBadArgs, "%s isn't the expected account any more", a.Username)
 		}
 		dc.passwords[strings.ToLower(a.Username)] = a.Password
 		dc.accounts[strings.ToLower(a.Username)].PwdLastSet = time.Now().Unix()
@@ -174,6 +182,9 @@ func registerSignupDCOps(ps *priv.Server, dc *signinDC, homes *signupHomesFake) 
 		g, ok := dc.accounts[strings.ToLower(a.Username)]
 		if !ok {
 			return nil, priv.Errorf(priv.CodeBadArgs, "no such user")
+		}
+		if a.ObjectGUID != "" && !strings.EqualFold(a.ObjectGUID, g.ObjectGUID) {
+			return nil, priv.Errorf(priv.CodeBadArgs, "%s isn't the expected account any more", a.Username)
 		}
 		g.Enabled = a.Enabled
 		return domain.User{Username: a.Username, Enabled: a.Enabled}, nil
@@ -720,6 +731,12 @@ func TestSignupPrivilegedGroupsAndPublicReject(t *testing.T) {
 	if code := e.admin.do("POST", fmt.Sprintf("/api/v1/signup/requests/%d/approve", ruth), map[string]any{"groups": []string{"Domain Admins"}}, &out); code != 400 || out["code"] != "confirm_required" {
 		t.Fatalf("admin group without confirming = %d %v", code, out)
 	}
+	// Nested in Domain Admins, or powerful only by its SID (RID 516).
+	for _, g := range []string{"Helpers", "Odd Name"} {
+		if code := e.admin.do("POST", fmt.Sprintf("/api/v1/signup/requests/%d/approve", ruth), map[string]any{"groups": []string{g}}, &out); code != 400 || out["code"] != "confirm_required" {
+			t.Fatalf("%s without confirming = %d %v", g, code, out)
+		}
+	}
 	var acc JobAccepted
 	if code := e.admin.do("POST", fmt.Sprintf("/api/v1/signup/requests/%d/approve", ruth), map[string]any{"groups": []string{"Domain Admins"}, "confirmPrivileged": true}, &acc); code != 202 {
 		t.Fatalf("confirmed = %d", code)
@@ -789,5 +806,59 @@ func TestSignupClaimBoundToAccount(t *testing.T) {
 	e.server.dropSignupClaim(context.Background(), "PIAA")
 	if e.server.signup.store.HasClaim(context.Background(), "piaa") {
 		t.Fatal("claim kept after an administrator's reset")
+	}
+}
+
+// An administrator's on/off in Domain › Users wins: the claim ends, and a
+// first second factor afterwards turns nothing on. Two first sign-ins at
+// once both get in and keep the claim.
+func TestSignupAdminDecisionWins(t *testing.T) {
+	e := newSignupEnv(t, true)
+	e.settings(t, true, false)
+	approve := func(name string) {
+		t.Helper()
+		e.ask(t, e.client(t), "192.168.1.20", person(name))
+		var list []map[string]any
+		e.admin.do("GET", "/api/v1/signup/requests?state=pending", nil, &list)
+		var acc JobAccepted
+		if code := e.admin.do("POST", fmt.Sprintf("/api/v1/signup/requests/%d/approve", int(list[0]["id"].(float64))), map[string]any{}, &acc); code != 202 {
+			t.Fatalf("approve %s = %d", name, code)
+		}
+		if j := waitJob(t, e.admin, acc.Job.(map[string]any)["id"].(string)); j["state"] != "succeeded" {
+			t.Fatalf("job = %v", j)
+		}
+	}
+	approve("tara")
+	// Two first sign-ins at once.
+	var wg sync.WaitGroup
+	codes := make([]int, 2)
+	for i := range codes {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			codes[i] = e.client(t).do("POST", "/api/v1/auth/login", map[string]string{"username": "tara", "password": signupPW}, nil)
+		}(i)
+	}
+	wg.Wait()
+	if codes[0] != 202 || codes[1] != 202 || !e.server.signup.store.HasClaim(context.Background(), "tara") {
+		t.Fatalf("concurrent first sign-ins = %v, claim %t", codes, e.server.signup.store.HasClaim(context.Background(), "tara"))
+	}
+	// The administrator keeps it off in Domain › Users.
+	if code := e.admin.do("PUT", "/api/v1/domain/users/tara/enabled", map[string]bool{"enabled": false}, nil); code != 200 {
+		t.Fatalf("admin off = %d", code)
+	}
+	if e.server.signup.store.HasClaim(context.Background(), "tara") {
+		t.Fatal("claim kept after the administrator's choice")
+	}
+	u, _ := e.server.users.GetByName(context.Background(), `HOME\tara`)
+	e.server.signupFactorConfirmed(context.Background(), u.ID)
+	e.dc.mu.Lock()
+	on := e.dc.accounts["tara"].Enabled
+	e.dc.mu.Unlock()
+	if on {
+		t.Fatal("a first factor turned on an account the administrator kept off")
+	}
+	if code := e.client(t).do("POST", "/api/v1/auth/login", map[string]string{"username": "tara", "password": signupPW}, nil); code != 401 {
+		t.Fatalf("sign-in of an account kept off = %d", code)
 	}
 }

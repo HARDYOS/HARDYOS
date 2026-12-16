@@ -225,6 +225,12 @@ func tidy(ctx context.Context, q txConn, now time.Time) (int, error) {
 	if _, err := q.ExecContext(ctx, `DELETE FROM signup_claims WHERE expires_at <= ?`, ts); err != nil {
 		return 0, err
 	}
+	// An approval whose account was never made keeps the hash no longer
+	// than a claim would.
+	if _, err := q.ExecContext(ctx, `UPDATE signup_requests SET password_hash = '', updated_at = ?
+		WHERE state = 'approved' AND account_ref = '' AND password_hash != '' AND decided_at <= ?`, ts, store.FormatTime(now.Add(-ClaimTTL))); err != nil {
+		return 0, err
+	}
 	if _, err := q.ExecContext(ctx, `DELETE FROM signup_requests WHERE state IN ('rejected', 'expired') AND updated_at <= ?`,
 		store.FormatTime(now.Add(-KeepClosed))); err != nil {
 		return 0, err
@@ -480,10 +486,10 @@ func (s *Store) Approve(ctx context.Context, id int64, d Decision) (*Request, er
 		}
 		return nil
 	})
-	s.expired(gone)
 	if err != nil {
 		return nil, err
 	}
+	s.expired(gone)
 	return s.Get(ctx, id)
 }
 
@@ -524,6 +530,22 @@ func (s *Store) Rename(ctx context.Context, id int64, username, principal string
 		}
 		if state != StateApproved || ref != "" {
 			return errors.New("the account was already made; its name can't change here")
+		}
+		// A local account under the old name made with this request's own
+		// hash is this request's (an interrupted run): renaming would
+		// leave it behind.
+		var old, hash string
+		if err := q.QueryRowContext(ctx, `SELECT final_username, password_hash FROM signup_requests WHERE id = ?`, id).Scan(&old, &hash); err != nil {
+			return err
+		}
+		if hash != "" {
+			var mine int
+			if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE username = ? AND password_hash = ?`, old, hash).Scan(&mine); err != nil {
+				return err
+			}
+			if mine > 0 {
+				return errors.New("an account was already made under the old name for this request; run it again without renaming")
+			}
 		}
 		if clash, err := nameClash(ctx, q, id, username); err != nil {
 			return err
@@ -567,10 +589,10 @@ func (s *Store) Reject(ctx context.Context, id int64, reason, by string) (*Reque
 		}
 		return nil
 	})
-	s.expired(gone)
 	if err != nil {
 		return nil, err
 	}
+	s.expired(gone)
 	return s.Get(ctx, id)
 }
 

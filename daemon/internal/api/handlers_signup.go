@@ -89,6 +89,19 @@ type signupState struct {
 	// deps replaces the real directory, home folders, mail, apps and
 	// e-mail in tests.
 	deps *signupDeps
+
+	// claimLocks serializes claims per account (two first sign-ins at
+	// once); submitMu makes "not busy, so start a job" one step.
+	claimLocks sync.Map
+	submitMu   sync.Mutex
+}
+
+// claimLock locks one account's claim.
+func (st *signupState) claimLock(account string) func() {
+	v, _ := st.claimLocks.LoadOrStore(strings.ToLower(account), &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
 }
 
 // signupDeps are the provisioning steps' back ends.
@@ -573,6 +586,9 @@ func (s *Server) claimSignup(ctx context.Context, name, pw string) bool {
 	if s.signup == nil || s.cfg.Priv == nil || s.signin == nil || s.signin.Domain == nil || !s.signup.store.HasClaim(ctx, name) {
 		return false
 	}
+	// One sign-in per account at a time, with the claim read under the
+	// lock: a second first sign-in sees what the first recorded.
+	defer s.signup.claimLock(name)()
 	c, ok := s.signup.store.MatchClaim(ctx, name, pw)
 	if !ok {
 		return false
@@ -595,7 +611,9 @@ func (s *Server) claimSignup(ctx context.Context, name, pw string) bool {
 		return true
 	}
 	var out domain.User
-	if err := s.cfg.Priv.Call(dctx, priv.OpDomainUserPassword, domain.PasswordReset{Username: c.Account, Password: pw}, &out); err != nil {
+	// Set only on that directory object (the helper refuses the name if
+	// another object holds it now).
+	if err := s.cfg.Priv.Call(dctx, priv.OpDomainUserPassword, domain.PasswordReset{Username: c.Account, Password: pw, ObjectGUID: c.GUID}, &out); err != nil {
 		s.log.Warn("account request: setting the first password failed", "account", c.Account, "err", err)
 		s.recordSystem(ctx, "signup.claim", c.Account, "setting the asked-for password failed: "+err.Error())
 		s.signupNotify(ctx, "An approved account can't sign in",
@@ -631,8 +649,15 @@ func (s *Server) signupFactorConfirmed(ctx context.Context, uid int64) {
 		return
 	}
 	sam := u.Username[strings.LastIndexByte(u.Username, '\\')+1:]
+	defer s.signup.claimLock(sam)()
 	c, ok := s.signup.store.GetClaim(ctx, sam)
 	if !ok || !c.PasswordSet {
+		return
+	}
+	// The account row must be anchored to the request's object.
+	var anchor string
+	if err := s.cfg.DB.QueryRowContext(ctx, `SELECT guid FROM oidc_subjects WHERE user_id = ?`, uid).Scan(&anchor); err != nil || !strings.EqualFold(anchor, c.GUID) {
+		s.dropSignupClaimFor(ctx, c.Account, "the signed-in account isn't anchored to the object the request made; turn it on in Domain › Users if it should be")
 		return
 	}
 	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
@@ -645,8 +670,13 @@ func (s *Server) signupFactorConfirmed(ctx context.Context, uid int64) {
 		s.dropSignupClaimFor(ctx, c.Account, "the account or its password changed before two-factor sign-in was set up")
 		return
 	}
+	if a.Enabled {
+		// Turned on by someone else meanwhile: theirs to manage.
+		s.dropSignupClaimFor(ctx, c.Account, "the account was turned on elsewhere before two-factor sign-in was set up")
+		return
+	}
 	var out domain.User
-	if err := s.cfg.Priv.Call(dctx, priv.OpDomainUserEnable, priv.DomainUserEnableArgs{Username: c.Account, Enabled: true}, &out); err != nil {
+	if err := s.cfg.Priv.Call(dctx, priv.OpDomainUserEnable, priv.DomainUserEnableArgs{Username: c.Account, Enabled: true, ObjectGUID: c.GUID}, &out); err != nil {
 		s.log.Warn("account request: turning the account on failed", "account", c.Account, "err", err)
 		s.signupNotify(ctx, "An approved account is still off",
 			fmt.Sprintf("%s set up two-factor sign-in, but turning the account on in the domain failed (%v). Turn it on in Control Panel › Domain › Users.", c.Account, err))
@@ -668,9 +698,11 @@ func (s *Server) dropSignupClaimFor(ctx context.Context, account, why string) {
 }
 
 // dropSignupClaim ends the claim of a domain account an administrator set
-// a password for or deleted (after the change worked).
+// a password for, turned on or off, or deleted (after the change worked):
+// the administrator's choice wins, so a first second factor later never
+// turns the account on (decision 593).
 func (s *Server) dropSignupClaim(ctx context.Context, account string) {
-	s.dropSignupClaimFor(ctx, account, "an administrator set its password or deleted it in Domain › Users")
+	s.dropSignupClaimFor(ctx, account, "an administrator changed it in Domain › Users (password, on/off or deleted)")
 }
 
 // ---- administrators ----------------------------------------------------------------
@@ -783,9 +815,39 @@ var privilegedGroupNames = map[string]bool{
 }
 
 // privilegedGroup reports a group with power: by name, by well-known RID
-// (512 Domain Admins, 517 Cert Publishers, 518 Schema Admins, 519
-// Enterprise Admins, 520 Group Policy Creator Owners, 526/527 Key Admins),
-// any BUILTIN group (S-1-5-32-*), or the recorded HardyOS Admins SID.
+// (498 Enterprise Read-only DCs, 512 Domain Admins, 516 Domain
+// Controllers, 517 Cert Publishers, 518 Schema Admins, 519 Enterprise
+// Admins, 520 Group Policy Creator Owners, 521 Read-only DCs, 522
+// Cloneable DCs, 526/527 Key Admins), any BUILTIN group (S-1-5-32-*), or
+// the recorded HardyOS Admins SID. privilegedGroups adds the groups nested
+// in those.
+func privilegedGroups(groups []domain.Group, adminsSID string) map[string]bool {
+	p := map[string]bool{}
+	for _, g := range groups {
+		if privilegedGroup(g, adminsSID) {
+			p[strings.ToLower(g.Name)] = true
+		}
+	}
+	// A group that is a member of a powerful group gives its members that
+	// power too: follow nesting to a fixed point.
+	for changed := true; changed; {
+		changed = false
+		for _, g := range groups {
+			if !p[strings.ToLower(g.Name)] {
+				continue
+			}
+			for _, m := range g.Members {
+				m = strings.ToLower(m[strings.LastIndexByte(m, '\\')+1:])
+				if !p[m] && slices.ContainsFunc(groups, func(x domain.Group) bool { return strings.EqualFold(x.Name, m) }) {
+					p[m] = true
+					changed = true
+				}
+			}
+		}
+	}
+	return p
+}
+
 func privilegedGroup(g domain.Group, adminsSID string) bool {
 	if privilegedGroupNames[strings.ToLower(g.Name)] {
 		return true
@@ -797,7 +859,7 @@ func privilegedGroup(g domain.Group, adminsSID string) bool {
 	if adminsSID != "" && strings.EqualFold(sid, adminsSID) || strings.HasPrefix(sid, "S-1-5-32-") {
 		return true
 	}
-	for _, rid := range []string{"-512", "-517", "-518", "-519", "-520", "-526", "-527"} {
+	for _, rid := range []string{"-498", "-512", "-516", "-517", "-518", "-519", "-520", "-521", "-522", "-526", "-527"} {
 		if strings.HasSuffix(sid, rid) {
 			return true
 		}
@@ -839,6 +901,7 @@ func (s *Server) signupApproval(ctx context.Context, id int64, req *signup.Reque
 				adminsSID = info.AdminsGroupSID
 			}
 		}
+		powerful := privilegedGroups(groups, adminsSID)
 		var privileged []string
 		seen := map[string]bool{}
 		for _, g := range a.Groups {
@@ -853,7 +916,7 @@ func (s *Server) signupApproval(ctx context.Context, id int64, req *signup.Reque
 			if !seen[strings.ToLower(g)] {
 				seen[strings.ToLower(g)] = true
 				d.Groups = append(d.Groups, groups[i].Name)
-				if privilegedGroup(groups[i], adminsSID) {
+				if powerful[strings.ToLower(groups[i].Name)] {
 					privileged = append(privileged, groups[i].Name)
 				}
 			}
@@ -1035,6 +1098,12 @@ func (s *Server) handleSignupRetry(w http.ResponseWriter, r *http.Request, u *au
 		writeError(w, http.StatusConflict, "done", "everything for this account is already set up")
 		return
 	}
+	// "Not busy" and starting the job are one step (two retries at once).
+	s.signup.submitMu.Lock()
+	defer s.signup.submitMu.Unlock()
+	if cur, err := s.signup.store.Get(r.Context(), id); err == nil {
+		req = cur
+	}
 	if s.signupJobActive(r.Context(), req) {
 		writeError(w, http.StatusConflict, "busy", "the request's set-up is still running; wait for it to finish")
 		return
@@ -1199,9 +1268,9 @@ func (d *privDirectoryWriter) Lookup(ctx context.Context, username string) (*sig
 	return &signup.DomainAccount{Exists: true, GUID: strings.ToLower(g.ObjectGUID), Enabled: g.Enabled, PwdLastSet: g.PwdLastSet}, nil
 }
 
-func (d *privDirectoryWriter) SetEnabled(ctx context.Context, username string, on bool) error {
+func (d *privDirectoryWriter) SetEnabled(ctx context.Context, username, guid string, on bool) error {
 	var out domain.User
-	return d.pc.Call(ctx, priv.OpDomainUserEnable, priv.DomainUserEnableArgs{Username: username, Enabled: on}, &out)
+	return d.pc.Call(ctx, priv.OpDomainUserEnable, priv.DomainUserEnableArgs{Username: username, Enabled: on, ObjectGUID: guid}, &out)
 }
 
 func (d *privDirectoryWriter) Create(ctx context.Context, username, displayName, password string) (string, error) {

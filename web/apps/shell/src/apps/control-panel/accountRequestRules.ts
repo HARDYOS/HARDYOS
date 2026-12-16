@@ -74,6 +74,10 @@ const PRIVILEGED = new Set([
   "enterprise key admins",
   "hardyos admins",
   "hardlineos admins",
+  "domain controllers",
+  "read-only domain controllers",
+  "enterprise read-only domain controllers",
+  "cloneable domain controllers",
 ]);
 
 /** Groups with power over the domain or this server (hardyd checks by SID too and asks to confirm). */

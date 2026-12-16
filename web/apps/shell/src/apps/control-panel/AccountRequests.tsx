@@ -1,7 +1,7 @@
 import type { SignupRequestRecord, SignupSettingsView, SignupStep } from "@hardy/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, errorMessage, unwrap } from "../../api";
+import { ApiFailure, api, errorMessage, unwrap } from "../../api";
 import { bytes, dateTime, relativeTime } from "../../format";
 import { Alert, Badge, Button, Card, EmptyState, ErrorBox, Field, Loading, PageHeader, TextInput, Toggle } from "../../ui";
 import { Dialog } from "../../ui/Dialog";
@@ -245,7 +245,10 @@ function ApproveDialog({ r, view, onClose, onStarted }: { r: SignupRequestRecord
       ),
     onSuccess: (res) => onStarted(res.job.id),
   });
-  const adminPicked = groups.some(isPrivilegedGroup);
+  // hardyd also finds groups powerful by SID or nesting: its
+  // confirm_required answer shows the confirmation too.
+  const serverAsks = approve.error instanceof ApiFailure && approve.error.code === "confirm_required";
+  const adminPicked = groups.some(isPrivilegedGroup) || serverAsks;
   return (
     <Dialog
       title={`Approve ${r.displayName}`}
@@ -291,8 +294,8 @@ function ApproveDialog({ r, view, onClose, onStarted }: { r: SignupRequestRecord
             {adminPicked && (
               <Alert tone="warn" title="A powerful group">
                 <p style={{ margin: "0 0 8px" }}>
-                  {groups.filter(isPrivilegedGroup).join(", ")} give power over the domain or this server (an administrators' group makes this person an
-                  administrator of HardlineOS and the domain).
+                  {serverAsks && approve.error ? errorMessage(approve.error) : `${groups.filter(isPrivilegedGroup).join(", ")} give power over the domain or this server.`}{" "}
+                  An administrators' group makes this person an administrator of HardlineOS and the domain.
                 </p>
                 <label className="row" style={{ gap: 8 }}>
                   <input type="checkbox" checked={confirmPrivileged} onChange={(e) => setConfirmPrivileged(e.target.checked)} />
@@ -313,7 +316,7 @@ function ApproveDialog({ r, view, onClose, onStarted }: { r: SignupRequestRecord
           They sign in with the password they chose and set up two-factor sign-in first.
           {r.email && view.email === "" ? ` ${r.email} is told when it's ready.` : ""}
         </p>
-        {approve.error != null && <Alert tone="bad">{errorMessage(approve.error)}</Alert>}
+        {approve.error != null && !serverAsks && <Alert tone="bad">{errorMessage(approve.error)}</Alert>}
       </div>
     </Dialog>
   );

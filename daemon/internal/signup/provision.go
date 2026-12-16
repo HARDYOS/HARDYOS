@@ -47,8 +47,9 @@ type Directory interface {
 	Create(ctx context.Context, username, displayName, password string) (string, error)
 	// AddToGroups puts the account in groups it isn't in yet.
 	AddToGroups(ctx context.Context, username string, groups []string) error
-	// SetEnabled turns the account on or off (domain.user.enabled).
-	SetEnabled(ctx context.Context, username string, on bool) error
+	// SetEnabled turns the account on or off (domain.user.enabled), only
+	// while the name is still held by the directory object guid.
+	SetEnabled(ctx context.Context, username, guid string, on bool) error
 }
 
 // Homes makes a domain account's home folder (File Services › Home
@@ -408,7 +409,7 @@ func (p *Provisioner) domainAccount(ctx context.Context, req *Request, _ Step) S
 	if hash != "" || p.Store.HasClaim(ctx, name) {
 		// Off until the first second factor (its first sign-in comes in
 		// through the claim).
-		if err := p.Domain.SetEnabled(ctx, name, false); err != nil {
+		if err := p.Domain.SetEnabled(ctx, name, ref, false); err != nil {
 			return failed(StepAccount, fmt.Errorf("turning the new account off until two-factor sign-in is set up: %w", err))
 		}
 	}
