@@ -51,7 +51,6 @@ func newPDFEnv(t *testing.T) (*fakeFiles, *client, *client, *client) {
 	m := &jobs.Manager{DB: db, Events: broker}
 	RegisterFileJobs(m, fk)
 	pc := priv.NewClient(sock)
-	registerDocSignJobs(m, pc)
 	if err := m.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

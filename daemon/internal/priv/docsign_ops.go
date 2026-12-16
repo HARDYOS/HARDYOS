@@ -131,6 +131,12 @@ func RegisterDocSign(s *Server, a *docsign.Authority) {
 		if err != nil {
 			return nil, docsignError(err)
 		}
+		for _, fp := range st.RestoredCAs {
+			journal.Warn("AUDIT document signing: earlier CA certificate restored from a backup", "sha256", fp)
+		}
+		for _, fp := range st.RejectedCAs {
+			journal.Warn("AUDIT document signing: CA certificate in a restored backup refused", "sha256 and reason", fp)
+		}
 		return st, nil
 	})
 	s.Handle(OpDocSignRevoke, func(ctx context.Context, raw json.RawMessage) (any, error) {

@@ -54,13 +54,28 @@ var ErrWorker = fmt.Errorf("%w: reading it took too long or too much memory", Er
 // with WorkerArg (hardyd's main and test binaries call it first).
 func RunWorkerIfAsked() {
 	if len(os.Args) > 1 && os.Args[1] == WorkerArg {
-		os.Exit(workerMain(os.Stdin, os.Stdout))
+		// Requests come on stdin; answers go out on fd 3, a pipe only the
+		// parent reads. stdout and stderr are /dev/null, so nothing the
+		// PDF libraries print can be taken for an answer.
+		out := os.NewFile(resultFD, "results")
+		if out == nil {
+			os.Exit(2)
+		}
+		os.Exit(workerMain(os.Stdin, out))
 	}
 }
 
+// resultFD is the worker's answer channel (cmd.ExtraFiles[0]).
+const resultFD = 3
+
+// MaxSignatureGrowth bounds what signing may add to a PDF (the stamp and
+// the signature).
+const MaxSignatureGrowth = 8 << 20
+
 // Worker starts PDF workers.
 type Worker struct {
-	// Exe is the binary to start (os.Executable() when empty).
+	// Exe is the binary to start (/proc/self/exe when empty: the running
+	// binary, even if an update replaced the file meanwhile).
 	Exe     string
 	Timeout time.Duration
 
@@ -189,12 +204,14 @@ func readFrame(r io.Reader, max int) ([]byte, error) {
 func limitSelf() {
 	debug.SetMaxStack(WorkerStack)
 	debug.SetMemoryLimit(WorkerMemory / 2)
-	_ = unix.Setrlimit(unix.RLIMIT_CPU, &unix.Rlimit{Cur: WorkerCPU, Max: WorkerCPU + 5})
+	// Go ignores SIGXCPU, so the soft limit is the hard one: SIGKILL.
+	_ = unix.Setrlimit(unix.RLIMIT_CPU, &unix.Rlimit{Cur: WorkerCPU, Max: WorkerCPU})
 	if !raceEnabled { // the race detector reserves terabytes of address space
 		_ = unix.Setrlimit(unix.RLIMIT_AS, &unix.Rlimit{Cur: WorkerMemory, Max: WorkerMemory})
 	}
 	_ = unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{})
 	_ = unix.Setrlimit(unix.RLIMIT_NOFILE, &unix.Rlimit{Cur: 16, Max: 16})
+	hardenSelf()
 }
 
 func workerMain(in io.Reader, out io.Writer) int {
@@ -300,11 +317,8 @@ func (w *Worker) run(ctx context.Context, uid int64, req workerRequest, pdf []by
 		defer release()
 	}
 	exe := w.Exe
-	var err error
 	if exe == "" {
-		if exe, err = os.Executable(); err != nil {
-			return nil, nil, err
-		}
+		exe = "/proc/self/exe"
 	}
 	timeout := w.Timeout
 	if timeout <= 0 {
@@ -316,17 +330,20 @@ func (w *Worker) run(ctx context.Context, uid int64, req workerRequest, pdf []by
 	cmd.Env = []string{"GOMAXPROCS=2", "GOTRACEBACK=none"}
 	cmd.Dir = "/"
 	cmd.WaitDelay = 2 * time.Second
-	var stderr bytes.Buffer
-	cmd.Stderr = &limitedBuffer{b: &stderr, max: 4 << 10}
+	// stdout and stderr stay nil: /dev/null. Answers come on fd 3.
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
+	results, resultsW, err := os.Pipe()
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	defer results.Close()
+	cmd.ExtraFiles = []*os.File{resultsW}
+	err = cmd.Start()
+	resultsW.Close() // the child holds its own copy
+	if err != nil {
 		return nil, nil, err
 	}
 	hdr, _ := json.Marshal(req)
@@ -335,7 +352,8 @@ func (w *Worker) run(ctx context.Context, uid int64, req workerRequest, pdf []by
 			_ = stdin.Close()
 		}
 	}()
-	in := bufio.NewReader(stdout)
+	in := bufio.NewReader(results)
+	digests := 0
 	crashed := func() error {
 		_ = stdin.Close()
 		_ = cmd.Wait()
@@ -358,7 +376,11 @@ func (w *Worker) run(ctx context.Context, uid int64, req workerRequest, pdf []by
 		}
 		switch m.Type {
 		case "digest":
-			if sign == nil {
+			// Signing asks for exactly one SHA-256 digest; anything else
+			// is a worker gone wrong.
+			digests++
+			if sign == nil || digests > 1 || len(m.Digest) != 32 {
+				_ = cmd.Process.Kill()
 				return nil, nil, crashed()
 			}
 			s, err := sign(ctx, m.Digest)
@@ -400,22 +422,6 @@ func (w *Worker) run(ctx context.Context, uid int64, req workerRequest, pdf []by
 	}
 }
 
-type limitedBuffer struct {
-	b   *bytes.Buffer
-	max int
-}
-
-func (l *limitedBuffer) Write(p []byte) (int, error) {
-	if room := l.max - l.b.Len(); room > 0 {
-		if len(p) > room {
-			l.b.Write(p[:room])
-		} else {
-			l.b.Write(p)
-		}
-	}
-	return len(p), nil
-}
-
 // Verify checks a PDF's signatures in a worker, for person uid.
 func (w *Worker) Verify(ctx context.Context, uid int64, pdf []byte, roots []*x509.Certificate, revoked map[string]time.Time) (*Verification, error) {
 	req := workerRequest{Op: "verify", Revoked: revoked}
@@ -446,7 +452,9 @@ func (w *Worker) Sign(ctx context.Context, uid int64, req Request) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	if len(out) == 0 {
+	// An incremental update: the original bytes, unchanged, then what
+	// signing added (bounded).
+	if !bytes.HasPrefix(out, req.PDF) || len(out)-len(req.PDF) > MaxSignatureGrowth {
 		return nil, ErrWorker
 	}
 	return out, nil

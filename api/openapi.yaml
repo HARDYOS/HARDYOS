@@ -13973,7 +13973,7 @@ components:
       required: [certificates]
       properties:
         ca: { $ref: "#/components/schemas/PdfCA" }
-        previousCas: { type: integer, description: CA certificates from before a restore whose signatures still count as this server's }
+        previousCas: { type: array, description: "CA certificates from before a restore whose signatures still count as this server's (only ones with the document signing CA profile; their keys were never kept)", items: { $ref: "#/components/schemas/PdfCA" } }
         certificates: { type: array, items: { $ref: "#/components/schemas/PdfCertificate" } }
     PdfCertConfirm:
       type: object

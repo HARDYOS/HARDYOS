@@ -125,6 +125,11 @@ type State struct {
 	CAPEM       string     `json:"caPem"`
 	PreviousCAs []string   `json:"previousCas,omitempty"`
 	Certs       []CertInfo `json:"certs"`
+	// RestoredCAs and RejectedCAs: SHA-256 fingerprints of CA certificates
+	// a restore just added, or refused (not the signing CA profile).
+	// Reported once, by the List after the merge.
+	RestoredCAs []string `json:"restoredCas,omitempty"`
+	RejectedCAs []string `json:"rejectedCas,omitempty"`
 }
 
 // Authority keeps the CA and the people's keys in Dir (root's own folder,
@@ -138,6 +143,10 @@ type Authority struct {
 	Now    func() time.Time
 
 	mu sync.Mutex
+	// restoredCAs / restoredRejected: fingerprints of CA certificates a
+	// restore added or refused since the last List (audited by hardyd).
+	restoredCAs      []string
+	restoredRejected []string
 }
 
 // Files in Dir. Backups take ca.crt, previous-cas.pem and state.json (never
@@ -336,6 +345,11 @@ func (a *Authority) ca() (*x509.Certificate, *rsa.PrivateKey, bool, error) {
 		MaxPathLenZero:        true,
 		SubjectKeyId:          ski[:20],
 		// Only for documents: it can't vouch for web servers or e-mail.
+		// E-mail protection too: NSS (poppler's pdfsig, Evince, Okular)
+		// accepts a document signer only with it in the CA's and the
+		// person's certificate. The name constraints still exclude every
+		// e-mail address, so the CA can't vouch for anyone's mail.
+		ExtKeyUsage:                 []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection},
 		UnknownExtKeyUsage:          []asn1.ObjectIdentifier{OIDDocumentSigning, OIDAdobeAuthenticDocuments},
 		PermittedDNSDomainsCritical: true,
 		ExcludedDNSDomains:          []string{""},
@@ -430,13 +444,28 @@ func (a *Authority) mergeRestored() error {
 	prev = append(prev, ParseCertsPEM(string(read(caCertFile)))...)
 	prev = append(prev, ParseCertsPEM(string(read(previousCAsFile)))...)
 	var bundle bytes.Buffer
+	known := map[string]bool{}
+	for _, p := range st.PreviousCAs {
+		for _, c := range ParseCertsPEM(p) {
+			known[string(c.Raw)] = true
+		}
+	}
 	for _, c := range prev {
 		k := string(c.Raw)
 		if have[k] || (current != nil && bytes.Equal(current.Raw, c.Raw)) {
 			continue
 		}
+		// Only a document signing CA of HardlineOS's own profile: a
+		// crafted backup can't add a CA that vouches for anything else.
+		if err := IsSigningCAProfile(c); err != nil {
+			a.restoredRejected = append(a.restoredRejected, Fingerprint(c)+" ("+err.Error()+")")
+			continue
+		}
 		have[k] = true
 		bundle.WriteString(certPEM(c.Raw))
+		if !known[k] {
+			a.restoredCAs = append(a.restoredCAs, Fingerprint(c))
+		}
 	}
 	var restored State
 	if b := read(stateFile); b != nil {
@@ -515,7 +544,66 @@ func (a *Authority) List() (*State, error) {
 	if c != nil {
 		st.CAPEM = certPEM(c.Raw)
 	}
+	st.RestoredCAs, st.RejectedCAs = a.restoredCAs, a.restoredRejected
+	a.restoredCAs, a.restoredRejected = nil, nil
 	return st, nil
+}
+
+// Fingerprint is a certificate's SHA-256, hex.
+func Fingerprint(c *x509.Certificate) string {
+	sum := sha256.Sum256(c.Raw)
+	return hex.EncodeToString(sum[:])
+}
+
+// IsSigningCAProfile checks a CA certificate has the profile of a
+// HardlineOS document signing CA: self-signed, a CA for one level, key
+// usage certificate signing, the document signing usage, and critical
+// name constraints that exclude every DNS name, IP range, e-mail address
+// and URI.
+func IsSigningCAProfile(c *x509.Certificate) error {
+	switch {
+	case !c.IsCA || !c.BasicConstraintsValid:
+		return errors.New("not a CA")
+	case !bytes.Equal(c.RawIssuer, c.RawSubject) || c.CheckSignatureFrom(c) != nil:
+		return errors.New("not self-signed")
+	case c.KeyUsage&x509.KeyUsageCertSign == 0:
+		return errors.New("no certificate signing usage")
+	case !hasOID(c.UnknownExtKeyUsage, OIDDocumentSigning):
+		return errors.New("not for document signing")
+	case c.MaxPathLen != 0 || !c.MaxPathLenZero:
+		return errors.New("path length isn't zero")
+	case !c.PermittedDNSDomainsCritical || !excludesAll(c):
+		return errors.New("doesn't exclude every name")
+	}
+	return nil
+}
+
+func hasOID(list []asn1.ObjectIdentifier, oid asn1.ObjectIdentifier) bool {
+	for _, o := range list {
+		if o.Equal(oid) {
+			return true
+		}
+	}
+	return false
+}
+
+func excludesAll(c *x509.Certificate) bool {
+	has := func(l []string) bool {
+		for _, x := range l {
+			if x == "" {
+				return true
+			}
+		}
+		return false
+	}
+	v4, v6 := false, false
+	for _, n := range c.ExcludedIPRanges {
+		if ones, bits := n.Mask.Size(); ones == 0 {
+			v4 = v4 || bits == 32
+			v6 = v6 || bits == 128
+		}
+	}
+	return has(c.ExcludedDNSDomains) && has(c.ExcludedEmailAddresses) && has(c.ExcludedURIDomains) && v4 && v6
 }
 
 // CertResult is what Cert answers.
@@ -602,6 +690,7 @@ func (a *Authority) Cert(id Identity, issue bool) (CertResult, error) {
 		NotBefore:             now.Add(-5 * time.Minute),
 		NotAfter:              now.Add(UserValidity),
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageContentCommitment,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection},
 		UnknownExtKeyUsage:    []asn1.ObjectIdentifier{OIDDocumentSigning, OIDAdobeAuthenticDocuments},
 		BasicConstraintsValid: true,
 		IsCA:                  false,

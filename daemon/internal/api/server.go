@@ -291,6 +291,9 @@ func New(cfg Config) *Server {
 	if cfg.CloudBackups != nil && cfg.Jobs != nil && cfg.Installer == nil {
 		s.registerCloudJobs(cfg.Jobs)
 	}
+	if cfg.Jobs != nil && cfg.Installer == nil {
+		s.registerDocSignJobs(cfg.Jobs)
+	}
 	if cfg.DB != nil && cfg.Installer == nil {
 		s.office = s.newOffice()
 	}

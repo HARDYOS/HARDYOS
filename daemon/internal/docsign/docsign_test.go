@@ -172,11 +172,11 @@ func TestCertIssueRevokeReissue(t *testing.T) {
 	}
 	cert, _ := ParseCertPEM(first.CertPEM)
 	if cert.Subject.CommonName != "Cade Hardy" || cert.IsCA || cert.NotAfter.Sub(cert.NotBefore) < 700*24*time.Hour ||
-		cert.KeyUsage&x509.KeyUsageDigitalSignature == 0 || len(cert.ExtKeyUsage) != 0 || len(cert.UnknownExtKeyUsage) != 2 {
+		cert.KeyUsage&x509.KeyUsageDigitalSignature == 0 || len(cert.ExtKeyUsage) != 1 || cert.ExtKeyUsage[0] != x509.ExtKeyUsageEmailProtection || len(cert.UnknownExtKeyUsage) != 2 {
 		t.Fatalf("certificate = %+v %v %v", cert.Subject, cert.ExtKeyUsage, cert.UnknownExtKeyUsage)
 	}
 	ca, _ := ParseCertPEM(r.CAPEM)
-	if !ca.PermittedDNSDomainsCritical || len(ca.ExcludedDNSDomains) != 1 || len(ca.ExcludedIPRanges) != 2 || len(ca.UnknownExtKeyUsage) != 2 {
+	if !ca.PermittedDNSDomainsCritical || len(ca.ExcludedDNSDomains) != 1 || len(ca.ExcludedIPRanges) != 2 || len(ca.UnknownExtKeyUsage) != 2 || len(ca.ExtKeyUsage) != 1 || IsSigningCAProfile(ca) != nil {
 		t.Fatalf("CA constraints = %v %v %v", ca.ExcludedDNSDomains, ca.ExcludedIPRanges, ca.UnknownExtKeyUsage)
 	}
 	// The CA can't vouch for a web server.
@@ -281,6 +281,12 @@ func TestRestoredFilesMerge(t *testing.T) {
 	for n, b := range backup {
 		_ = os.WriteFile(filepath.Join(a.Dir, RestoredDir, n), b, 0o600)
 	}
+	// A crafted CA in the backup (no document signing profile) is refused.
+	k, _ := rsa.GenerateKey(rand.Reader, 1024)
+	evil := &x509.Certificate{SerialNumber: big.NewInt(5), Subject: pkix.Name{CommonName: "Evil CA"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	evilDER, _ := x509.CreateCertificate(rand.Reader, evil, evil, &k.PublicKey, k)
+	_ = os.WriteFile(filepath.Join(a.Dir, RestoredDir, previousCAsFile), []byte(certPEM(evilDER)), 0o600)
 	st, err := a.List()
 	if err != nil {
 		t.Fatal(err)
@@ -290,6 +296,13 @@ func TestRestoredFilesMerge(t *testing.T) {
 	}
 	if len(st.Roots()) != 2 {
 		t.Fatalf("roots = %d", len(st.Roots()))
+	}
+	oldCA, _ := ParseCertPEM(string(backup[caCertFile]))
+	if len(st.RestoredCAs) != 1 || st.RestoredCAs[0] != Fingerprint(oldCA) || len(st.RejectedCAs) != 1 {
+		t.Fatalf("restored %v, rejected %v", st.RestoredCAs, st.RejectedCAs)
+	}
+	if again, _ := a.List(); len(again.RestoredCAs) != 0 {
+		t.Fatal("restored CAs reported twice")
 	}
 	v, _ := Verify(signed, st.Roots(), st.Revoked())
 	if !v.Trusted || v.Signatures[0].Trust != TrustThisServer {
@@ -368,7 +381,7 @@ func TestBadInput(t *testing.T) {
 // missing tool fails instead of skipping.
 func TestExternalTools(t *testing.T) {
 	need := os.Getenv("HARDYOS_PDF_TOOLS") == "1"
-	for _, tool := range []string{"pdfsig", "qpdf", "openssl"} {
+	for _, tool := range []string{"pdfsig", "qpdf", "openssl", "certutil"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			if need {
 				t.Fatalf("%s is missing", tool)
@@ -383,13 +396,29 @@ func TestExternalTools(t *testing.T) {
 	if err := os.WriteFile(f, out, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	res, err := exec.Command("pdfsig", f).CombinedOutput()
+	// An NSS database that trusts this server's CA, as a reader would
+	// after adding it: pdfsig must then call the certificate trusted.
+	st, _ := a.List()
+	nss := filepath.Join(dir, "nss")
+	_ = os.MkdirAll(nss, 0o700)
+	_ = os.WriteFile(filepath.Join(dir, "ca-trust.pem"), []byte(st.CAPEM), 0o600)
+	for _, args := range [][]string{
+		{"-N", "-d", "sql:" + nss, "--empty-password"},
+		{"-A", "-d", "sql:" + nss, "-n", "hardlineos-docsign", "-t", "CT,C,C", "-i", filepath.Join(dir, "ca-trust.pem")},
+	} {
+		if out, err := exec.Command("certutil", args...).CombinedOutput(); err != nil {
+			t.Fatalf("certutil %v: %v\n%s", args, err, out)
+		}
+	}
+	res, err := exec.Command("pdfsig", "-nssdir", "sql:"+nss, f).CombinedOutput()
 	t.Logf("pdfsig:\n%s", res)
 	if err != nil && !bytes.Contains(res, []byte("Signature is Valid")) {
 		t.Fatalf("pdfsig: %v", err)
 	}
-	if !bytes.Contains(res, []byte("Signature is Valid")) || !bytes.Contains(res, []byte("Total document signed")) || !bytes.Contains(res, []byte("Cade Hardy")) {
-		t.Fatal("pdfsig doesn't report a valid signature over the whole document")
+	for _, want := range []string{"Signature is Valid", "Total document signed", "Cade Hardy", "Certificate is Trusted"} {
+		if !bytes.Contains(res, []byte(want)) {
+			t.Fatalf("pdfsig doesn't say %q", want)
+		}
 	}
 	if res, err := exec.Command("qpdf", "--check", f).CombinedOutput(); err != nil {
 		t.Fatalf("qpdf --check: %v\n%s", err, res)
@@ -416,7 +445,6 @@ func TestExternalTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := append(bytes.Clone(out[:r[1]]), out[r[2]:r[2]+r[3]]...)
-	st, _ := a.List()
 	files := map[string][]byte{"sig.der": der, "content.bin": content, "ca.pem": []byte(st.CAPEM)}
 	for n, b := range files {
 		if err := os.WriteFile(filepath.Join(dir, n), b, 0o600); err != nil {
@@ -509,5 +537,32 @@ func TestEarlierSignatureCoversEarlierVersion(t *testing.T) {
 	}
 	if v.Signatures[0].CoveredBytes >= v.Signatures[1].CoveredBytes {
 		t.Fatal("not oldest first")
+	}
+}
+
+// A certificate this server's CA issued, but not a signing certificate of
+// its profile (no document signing usage), isn't this server's signature.
+func TestOnlySigningProfileCounts(t *testing.T) {
+	a := testAuthority(t)
+	_, _ = a.Cert(cade, true)
+	kb, _ := os.ReadFile(filepath.Join(a.Dir, caKeyFile))
+	caKey, _ := decodeKey(kb)
+	cb, _ := os.ReadFile(filepath.Join(a.Dir, caCertFile))
+	ca, _ := ParseCertPEM(string(cb))
+	k, _ := rsa.GenerateKey(rand.Reader, 2048)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(77), Subject: pkix.Name{CommonName: "Not a signer"}, NotBefore: time.Now().Add(-time.Hour),
+		NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection}}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, &k.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, _ := x509.ParseCertificate(der)
+	out, err := SignPDF(Request{PDF: docsigntest.PDF(1), Cert: leaf, CA: ca, Signer: k, Time: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, _ := Verify(out, []*x509.Certificate{ca}, nil)
+	if v.Signatures[0].Trust != TrustOther || !v.Signatures[0].Intact || v.Trusted {
+		t.Fatalf("non-profile certificate = %+v", v.Signatures[0])
 	}
 }
