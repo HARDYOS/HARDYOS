@@ -7084,8 +7084,10 @@ export interface paths {
         /**
          * Confirm it's you before signing PDFs (password, or an authenticator or recovery code)
          * @description Lets this desktop session's person sign for 5 minutes (decision 597).
-         *     Wrong passwords count toward the account's re-auth limit; codes
-         *     toward the two-factor limits. Audited (`pdf.reauth`).
+         *     With an authenticator app a code is required (401 `code_required`
+         *     for a password alone). Wrong passwords count toward the account's
+         *     re-auth limit, codes toward the two-factor limits, and from outside
+         *     both also toward the public buckets. Audited (`pdf.reauth`).
          */
         post: operations["pdfReauth"];
         delete?: never;
@@ -7161,7 +7163,9 @@ export interface paths {
          *     401 `reauth_required` otherwise). The visible stamp (your saved
          *     signature or an image, with who signed, when and on which server)
          *     and the detached PKCS#7 signature are made in one incremental
-         *     update, so the stamp is covered. hardyd-priv signs with your key,
+         *     update, so the stamp is covered. The PDF is parsed in a short-lived
+         *     worker process with memory, CPU and time limits (429 `busy` when too
+         *     many run). hardyd-priv signs with your key,
          *     which never leaves it (decision 596). Saved as a new file beside the
          *     original ("name (signed).pdf") unless `saveAs` is `overwrite`, which
          *     needs write access (snapshots keep the old copy). PDFs up to 64 MB.
@@ -7236,7 +7240,7 @@ export interface paths {
         put?: never;
         /**
          * Revoke an account's signing certificate (admin; username typed to confirm)
-         * @description Its key is deleted; files it signed before show the revocation. The next signing issues a new certificate. Audited.
+         * @description A job (audited): the key is deleted; files it signed show the revocation. The next signing issues a new certificate. Works for a deleted account's certificates too (the confirmation is their username).
          */
         post: operations["revokePdfCertificate"];
         delete?: never;
@@ -12910,6 +12914,7 @@ export interface components {
             signedAt: string;
         };
         PdfSignatureInfo: {
+            /** @description the name the certificate claims (chosen by whoever made it unless trust is this_server or revoked) */
             name: string;
             username?: string;
             server?: string;
@@ -12923,17 +12928,28 @@ export interface components {
             intact: boolean;
             /** @description it covers the file to its end */
             wholeFile: boolean;
-            /** @enum {string} */
+            /**
+             * @description revoked: this server's certificate, revoked since (whatever time the signature claims; there's no CRL or OCSP)
+             * @enum {string}
+             */
             trust: "this_server" | "revoked" | "other" | "invalid";
             /** Format: date-time */
             revokedAt?: string;
             problem?: string;
+            /**
+             * Format: int64
+             * @description how much of the file it covers (the end of its byte range)
+             */
+            coveredBytes?: number;
         };
         PdfVerification: {
             signed: boolean;
+            /** @description oldest first */
             signatures: components["schemas"]["PdfSignatureInfo"][];
-            /** @description the last signature is intact and covers the whole file */
+            /** @description the newest signature is intact and covers the whole file */
             unchanged: boolean;
+            /** @description every signature is intact and this server's (not revoked), and the newest covers the whole file: the only case shown as fully valid */
+            trusted: boolean;
             server: string;
         };
         PdfCertificate: {
@@ -12966,6 +12982,8 @@ export interface components {
         };
         PdfCertificateList: {
             ca?: components["schemas"]["PdfCA"];
+            /** @description CA certificates from before a restore whose signatures still count as this server's */
+            previousCas?: number;
             certificates: components["schemas"]["PdfCertificate"][];
         };
         PdfCertConfirm: {
@@ -24199,6 +24217,7 @@ export interface operations {
             409: components["responses"]["Conflict"];
             413: components["responses"]["Invalid"];
             422: components["responses"]["Failed"];
+            429: components["responses"]["Invalid"];
         };
     };
     verifyPdf: {
@@ -24227,6 +24246,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             413: components["responses"]["Invalid"];
             422: components["responses"]["Failed"];
+            429: components["responses"]["Invalid"];
         };
     };
     myPdfCertificate: {
@@ -24288,15 +24308,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description What was revoked */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PdfCertificateList"];
-                };
-            };
+            202: components["responses"]["JobAccepted"];
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -24319,15 +24331,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The new certificate */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PdfCertificateList"];
-                };
-            };
+            202: components["responses"]["JobAccepted"];
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];

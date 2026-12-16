@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/x509"
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
@@ -25,6 +24,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/docsign"
 	"github.com/hardyos/hardyos/daemon/internal/files"
 	"github.com/hardyos/hardyos/daemon/internal/fileworker"
+	"github.com/hardyos/hardyos/daemon/internal/jobs"
 	"github.com/hardyos/hardyos/daemon/internal/priv"
 )
 
@@ -125,27 +125,68 @@ func (s *Server) handlePDFReauth(w http.ResponseWriter, r *http.Request, u *auth
 		writeError(w, http.StatusForbidden, "no_session", "signing needs a desktop sign-in")
 		return
 	}
+	// From outside (the app gateway, a router, any address that isn't
+	// home): the public sign-in buckets too, which slow guessing down.
+	outside := s.notHome(r)
+	pubKeys := []string{"pub-pdf-reauth-ip:" + s.clientIP(r), "pub-pdf-reauth:" + strconv.FormatInt(u.ID, 10)}
+	if outside {
+		for _, k := range pubKeys {
+			if ok, wait := s.pubLimiter.Allowed(k); !ok {
+				s.record(r, u, "pdf.reauth", u.Username, audit.Denied, "rate limited (outside)")
+				writeError(w, http.StatusTooManyRequests, "rate_limited", fmt.Sprintf("too many tries; try again in %d seconds", int(wait.Seconds())+1))
+				return
+			}
+		}
+	}
+	failed := func() {
+		if outside {
+			for _, k := range pubKeys {
+				s.pubLimiter.Fail(k)
+			}
+		}
+	}
+	// With an authenticator app, a code is what proves presence: the
+	// password alone isn't enough (decision 597, as amended).
+	needCode := false
+	if s.mfa != nil {
+		on, err := s.mfa.Enabled(r.Context(), u.ID)
+		if err != nil {
+			internalError(s, w, err)
+			return
+		}
+		needCode = on
+	}
 	switch {
 	case req.Password != "" && req.Code != "":
 		writeError(w, http.StatusBadRequest, "invalid", "give your password or a code, not both")
 		return
-	case req.Password != "":
-		if !s.reauth(w, r, u, req.Password, "pdf.reauth") {
-			return
-		}
 	case req.Code != "":
 		if s.mfa == nil {
 			writeError(w, http.StatusBadRequest, "invalid", "two-factor sign-in isn't available; use your password")
 			return
 		}
 		if _, err := s.mfa.Verify(r.Context(), u, req.Code, s.origin(r)); err != nil {
+			failed()
 			s.record(r, u, "pdf.reauth", u.Username, audit.Failure, "code: "+err.Error())
 			s.writeCodeError(w, err)
+			return
+		}
+	case needCode:
+		writeError(w, http.StatusUnauthorized, "code_required", "you use two-factor sign-in: confirm with a code from your authenticator app (or a recovery code)")
+		return
+	case req.Password != "":
+		if !s.reauth(w, r, u, req.Password, "pdf.reauth") {
+			failed()
 			return
 		}
 	default:
 		writeError(w, http.StatusBadRequest, "invalid", "give your password or a code")
 		return
+	}
+	if outside {
+		for _, k := range pubKeys {
+			s.pubLimiter.Succeed(k)
+		}
 	}
 	until := time.Now().Add(ReauthWindow).UTC()
 	s.pdfReauth.grant(tok, u.ID, until)
@@ -414,7 +455,7 @@ type PDFSignResponse struct {
 
 // validPDFName checks a save-as name: one name (no folders), a .pdf.
 func validPDFName(n string) bool {
-	if fileworker.CleanName(n) != nil || n == "" || len(n) > 200 || strings.HasPrefix(n, fileworker.UploadPrefix) {
+	if fileworker.CleanName(n) != nil || n == "" || len(n) > 200 || strings.HasPrefix(n, ".") {
 		return false
 	}
 	return strings.HasSuffix(strings.ToLower(n), ".pdf") && len(n) > 4
@@ -525,6 +566,13 @@ func (s *Server) handlePDFSign(w http.ResponseWriter, r *http.Request, u *auth.U
 		}
 	}
 
+	// A worker slot first, then the file (decision 599).
+	ctx, release, err := s.pdfWorker.Hold(ctx, u.ID)
+	if err != nil {
+		writeError(w, http.StatusTooManyRequests, "busy", err.Error())
+		return
+	}
+	defer release()
 	p := strings.Trim(req.Path, "/")
 	in, entry, err := s.readPDF(ctx, who, req.Share, p)
 	if errors.Is(err, errTooLarge) {
@@ -577,6 +625,9 @@ func (s *Server) handlePDFSign(w http.ResponseWriter, r *http.Request, u *auth.U
 		s.writePrivError(w, err)
 		return
 	}
+	if cr.CACreated {
+		s.record(r, u, "pdf.ca.create", s.serverName(), audit.Success, "made for the first signing")
+	}
 	if cr.Issued {
 		s.record(r, u, "pdf.certificate.issue", u.Username, audit.Success, "serial "+cr.Cert.Serial)
 	}
@@ -611,26 +662,23 @@ func (s *Server) handlePDFSign(w http.ResponseWriter, r *http.Request, u *auth.U
 		}
 		sreq.Placement, sreq.StampPNG = &pl, stamp
 	}
-	signed, err := docsign.SignPDF(sreq)
+	// Parsed and signed in a worker process (decision 599): a crafted
+	// file can only crash that; our own check runs there before the result
+	// comes back.
+	signed, err := s.pdfWorker.Sign(ctx, u.ID, sreq)
 	if err != nil {
 		var pe *priv.Error
+		s.record(r, u, "pdf.sign", target, audit.Failure, err.Error())
 		switch {
 		case errors.As(err, &pe):
-			s.record(r, u, "pdf.sign", target, audit.Failure, err.Error())
 			s.writePrivError(w, err)
+		case errors.Is(err, docsign.ErrBusy):
+			writeError(w, http.StatusTooManyRequests, "busy", err.Error())
 		case errors.Is(err, docsign.ErrNotPDF), errors.Is(err, docsign.ErrBadArgs):
-			s.record(r, u, "pdf.sign", target, audit.Failure, err.Error())
 			writeError(w, http.StatusUnprocessableEntity, "not_signable", err.Error())
 		default:
-			s.record(r, u, "pdf.sign", target, audit.Failure, err.Error())
 			internalError(s, w, err)
 		}
-		return
-	}
-	// Check our own work before it's written.
-	if v, err := docsign.Verify(signed, ca, nil); err != nil || !v.Unchanged || v.Signatures[len(v.Signatures)-1].Trust != docsign.TrustThisServer {
-		s.record(r, u, "pdf.sign", target, audit.Failure, "the signed file didn't verify")
-		writeError(w, http.StatusUnprocessableEntity, "not_signable", "the signed file didn't verify; this PDF may use features signing doesn't support")
 		return
 	}
 	outHash := sha256.Sum256(signed)
@@ -703,8 +751,15 @@ func (s *Server) handlePDFVerify(w http.ResponseWriter, r *http.Request, u *auth
 	if !ok {
 		return
 	}
+	// A worker slot first, then the file (decision 599).
+	ctx, release, err := s.pdfWorker.Hold(r.Context(), u.ID)
+	if err != nil {
+		writeError(w, http.StatusTooManyRequests, "busy", err.Error())
+		return
+	}
+	defer release()
 	q := r.URL.Query()
-	b, _, err := s.readPDF(r.Context(), who, q.Get("share"), strings.Trim(q.Get("path"), "/"))
+	b, _, err := s.readPDF(ctx, who, q.Get("share"), strings.Trim(q.Get("path"), "/"))
 	if errors.Is(err, errTooLarge) {
 		writeError(w, http.StatusRequestEntityTooLarge, "too_large", err.Error())
 		return
@@ -713,25 +768,23 @@ func (s *Server) handlePDFVerify(w http.ResponseWriter, r *http.Request, u *auth
 		s.writeFilesError(w, err)
 		return
 	}
-	var ca *x509.Certificate
-	revoked := map[string]time.Time{}
+	// This server's CAs (the current one and those from before a restore)
+	// and revocations. Checking never makes the CA.
+	st := &docsign.State{}
 	if s.cfg.Priv != nil {
-		if st, err := s.docsignState(r.Context()); err == nil {
-			if c, err := docsign.ParseCertPEM(st.CAPEM); err == nil {
-				ca = c
-			}
-			for _, c := range st.Certs {
-				if c.RevokedAt != nil {
-					revoked[c.Serial] = *c.RevokedAt
-				}
-			}
+		if got, err := s.docsignState(ctx); err == nil {
+			st = got
 		} else {
 			s.log.Warn("pdf verify: the document signing CA isn't available", "err", err)
 		}
 	}
-	v, err := docsign.Verify(b, ca, revoked)
+	v, err := s.pdfWorker.Verify(ctx, u.ID, b, st.Roots(), st.Revoked())
 	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "not_pdf", "this file can't be read as a PDF")
+		if errors.Is(err, docsign.ErrNotPDF) {
+			writeError(w, http.StatusUnprocessableEntity, "not_pdf", "this file can't be read as a PDF")
+			return
+		}
+		internalError(s, w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, PDFVerifyResponse{Verification: *v, Server: s.serverName()})
@@ -768,7 +821,10 @@ type PDFMyCertificate struct {
 
 // PDFCertificates is the administrators' list.
 type PDFCertificates struct {
-	CA           *PDFCA           `json:"ca,omitempty"`
+	CA *PDFCA `json:"ca,omitempty"`
+	// PreviousCAs: CA certificates from before a restore, whose signatures
+	// still count as this server's (their keys were never kept).
+	PreviousCAs  int              `json:"previousCas"`
 	Certificates []PDFCertificate `json:"certificates"`
 }
 
@@ -806,10 +862,13 @@ func (s *Server) handlePDFMyCertificate(w http.ResponseWriter, r *http.Request, 
 		s.writePrivError(w, err)
 		return
 	}
-	out := PDFMyCertificate{CA: caView(cr.CAPEM)}
+	out := PDFMyCertificate{}
 	if err == nil {
 		c := certView(cr.Cert)
 		out.Certificate = &c
+		out.CA = caView(cr.CAPEM)
+	} else if st, err := s.docsignState(r.Context()); err == nil {
+		out.CA = caView(st.CAPEM) // nil until the first signing makes it
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -823,7 +882,7 @@ func (s *Server) handlePDFCertificates(w http.ResponseWriter, r *http.Request, _
 		s.writePrivError(w, err)
 		return
 	}
-	out := PDFCertificates{CA: caView(st.CAPEM), Certificates: []PDFCertificate{}}
+	out := PDFCertificates{CA: caView(st.CAPEM), PreviousCAs: len(st.Roots()) - btoi(st.CAPEM != ""), Certificates: []PDFCertificate{}}
 	for _, c := range docsign.Summary(st) {
 		out.Certificates = append(out.Certificates, certView(c))
 	}
@@ -835,76 +894,185 @@ type PDFCertConfirm struct {
 	Confirm string `json:"confirm"`
 }
 
-func (s *Server) certTarget(w http.ResponseWriter, r *http.Request, admin *auth.User, action string) (*auth.User, bool) {
-	if !s.docsignPriv(w) {
-		return nil, false
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// Job kinds for certificate changes (CLAUDE.md: state changes go through
+// jobs and the audit log).
+const (
+	JobKindPDFCertRevoke  = "pdf.certificate.revoke"
+	JobKindPDFCertReissue = "pdf.certificate.reissue"
+)
+
+type pdfCertJob struct {
+	UserID   int64             `json:"userId,omitempty"`
+	Serial   string            `json:"serial,omitempty"`
+	Identity *docsign.Identity `json:"identity,omitempty"`
+	By       string            `json:"by"`
+	// Quiet: nothing to revoke is fine (an account deleted or replaced).
+	Quiet bool `json:"quiet,omitempty"`
+}
+
+// PDFCertJobResult is what the jobs leave.
+type PDFCertJobResult struct {
+	Revoked []PDFCertificate `json:"revoked"`
+	Issued  *PDFCertificate  `json:"issued,omitempty"`
+}
+
+func registerDocSignJobs(m *jobs.Manager, pc *priv.Client) {
+	revoke := func(jc *jobs.Context, p pdfCertJob) ([]PDFCertificate, error) {
+		var res priv.DocSignRevokeResult
+		err := pc.Call(jc, priv.OpDocSignRevoke, priv.DocSignRevokeArgs{UserID: p.UserID, Serial: p.Serial, By: p.By}, &res)
+		var pe *priv.Error
+		if err != nil && !(errors.As(err, &pe) && pe.Code == priv.CodeForbidden && (p.Quiet || p.Identity != nil)) {
+			return nil, err
+		}
+		out := []PDFCertificate{}
+		for _, c := range res.Revoked {
+			out = append(out, certView(c))
+		}
+		return out, nil
+	}
+	m.Register(jobs.Kind{Name: JobKindPDFCertRevoke, AdminOnly: true, Run: func(jc *jobs.Context) (any, error) {
+		if pc == nil {
+			return nil, priv.Errorf(priv.CodeUnavailable, "no root helper configured")
+		}
+		var p pdfCertJob
+		if err := jc.Params(&p); err != nil {
+			return nil, err
+		}
+		jc.Progress(20, "Revoking the signing certificate")
+		out, err := revoke(jc, p)
+		if err != nil {
+			return nil, err
+		}
+		jc.Progress(100, "Done")
+		return PDFCertJobResult{Revoked: out}, nil
+	}})
+	m.Register(jobs.Kind{Name: JobKindPDFCertReissue, AdminOnly: true, Run: func(jc *jobs.Context) (any, error) {
+		if pc == nil {
+			return nil, priv.Errorf(priv.CodeUnavailable, "no root helper configured")
+		}
+		var p pdfCertJob
+		if err := jc.Params(&p); err != nil || p.Identity == nil {
+			return nil, errors.New("bad parameters")
+		}
+		jc.Progress(20, "Revoking the current certificate")
+		p.UserID = p.Identity.UserID
+		out, err := revoke(jc, p)
+		if err != nil {
+			return nil, err
+		}
+		jc.Progress(60, "Issuing a new certificate")
+		var cr priv.DocSignCertResult
+		if err := pc.Call(jc, priv.OpDocSignCert, priv.DocSignCertArgs{Identity: *p.Identity, Issue: true}, &cr); err != nil {
+			return nil, err
+		}
+		c := certView(cr.Cert)
+		jc.Progress(100, "Done")
+		return PDFCertJobResult{Revoked: out, Issued: &c}, nil
+	}})
+}
+
+// certTarget finds the account a certificate action is for and checks the
+// typed confirmation. The account may be gone: then its certificates (by
+// the id) still are, and the confirmation is their username.
+func (s *Server) certTarget(w http.ResponseWriter, r *http.Request, admin *auth.User, action string) (int64, string, *auth.User, bool) {
+	if !s.docsignPriv(w) || !s.jobsReady(w) {
+		return 0, "", nil, false
 	}
 	id, ok := pathID(w, r)
 	if !ok {
-		return nil, false
+		return 0, "", nil, false
 	}
 	var req PDFCertConfirm
 	if !decodeJSON(w, r, &req) {
-		return nil, false
+		return 0, "", nil, false
 	}
+	username := ""
 	u, err := s.users.Get(r.Context(), id)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "not_found", "no such account")
-		return nil, false
+	if err == nil {
+		username = u.Username
+	} else {
+		u = nil
+		if st, err := s.docsignState(r.Context()); err == nil {
+			for _, c := range st.Certs {
+				if c.UserID == id {
+					username = c.Username
+				}
+			}
+		}
 	}
-	if !strings.EqualFold(strings.TrimSpace(req.Confirm), u.Username) {
-		s.record(r, admin, action, u.Username, audit.Denied, "confirmation didn't match")
+	if username == "" {
+		s.record(r, admin, action, strconv.FormatInt(id, 10), audit.Failure, "no such account or certificate")
+		writeError(w, http.StatusNotFound, "not_found", "no such account or certificate")
+		return 0, "", nil, false
+	}
+	if !strings.EqualFold(strings.TrimSpace(req.Confirm), username) {
+		s.record(r, admin, action, username, audit.Denied, "confirmation didn't match")
 		writeError(w, http.StatusBadRequest, "confirm_required", "type the username to confirm")
-		return nil, false
+		return 0, "", nil, false
 	}
-	return u, true
+	return id, username, u, true
 }
 
 func (s *Server) handlePDFCertRevoke(w http.ResponseWriter, r *http.Request, admin *auth.User) {
-	u, ok := s.certTarget(w, r, admin, "pdf.certificate.revoke")
+	id, username, _, ok := s.certTarget(w, r, admin, "pdf.certificate.revoke")
 	if !ok {
 		return
 	}
-	var res priv.DocSignRevokeResult
-	if err := s.cfg.Priv.Call(r.Context(), priv.OpDocSignRevoke, priv.DocSignRevokeArgs{UserID: u.ID, By: admin.Username}, &res); err != nil {
-		var pe *priv.Error
-		if errors.As(err, &pe) && pe.Code == priv.CodeForbidden {
-			writeError(w, http.StatusNotFound, "not_found", u.Username+" has no active signing certificate")
-			return
-		}
-		s.record(r, admin, "pdf.certificate.revoke", u.Username, audit.Failure, err.Error())
+	st, err := s.docsignState(r.Context())
+	if err != nil {
 		s.writePrivError(w, err)
 		return
 	}
-	serials := make([]string, 0, len(res.Revoked))
-	out := make([]PDFCertificate, 0, len(res.Revoked))
-	for _, c := range res.Revoked {
-		serials = append(serials, c.Serial)
-		out = append(out, certView(c))
+	active := false
+	for _, c := range st.Certs {
+		if c.UserID == id && c.RevokedAt == nil && !c.Superseded {
+			active = true
+		}
 	}
-	s.record(r, admin, "pdf.certificate.revoke", u.Username, audit.Success, "serials "+strings.Join(serials, ", "))
-	writeJSON(w, http.StatusOK, PDFCertificates{Certificates: out})
+	if !active {
+		s.record(r, admin, "pdf.certificate.revoke", username, audit.Failure, "no active signing certificate")
+		writeError(w, http.StatusNotFound, "not_found", username+" has no active signing certificate")
+		return
+	}
+	s.submit(w, r, admin, JobKindPDFCertRevoke, "Revoke "+username+"'s signing certificate", pdfCertJob{UserID: id, By: admin.Username},
+		"pdf.certificate.revoke", username, nil)
 }
 
 func (s *Server) handlePDFCertReissue(w http.ResponseWriter, r *http.Request, admin *auth.User) {
-	u, ok := s.certTarget(w, r, admin, "pdf.certificate.reissue")
+	_, username, u, ok := s.certTarget(w, r, admin, "pdf.certificate.reissue")
 	if !ok {
 		return
 	}
-	var res priv.DocSignRevokeResult
-	err := s.cfg.Priv.Call(r.Context(), priv.OpDocSignRevoke, priv.DocSignRevokeArgs{UserID: u.ID, By: admin.Username}, &res)
-	var pe *priv.Error
-	if err != nil && !(errors.As(err, &pe) && pe.Code == priv.CodeForbidden) {
-		s.record(r, admin, "pdf.certificate.reissue", u.Username, audit.Failure, err.Error())
-		s.writePrivError(w, err)
+	if u == nil {
+		s.record(r, admin, "pdf.certificate.reissue", username, audit.Failure, "the account is gone")
+		writeError(w, http.StatusConflict, "no_account", "the account is gone: its certificate can be revoked, not reissued")
 		return
 	}
-	var cr priv.DocSignCertResult
-	if err := s.cfg.Priv.Call(r.Context(), priv.OpDocSignCert, priv.DocSignCertArgs{Identity: s.identity(u), Issue: true}, &cr); err != nil {
-		s.record(r, admin, "pdf.certificate.reissue", u.Username, audit.Failure, err.Error())
-		s.writePrivError(w, err)
+	id := s.identity(u)
+	s.submit(w, r, admin, JobKindPDFCertReissue, "Issue "+username+" a new signing certificate", pdfCertJob{Identity: &id, By: admin.Username},
+		"pdf.certificate.reissue", username, nil)
+}
+
+// pdfAccountGone revokes a person's signing certificates when their
+// account is deleted or given to someone else (as a job, audited).
+func (s *Server) pdfAccountGone(ctx context.Context, uid int64, username, why string) {
+	if s.cfg.Jobs == nil || s.cfg.Priv == nil {
 		return
 	}
-	s.record(r, admin, "pdf.certificate.reissue", u.Username, audit.Success, fmt.Sprintf("%d revoked; new serial %s", len(res.Revoked), cr.Cert.Serial))
-	writeJSON(w, http.StatusOK, PDFCertificates{CA: caView(cr.CAPEM), Certificates: []PDFCertificate{certView(cr.Cert)}})
+	j, err := s.cfg.Jobs.Submit(ctx, JobKindPDFCertRevoke, "Revoke "+username+"'s signing certificate", pdfCertJob{UserID: uid, By: why, Quiet: true}, nil)
+	detail := why
+	if err != nil {
+		detail += "; couldn't start: " + err.Error()
+		s.log.Error("revoking signing certificates", "user", username, "err", err)
+	} else {
+		detail += "; job " + j.ID
+	}
+	_ = s.audit.Record(ctx, audit.Entry{Action: "pdf.certificate.revoke", Target: username, Outcome: audit.Success, Detail: detail, Actor: "system"})
 }

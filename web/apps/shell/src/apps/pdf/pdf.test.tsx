@@ -60,8 +60,8 @@ const sig = (over: Partial<PdfVerification["signatures"][number]> = {}) => ({
 });
 
 describe("verification banner", () => {
-  it("says who signed, that it's unchanged and from this server", () => {
-    render(<VerifyBanner loading={false} v={{ signed: true, unchanged: true, server: "nas", signatures: [sig()] }} />);
+  it("is green only when every signature is this server's, intact, and the newest covers the file", () => {
+    render(<VerifyBanner loading={false} v={{ signed: true, unchanged: true, trusted: true, server: "nas", signatures: [sig()] }} />);
     const b = screen.getByRole("status");
     expect(b.className).toContain("pdf-verify--good");
     expect(b.textContent).toContain("Signed by Cade Hardy (cade on nas)");
@@ -69,16 +69,38 @@ describe("verification banner", () => {
     expect(b.textContent).toContain("not a government-recognised qualified electronic signature");
   });
 
-  it("warns when it's not this server's, or the file changed", () => {
-    render(<VerifyBanner loading={false} v={{ signed: true, unchanged: true, server: "nas", signatures: [sig({ trust: "other" })] }} />);
-    expect(screen.getByRole("status").textContent).toContain("signed, but not by this server");
+  it("lists an earlier signature that covers only an earlier version", () => {
+    const a = sig({ wholeFile: false, coveredBytes: 100 });
+    const b = sig({ name: "Bob", username: "bob", serial: "99", coveredBytes: 200 });
+    render(<VerifyBanner loading={false} v={{ signed: true, unchanged: true, trusted: true, server: "nas", signatures: [a, b] }} />);
+    const el = screen.getByRole("status");
+    expect(el.textContent).toContain("Signed 2 times");
+    expect(el.textContent).toMatch(/Cade Hardy \(cade on nas\).*covers only an earlier version; the file was changed after it, and the changes are covered by the signature of Bob/);
+  });
+
+  it("never headlines a name this server doesn't vouch for", () => {
+    render(<VerifyBanner loading={false} v={{ signed: true, unchanged: true, trusted: false, server: "nas", signatures: [sig({ trust: "other", name: "Cade Hardy" })] }} />);
+    const el = screen.getByRole("status");
+    expect(el.className).toContain("pdf-verify--warn");
+    expect(el.querySelector("strong")!.textContent).toBe("Signed by a certificate not from this server");
+    expect(el.querySelector(".pdf-verify__who")!.textContent).toBe("A certificate not from this server");
+    expect(el.textContent).toContain("claims to be “Cade Hardy”");
+  });
+
+  it("flags revoked certificates, unsigned changes and broken signatures", () => {
+    render(<VerifyBanner loading={false} v={{ signed: true, unchanged: true, trusted: false, server: "nas", signatures: [sig({ trust: "revoked", revokedAt: "2026-12-15T00:00:00Z" })] }} />);
+    expect(screen.getByRole("status").textContent).toContain("certificate since revoked");
     expect(screen.getByRole("status").className).toContain("pdf-verify--warn");
     cleanup();
-    render(<VerifyBanner loading={false} v={{ signed: true, unchanged: false, server: "nas", signatures: [sig({ intact: false, trust: "invalid", problem: "the document was changed after it was signed" })] }} />);
+    render(<VerifyBanner loading={false} v={{ signed: true, unchanged: false, trusted: false, server: "nas", signatures: [sig({ wholeFile: false })] }} />);
+    expect(screen.getByRole("status").textContent).toContain("Changed after it was signed");
+    expect(screen.getByRole("status").textContent).toContain("no one signed the changes");
+    cleanup();
+    render(<VerifyBanner loading={false} v={{ signed: true, unchanged: false, trusted: false, server: "nas", signatures: [sig({ intact: false, trust: "invalid", problem: "the document was changed after it was signed" })] }} />);
     expect(screen.getByRole("status").className).toContain("pdf-verify--bad");
     expect(screen.getByRole("status").textContent).toContain("Signature broken");
     cleanup();
-    const { container } = render(<VerifyBanner loading={false} v={{ signed: false, unchanged: false, server: "nas", signatures: [] }} />);
+    const { container } = render(<VerifyBanner loading={false} v={{ signed: false, unchanged: false, trusted: false, server: "nas", signatures: [] }} />);
     expect(container.textContent).toBe("");
   });
 });

@@ -64,7 +64,15 @@ same way as Home.
   `wasm-unsafe-eval`; pdf.js uses its JavaScript decoders).
 - Images over 40 megapixels aren't decoded.
 - On the server, PDFs are parsed only for signing and checking, up to 64 MB,
-  and a parser panic is a "not a PDF" answer, not a crash.
+  and always in a **short-lived worker process**: hardyd's own binary
+  started with `__hardlineos-pdf-worker`, which limits its own address
+  space (2 GiB), CPU time (20 s), stack (64 MB) and open files before
+  reading anything, and is killed after 30 seconds. A crafted file that
+  overflows the parser's stack (which Go can't recover from), loops or eats
+  memory only ends that worker; the answer is "this file can't be read as a
+  PDF". At most 3 workers run at once and 2 for one person (429 `busy`
+  otherwise), and the slot is taken before the file is read. The signed
+  bytes are hashed in place, never copied per signature.
 
 ## Signatures
 
@@ -94,15 +102,23 @@ Download certificate) to their trusted certificates.
 ### Certificates and keys
 
 - Each server has its own **HardlineOS document signing** CA (RSA-3072, 20
-  years), made the first time anyone signs. There was no internal CA to
-  reuse: the TLS certificate, cluster and replication identities are
-  self-signed leaf certificates for other jobs.
+  years), made the first time anyone signs (or an administrator reissues a
+  certificate), never by opening or checking a PDF; its creation is
+  audited (`pdf.ca.create`). There was no internal CA to reuse: the TLS
+  certificate, cluster and replication identities are self-signed leaf
+  certificates for other jobs. It can vouch only for documents: its
+  extended key usage is document signing and Adobe Authentic Documents,
+  and critical name constraints exclude every DNS name, IP range, e-mail
+  address and URI, so it can't issue a working TLS certificate.
 - Each person gets a certificate from it on their first signing: RSA-3072,
   valid for 2 years, naming their display name (CN), username (UID) and the
   server (OU), key usage digital signature and non-repudiation, extended key
-  usage document signing (RFC 9336), Adobe Authentic Documents and e-mail
-  protection. It's renewed 30 days before it expires, and replaced when the
-  display name changes.
+  usage document signing (RFC 9336) and Adobe Authentic Documents. It's
+  renewed 30 days before it expires, and replaced when the display name
+  changes or its key isn't there (after a restore). Without the e-mail
+  protection usage, poppler's `pdfsig` reports the certificate's validation
+  as an unknown issue (the signature itself is valid); Adobe Reader checks
+  for document signing.
 - **The CA key and every person's key live only in hardyd-priv**, in root's
   own 0700 folder `/var/lib/hardyos/keys/docsign`. hardyd builds the PDF
   and the CMS structure and asks hardyd-priv (`docsign.sign`) to sign one
@@ -110,29 +126,54 @@ Download certificate) to their trusted certificates.
   read a key or sign with another person's. hardyd-priv writes an `AUDIT`
   journal line for every signature (user, serial, digest, file, file hash).
 - Administrators revoke or reissue a person's certificate in **Control
-  Panel › Document signing** (the username typed to confirm). Revoking
-  deletes the key at once; the next signing gets a new certificate.
+  Panel › Document signing** (the username typed to confirm); both run as
+  jobs and are audited, also when there's nothing to revoke. Revoking
+  deletes the key at once; the next signing gets a new certificate. A
+  deleted account's certificates are revoked (and can still be found and
+  revoked by its id), and so are those of a domain account that's given to
+  another person with the same name, whose saved signatures are removed
+  too.
+- There's no CRL or OCSP: revocations are this server's own list, and a
+  signature made with a certificate revoked since is flagged whatever
+  signing time it claims (the time comes from the signer, without a
+  timestamp authority).
 
 ### Backups and restores
 
-The CA (`ca.key`, `ca.crt`) and the list of issued certificates
-(`state.json`, with revocations) go into **settings backups with keys** and
-cloud backups (which use the same file set), encrypted with the backup
-password. After a restore, files signed before are "signed by this server"
-again. People's own signing keys are not backed up: after a restore their
-next signing issues a new certificate from the same CA (simpler, and a
-backup never holds a key that could sign as someone). Replication copies
-shared folders and datasets, not the server's keys, so a replica server
-has its own CA.
+**No document signing key is ever backed up.** Settings and cloud backups
+with keys keep the CA certificate, the earlier CA certificates and the list
+of issued certificates (with revocations): public data only. A restore puts
+them in the authority's `restored` folder, which hardyd-priv merges the
+next time it's used:
+
+- the restored CA certificates join the **earlier CAs**: signatures they
+  issued still show as "signed with a certificate from this server";
+- a fresh CA key is made by root at the next signing (or reissue);
+- the certificate lists are joined, revocations kept as the union (a
+  restore never undoes a later revocation), and restored certificates
+  whose keys aren't here can't sign: their owners get a new certificate at
+  their next signing.
+
+Replication copies shared folders and datasets, not the server's keys, so a
+replica server has its own CA.
 
 ### Re-authentication
 
-Signing needs your password, or an authenticator or recovery code if you
-use two-factor sign-in, within the last **5 minutes**. The confirmation is
+Signing needs your password within the last **5 minutes**, or, if you use
+an authenticator app, a code from it (or a recovery code): then the
+password alone isn't enough. The confirmation is
 kept in hardyd's memory for that desktop session only (a hash of its
 session token and your account); another person's or another browser's
 confirmation never counts. Wrong passwords count toward the account's
-re-auth limit. Passkeys for this step are a follow-up.
+re-auth limit, wrong codes toward the two-factor limits, and from outside
+both also toward the public sign-in buckets. Passkeys for this step are a
+follow-up.
+
+Signing (and the certificate issue it may need) is a synchronous, audited
+request rather than a job (decision 597): it's one person's quick action
+that answers with the signed file, behind their fresh re-authentication,
+and the root side checks and journals every call. Revoking and reissuing,
+which change someone else's state, are jobs.
 
 ### Saved signatures
 
@@ -143,15 +184,24 @@ signature id answers "not found".
 
 ### Checking
 
-When a signed PDF is opened, the editor asks `/pdf/verify`. Each signature
-is checked for:
+When a signed PDF is opened, the editor asks `/pdf/verify`, which checks
+**every** signature (up to 20, oldest first) in a worker:
 
 - **intact**: the CMS signature matches the bytes its byte range covers,
   and the range excludes exactly the signature;
 - **whole file**: it covers the file to its end (nothing added after);
-- **trust**: `this_server` (chains to this server's CA at the signing
-  time), `revoked` (this server's, revoked before the signing),
-  `other` ("signed, but not by this server") or `invalid`.
+- **trust**: `this_server` (chains to this server's CA, or one from before a
+  restore, at the signing time), `revoked` (this server's certificate,
+  revoked since), `other` ("signed by a certificate not from this server")
+  or `invalid`.
+
+The banner is green only when every signature is intact and this server's,
+none is revoked, and the newest covers the whole file. Each signature is
+listed: one that covers only an earlier version says so, and whether the
+later changes are covered by a later signature or by no one. A certificate
+not from this server is never the headline: the banner leads with "Signed
+by a certificate not from this server" and shows the name it claims as
+secondary text.
 
 ## API
 
@@ -162,10 +212,10 @@ is checked for:
 | `POST /pdf/sign` | signed in, re-authenticated | sign a PDF you can read |
 | `GET /pdf/verify?share&path` | signed in | check a PDF's signatures |
 | `GET /pdf/certificate` | signed in | your certificate and the CA |
-| `GET /pdf/certificates`, `POST /pdf/certificates/{id}/revoke`, `POST /pdf/certificates/{id}/reissue` | administrators | everyone's certificates |
+| `GET /pdf/certificates`, `POST /pdf/certificates/{id}/revoke`, `POST /pdf/certificates/{id}/reissue` | administrators | everyone's certificates (revoke and reissue are jobs) |
 
 Audit actions: `pdf.reauth`, `pdf.sign` (file, SHA-256 before and after,
-serial), `pdf.signature.save`, `pdf.signature.delete`,
+serial), `pdf.ca.create`, `pdf.signature.save`, `pdf.signature.delete`,
 `pdf.certificate.issue`, `pdf.certificate.revoke`,
 `pdf.certificate.reissue`.
 
@@ -182,4 +232,6 @@ serial), `pdf.signature.save`, `pdf.signature.delete`,
   opened PDF's form is).
 - Signatures are PAdES-style CMS but use the `adbe.pkcs7.detached`
   subfilter, without a timestamp authority: the signing time comes from
-  this server's clock.
+  this server's clock. No CRL or OCSP is published.
+- Follow-ups: passkeys for the signing re-authentication, a timestamp
+  authority, bundled CMaps for CJK text.

@@ -384,3 +384,10 @@
   flex: 1;
   min-width: 160px;
 }
+.pdf-verify__list {
+  margin: 2px 0;
+  padding-left: 18px;
+}
+.pdf-verify__who {
+  font-weight: 650;
+}

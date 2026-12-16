@@ -102,21 +102,7 @@ func PDFSafe(s string) string {
 }
 
 // ErrNotPDF is returned for input that doesn't parse as a PDF.
-var ErrNotPDF = errors.New("this file isn't a PDF that can be signed")
-
-// PageCount opens the PDF and counts its pages (within MaxPDFBytes).
-func PageCount(b []byte) (n int, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			n, err = 0, ErrNotPDF
-		}
-	}()
-	rdr, err := pdf.NewReader(bytes.NewReader(b), int64(len(b)))
-	if err != nil {
-		return 0, ErrNotPDF
-	}
-	return rdr.NumPage(), nil
-}
+var ErrNotPDF = errors.New("this file can't be read as a PDF")
 
 // SignPDF adds the visible stamp and the detached PKCS#7 signature in one
 // incremental update, so the stamp is covered by the signature.

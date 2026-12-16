@@ -209,7 +209,7 @@ export function pdfNameProblem(name: string, taken: string[] = []): string | nul
   if (n.includes("/") || n.includes("\\")) return "Names can't contain / or \\.";
   if (n === "." || n === ".." || n.includes("\0")) return "That name isn't allowed.";
   if (/[\u0000-\u001f\u007f]/.test(n)) return "That name isn't allowed.";
-  if (n.toLowerCase().startsWith(".hardyos")) return "That name is kept for HardlineOS.";
+  if (n.startsWith(".")) return "Names can't start with a dot.";
   if (new TextEncoder().encode(n).length > 200) return "That name is too long.";
   if (!n.toLowerCase().endsWith(".pdf") || n.length < 5) return "The name must end in .pdf.";
   if (taken.some((t) => t.toLowerCase() === n.toLowerCase())) return "Something with that name is already here.";

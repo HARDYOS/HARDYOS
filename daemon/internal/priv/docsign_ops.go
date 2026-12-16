@@ -31,10 +31,12 @@ type DocSignCertArgs struct {
 }
 
 // DocSignCertResult is the certificate (and the CA's), never a key.
+// CACreated: this call made the CA (the first signing on this server).
 type DocSignCertResult struct {
-	Cert   docsign.CertInfo `json:"cert"`
-	CAPEM  string           `json:"caPem"`
-	Issued bool             `json:"issued"`
+	Cert      docsign.CertInfo `json:"cert"`
+	CAPEM     string           `json:"caPem"`
+	Issued    bool             `json:"issued"`
+	CACreated bool             `json:"caCreated"`
 }
 
 // DocSignSignArgs signs one SHA-256 digest with the person's current key,
@@ -55,9 +57,11 @@ type DocSignSignResult struct {
 	Signature []byte `json:"signature"`
 }
 
-// DocSignRevokeArgs revokes a person's active certificates.
+// DocSignRevokeArgs revokes a person's active certificates (UserID), or
+// one certificate (Serial).
 type DocSignRevokeArgs struct {
-	UserID int64  `json:"userId"`
+	UserID int64  `json:"userId,omitempty"`
+	Serial string `json:"serial,omitempty"`
 	By     string `json:"by"`
 }
 
@@ -95,14 +99,18 @@ func RegisterDocSign(s *Server, a *docsign.Authority) {
 		if err := json.Unmarshal(raw, &args); err != nil {
 			return nil, Errorf(CodeBadArgs, "bad arguments")
 		}
-		c, ca, issued, err := a.Cert(args.Identity, args.Issue)
+		r, err := a.Cert(args.Identity, args.Issue)
+		if r.CACreated {
+			journal.Warn("AUDIT document signing: CA created", "for user", args.Identity.Username)
+		}
 		if err != nil {
 			return nil, docsignError(err)
 		}
-		if issued {
+		c := r.Cert
+		if r.Issued {
 			journal.Info("AUDIT document signing: certificate issued", "user", c.Username, "uid", c.UserID, "serial", c.Serial, "until", c.NotAfter)
 		}
-		return DocSignCertResult{Cert: c, CAPEM: ca, Issued: issued}, nil
+		return DocSignCertResult{Cert: c, CAPEM: r.CAPEM, Issued: r.Issued, CACreated: r.CACreated}, nil
 	})
 	s.Handle(OpDocSignSign, func(ctx context.Context, raw json.RawMessage) (any, error) {
 		var args DocSignSignArgs
@@ -130,7 +138,7 @@ func RegisterDocSign(s *Server, a *docsign.Authority) {
 		if err := json.Unmarshal(raw, &args); err != nil {
 			return nil, Errorf(CodeBadArgs, "bad arguments")
 		}
-		out, err := a.Revoke(args.UserID, clip(args.By, 128))
+		out, err := a.Revoke(args.UserID, args.Serial, clip(args.By, 128))
 		if err != nil {
 			return nil, docsignError(err)
 		}

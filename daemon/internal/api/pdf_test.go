@@ -50,10 +50,12 @@ func newPDFEnv(t *testing.T) (*fakeFiles, *client, *client, *client) {
 	broker := events.NewBroker()
 	m := &jobs.Manager{DB: db, Events: broker}
 	RegisterFileJobs(m, fk)
+	pc := priv.NewClient(sock)
+	registerDocSignJobs(m, pc)
 	if err := m.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(New(Config{DB: db, Jobs: m, Events: broker, Files: fk, Priv: priv.NewClient(sock), Insecure: true}))
+	srv := httptest.NewServer(New(Config{DB: db, Jobs: m, Events: broker, Files: fk, Priv: pc, Insecure: true}))
 	t.Cleanup(func() {
 		srv.Close()
 		cancel()
@@ -149,7 +151,7 @@ func TestPDFSigningAPI(t *testing.T) {
 	}
 
 	// Save-as names stay in the folder.
-	for _, bad := range []string{"../escape.pdf", "sub/x.pdf", "x.txt", ".hardyos-upload-x.pdf", ".."} {
+	for _, bad := range []string{"../escape.pdf", "sub/x.pdf", "x.txt", ".hardyos-upload-x.pdf", "..", ".hidden.pdf"} {
 		req := sign
 		req.Name = bad
 		if code := cade.do("POST", "/api/v1/pdf/sign", req, &e); code != 400 {
@@ -214,7 +216,7 @@ func TestPDFSigningAPI(t *testing.T) {
 		t.Fatalf("mine = %d %+v", code, mine)
 	}
 	var none PDFMyCertificate
-	if code := kid.do("GET", "/api/v1/pdf/certificate", nil, &none); code != 200 || none.Certificate != nil {
+	if code := kid.do("GET", "/api/v1/pdf/certificate", nil, &none); code != 200 || none.Certificate != nil || none.CA == nil {
 		t.Fatalf("kid's = %d %+v", code, none)
 	}
 	if code := kid.do("GET", "/api/v1/pdf/certificates", nil, &e); code != 403 {
@@ -228,14 +230,35 @@ func TestPDFSigningAPI(t *testing.T) {
 	if code := bob.do("POST", "/api/v1/pdf/certificates/"+cadeID+"/revoke", PDFCertConfirm{Confirm: "bob"}, &e); code != 400 || e.Code != "confirm_required" {
 		t.Fatalf("revoke unconfirmed = %d %+v", code, e)
 	}
-	if code := bob.do("POST", "/api/v1/pdf/certificates/"+cadeID+"/revoke", PDFCertConfirm{Confirm: "cade"}, &certs); code != 200 || certs.Certificates[0].State != "revoked" {
-		t.Fatalf("revoke = %d %+v", code, certs)
+	var acc struct {
+		Job struct {
+			ID string `json:"id"`
+		} `json:"job"`
 	}
-	if code := cade.do("GET", "/api/v1/pdf/verify?"+q("share", "media", "path", "contract (signed 2).pdf"), nil, &v); code != 200 || v.Signatures[0].RevokedAt == nil || v.Signatures[0].Trust != docsign.TrustThisServer {
+	if code := bob.do("POST", "/api/v1/pdf/certificates/"+cadeID+"/revoke", PDFCertConfirm{Confirm: "cade"}, &acc); code != 202 {
+		t.Fatalf("revoke = %d", code)
+	}
+	if j := waitJob(t, bob, acc.Job.ID); j["state"] != "succeeded" {
+		t.Fatalf("revoke job = %+v", j)
+	}
+	// Nothing left to revoke: refused, and audited.
+	if code := bob.do("POST", "/api/v1/pdf/certificates/"+cadeID+"/revoke", PDFCertConfirm{Confirm: "cade"}, &e); code != 404 {
+		t.Fatalf("second revoke = %d", code)
+	}
+	// A revoked certificate's signatures are flagged, whatever time they claim.
+	if code := cade.do("GET", "/api/v1/pdf/verify?"+q("share", "media", "path", "contract (signed 2).pdf"), nil, &v); code != 200 || v.Signatures[0].RevokedAt == nil ||
+		v.Signatures[0].Trust != docsign.TrustRevoked || v.Trusted {
 		t.Fatalf("signed before revocation = %+v", v)
 	}
-	if code := bob.do("POST", "/api/v1/pdf/certificates/"+cadeID+"/reissue", PDFCertConfirm{Confirm: "cade"}, &certs); code != 200 || certs.Certificates[0].State != "active" {
-		t.Fatalf("reissue = %d %+v", code, certs)
+	if code := bob.do("POST", "/api/v1/pdf/certificates/"+cadeID+"/reissue", PDFCertConfirm{Confirm: "cade"}, &acc); code != 202 {
+		t.Fatalf("reissue = %d", code)
+	}
+	j := waitJob(t, bob, acc.Job.ID)
+	if j["state"] != "succeeded" {
+		t.Fatalf("reissue job = %+v", j)
+	}
+	if code := bob.do("GET", "/api/v1/pdf/certificates", nil, &certs); code != 200 || certs.Certificates[0].State != "active" {
+		t.Fatalf("after reissue = %+v", certs)
 	}
 	// Signing goes on with the new certificate.
 	if code := cade.do("POST", "/api/v1/pdf/sign", sign, &out); code != 200 || out.Serial != certs.Certificates[0].Serial {
@@ -243,6 +266,30 @@ func TestPDFSigningAPI(t *testing.T) {
 	}
 	if !strings.HasSuffix(out.Path, ".pdf") {
 		t.Fatal(out.Path)
+	}
+
+	// Deleting an account revokes its signing certificate.
+	if code := bob.do("POST", "/api/v1/pdf/sign", bobSign, &out); code != 200 {
+		t.Fatalf("bob signs = %d", code)
+	}
+	var bobID int64
+	bob.do("GET", "/api/v1/pdf/certificate", nil, &mine)
+	bobID = mine.Certificate.UserID
+	if code := cade.do("DELETE", "/api/v1/users/"+strconv.FormatInt(bobID, 10), nil, nil); code != 204 {
+		t.Fatalf("delete bob = %d", code)
+	}
+	waitFor(t, "bob's certificate revoked", func() bool {
+		cade.do("GET", "/api/v1/pdf/certificates", nil, &certs)
+		for _, c := range certs.Certificates {
+			if c.Username == "bob" {
+				return c.State == "revoked"
+			}
+		}
+		return false
+	})
+	// The account is gone, but its certificates can still be found by id.
+	if code := cade.do("POST", "/api/v1/pdf/certificates/"+strconv.FormatInt(bobID, 10)+"/revoke", PDFCertConfirm{Confirm: "bob"}, &e); code != 404 || !strings.Contains(e.Message, "no active") {
+		t.Fatalf("revoke for a deleted account = %d %+v", code, e)
 	}
 }
 
@@ -261,5 +308,30 @@ func TestPDFStepUpWindow(t *testing.T) {
 	}
 	if _, ok := p.fresh("tok-old", 1); ok {
 		t.Fatal("an expired re-auth counted")
+	}
+}
+
+// With an authenticator app, the signing re-authentication needs a code;
+// from outside, wrong tries also count in the public buckets.
+func TestPDFReauthNeedsCodeWithTwoFactor(t *testing.T) {
+	e := newMFAEnv(t)
+	cade := e.admin
+	e.totp.enroll(t, "cade")
+	e.login(t, cade, "", "cade", "supersecret1")
+	var er ErrorResponse
+	if code := cade.do("POST", "/api/v1/pdf/reauth", PDFReauthRequest{Password: "supersecret1"}, &er); code != 401 || er.Code != "code_required" {
+		t.Fatalf("password alone with two-factor = %d %+v", code, er)
+	}
+	if code := cade.do("POST", "/api/v1/pdf/reauth", PDFReauthRequest{Code: e.totp.code(t, "cade")}, nil); code != 200 {
+		t.Fatalf("code = %d", code)
+	}
+	// Outside: wrong codes slow down in the public buckets too.
+	limited := false
+	for i := 0; i < 12 && !limited; i++ {
+		code := doFrom(cade, outsideIP, "POST", "/api/v1/pdf/reauth", PDFReauthRequest{Code: "000000"}, &er)
+		limited = code == 429
+	}
+	if !limited {
+		t.Fatal("wrong codes from outside were never slowed down")
 	}
 }

@@ -2,7 +2,7 @@ import type { components } from "@hardy/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "../../api";
 import { downloadUrl, join } from "../files/paths";
-import { uploadFile } from "../files/fileApi";
+import { uploadFile, waitJob } from "../files/fileApi";
 
 // The PDF editor's side of the API: reading and saving go through the
 // ordinary files API (as the person, so their permissions apply to every
@@ -82,8 +82,9 @@ export const useMyCertificate = () => useQuery({ queryKey: ["pdf", "certificate"
 
 export const useCertificates = () => useQuery({ queryKey: ["pdf", "certificates"], queryFn: () => unwrap(api.GET("/pdf/certificates")) });
 
+/** Revoking and reissuing run as jobs (audited); these wait for them. */
 export const revokeCertificate = (id: number, confirm: string) =>
-  unwrap(api.POST("/pdf/certificates/{id}/revoke", { params: { path: { id } }, body: { confirm } }));
+  unwrap(api.POST("/pdf/certificates/{id}/revoke", { params: { path: { id } }, body: { confirm } })).then((r) => waitJob(r.job));
 
 export const reissueCertificate = (id: number, confirm: string) =>
-  unwrap(api.POST("/pdf/certificates/{id}/reissue", { params: { path: { id } }, body: { confirm } }));
+  unwrap(api.POST("/pdf/certificates/{id}/reissue", { params: { path: { id } }, body: { confirm } })).then((r) => waitJob(r.job));

@@ -3,17 +3,22 @@ package docsign
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -43,12 +48,13 @@ var cade = Identity{UserID: 7, Username: "cade", DisplayName: "Cade Hardy", Serv
 // takes, minus the socket).
 func signWith(t *testing.T, a *Authority, id Identity, pdf []byte, visible bool) ([]byte, CertInfo) {
 	t.Helper()
-	info, caPEM, _, err := a.Cert(id, true)
+	res, err := a.Cert(id, true)
 	if err != nil {
 		t.Fatal(err)
 	}
+	info := res.Cert
 	cert, _ := ParseCertPEM(info.CertPEM)
-	ca, _ := ParseCertPEM(caPEM)
+	ca, _ := ParseCertPEM(res.CAPEM)
 	req := Request{PDF: pdf, Cert: cert, CA: ca, Name: id.DisplayName, Reason: "Approved", Time: time.Now(),
 		Signer: &RemoteSigner{Ctx: context.Background(), Pub: cert.PublicKey, Fn: func(_ context.Context, d []byte) ([]byte, error) {
 			return a.SignDigest(id.UserID, info.Serial, d)
@@ -72,22 +78,15 @@ func signWith(t *testing.T, a *Authority, id Identity, pdf []byte, visible bool)
 	return out, info
 }
 
-func caOf(t *testing.T, a *Authority) (*x509.Certificate, map[string]time.Time) {
+func caOf(t *testing.T, a *Authority) ([]*x509.Certificate, map[string]time.Time) {
 	st, err := a.List()
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca, err := ParseCertPEM(st.CAPEM)
-	if err != nil {
-		t.Fatal(err)
+	if len(st.Roots()) == 0 {
+		t.Fatal("no CA")
 	}
-	rev := map[string]time.Time{}
-	for _, c := range st.Certs {
-		if c.RevokedAt != nil {
-			rev[c.Serial] = *c.RevokedAt
-		}
-	}
-	return ca, rev
+	return st.Roots(), st.Revoked()
 }
 
 func TestSignAndVerify(t *testing.T) {
@@ -109,12 +108,10 @@ func TestSignAndVerify(t *testing.T) {
 	if !s.Intact || !s.WholeFile || s.Trust != TrustThisServer || s.Name != "Cade Hardy" || s.Username != "cade" || s.Server != "nas.example" || s.Serial != info.Serial || s.SignedAt == nil {
 		t.Fatalf("signature = %+v", s)
 	}
-	if n, err := PageCount(out); err != nil || n != 3 {
-		t.Fatalf("pages = %d %v", n, err)
-	}
 
 	// The same file checked against another server's CA: signed, but not by this server.
 	other := testAuthority(t)
+	_, _ = other.Cert(cade, true)
 	oca, _ := caOf(t, other)
 	v, _ = Verify(out, oca, nil)
 	if v.Signatures[0].Trust != TrustOther || !v.Signatures[0].Intact || !v.Unchanged {
@@ -157,28 +154,56 @@ func TestTamperDetected(t *testing.T) {
 
 func TestCertIssueRevokeReissue(t *testing.T) {
 	a := testAuthority(t)
-	if _, _, _, err := a.Cert(cade, false); !errors.Is(err, ErrNoCert) {
+	if _, err := a.Cert(cade, false); !errors.Is(err, ErrNoCert) {
 		t.Fatalf("without issue = %v", err)
 	}
-	first, _, issued, err := a.Cert(cade, true)
-	if err != nil || !issued {
+	// Reading never makes the CA.
+	if st, err := a.List(); err != nil || st.CAPEM != "" {
+		t.Fatalf("list made a CA: %v", err)
+	}
+	r, err := a.Cert(cade, true)
+	if err != nil || !r.Issued || !r.CACreated {
 		t.Fatal(err)
 	}
-	again, _, issued, _ := a.Cert(cade, true)
-	if issued || again.Serial != first.Serial {
+	first := r.Cert
+	r, _ = a.Cert(cade, true)
+	if r.Issued || r.CACreated || r.Cert.Serial != first.Serial {
 		t.Fatal("a second call issued another certificate")
 	}
 	cert, _ := ParseCertPEM(first.CertPEM)
 	if cert.Subject.CommonName != "Cade Hardy" || cert.IsCA || cert.NotAfter.Sub(cert.NotBefore) < 700*24*time.Hour ||
-		cert.KeyUsage&x509.KeyUsageDigitalSignature == 0 {
-		t.Fatalf("certificate = %+v", cert.Subject)
+		cert.KeyUsage&x509.KeyUsageDigitalSignature == 0 || len(cert.ExtKeyUsage) != 0 || len(cert.UnknownExtKeyUsage) != 2 {
+		t.Fatalf("certificate = %+v %v %v", cert.Subject, cert.ExtKeyUsage, cert.UnknownExtKeyUsage)
 	}
-	// A signed file before revocation stays valid afterwards; signing stops.
+	ca, _ := ParseCertPEM(r.CAPEM)
+	if !ca.PermittedDNSDomainsCritical || len(ca.ExcludedDNSDomains) != 1 || len(ca.ExcludedIPRanges) != 2 || len(ca.UnknownExtKeyUsage) != 2 {
+		t.Fatalf("CA constraints = %v %v %v", ca.ExcludedDNSDomains, ca.ExcludedIPRanges, ca.UnknownExtKeyUsage)
+	}
+	// The CA can't vouch for a web server.
+	k, _ := rsa.GenerateKey(rand.Reader, 1024)
+	tls := &x509.Certificate{SerialNumber: big.NewInt(9), Subject: pkix.Name{CommonName: "www.example.com"}, DNSNames: []string{"www.example.com"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	caKeyPEM, _ := os.ReadFile(filepath.Join(a.Dir, caKeyFile))
+	caKey, _ := decodeKey(caKeyPEM)
+	der, err := x509.CreateCertificate(rand.Reader, tls, ca, &k.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, _ := x509.ParseCertificate(der)
+	roots := x509.NewCertPool()
+	roots.AddCert(ca)
+	if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: "www.example.com"}); err == nil {
+		t.Fatal("a TLS certificate from the signing CA verified")
+	}
+
+	// A file signed before revocation shows the revocation; signing stops.
 	signed, _ := signWith(t, a, cade, docsigntest.PDF(1), false)
-	time.Sleep(10 * time.Millisecond)
-	revoked, err := a.Revoke(cade.UserID, "admin")
+	revoked, err := a.Revoke(cade.UserID, "", "admin")
 	if err != nil || len(revoked) != 1 || revoked[0].Serial != first.Serial {
 		t.Fatalf("revoke = %+v %v", revoked, err)
+	}
+	if _, err := a.Revoke(cade.UserID, "", "admin"); !errors.Is(err, ErrNoCert) {
+		t.Fatalf("second revoke = %v", err)
 	}
 	d := sha256.Sum256([]byte("x"))
 	if _, err := a.SignDigest(cade.UserID, first.Serial, d[:]); !errors.Is(err, ErrRevoked) {
@@ -187,46 +212,126 @@ func TestCertIssueRevokeReissue(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(a.Dir, keyFile(first.Serial))); !os.IsNotExist(err) {
 		t.Fatal("the revoked key is still on disk")
 	}
-	ca, rev := caOf(t, a)
-	v, _ := Verify(signed, ca, rev)
-	if v.Signatures[0].Trust != TrustThisServer || v.Signatures[0].RevokedAt == nil {
+	roots2, rev := caOf(t, a)
+	v, _ := Verify(signed, roots2, rev)
+	if v.Signatures[0].Trust != TrustRevoked || v.Signatures[0].RevokedAt == nil || v.Trusted {
 		t.Fatalf("signed before revocation = %+v", v.Signatures[0])
 	}
 	// Reissue: the next call makes a new one.
-	next, _, issued, err := a.Cert(cade, true)
-	if err != nil || !issued || next.Serial == first.Serial {
+	r, err = a.Cert(cade, true)
+	if err != nil || !r.Issued || r.CACreated || r.Cert.Serial == first.Serial {
 		t.Fatal("no new certificate after revocation")
 	}
+	next := r.Cert
 	// A changed display name supersedes the old certificate.
 	renamed := cade
 	renamed.DisplayName = "Cade H."
-	third, _, issued, _ := a.Cert(renamed, true)
-	if !issued || third.Serial == next.Serial {
+	if r, _ = a.Cert(renamed, true); !r.Issued || r.Cert.Serial == next.Serial {
 		t.Fatal("a new name didn't get a new certificate")
 	}
 	if _, err := a.SignDigest(cade.UserID, next.Serial, d[:]); !errors.Is(err, ErrMismatch) {
 		t.Fatalf("superseded key signed: %v", err)
 	}
-	// Someone else's serial never signs for this person.
+	// Someone else's serial never signs for this person; revoking by serial works.
 	bob := Identity{UserID: 8, Username: "bob", Server: "nas.example"}
-	bobs, _, _, _ := a.Cert(bob, true)
-	if _, err := a.SignDigest(cade.UserID, bobs.Serial, d[:]); !errors.Is(err, ErrMismatch) {
+	br, _ := a.Cert(bob, true)
+	if _, err := a.SignDigest(cade.UserID, br.Cert.Serial, d[:]); !errors.Is(err, ErrMismatch) {
 		t.Fatalf("signed with another person's key: %v", err)
 	}
-	if _, err := a.SignDigest(bob.UserID, bobs.Serial, d[:5]); !errors.Is(err, ErrBadArgs) {
+	if _, err := a.SignDigest(bob.UserID, br.Cert.Serial, d[:5]); !errors.Is(err, ErrBadArgs) {
 		t.Fatalf("short digest: %v", err)
 	}
-	// The CA key file and every key are private to root.
-	for _, name := range []string{caKeyFile, keyFile(bobs.Serial)} {
+	for _, name := range []string{caKeyFile, keyFile(br.Cert.Serial)} {
 		fi, err := os.Stat(filepath.Join(a.Dir, name))
 		if err != nil || fi.Mode().Perm() != 0o600 {
 			t.Fatalf("%s: %v %v", name, fi, err)
 		}
 	}
+	if out, err := a.Revoke(0, br.Cert.Serial, "admin"); err != nil || len(out) != 1 || out[0].Username != "bob" {
+		t.Fatalf("revoke by serial = %+v %v", out, err)
+	}
 	for _, bad := range []Identity{{}, {UserID: 1, Username: "../x", Server: "s"}, {UserID: 1, Username: "a", Server: "s", DisplayName: "a\nb"}} {
-		if _, _, _, err := a.Cert(bad, true); !errors.Is(err, ErrBadArgs) {
+		if _, err := a.Cert(bad, true); !errors.Is(err, ErrBadArgs) {
 			t.Errorf("%+v accepted", bad)
 		}
+	}
+}
+
+// A restore brings back the CA certificates and the certificate list,
+// never a key: the restored CA joins the previous CAs, a fresh CA signs
+// from then on, and revocations made after the backup survive it.
+func TestRestoredFilesMerge(t *testing.T) {
+	old := testAuthority(t)
+	r, _ := old.Cert(cade, true)
+	signed, _ := signWith(t, old, cade, docsigntest.PDF(1), false)
+	backup := map[string][]byte{}
+	for _, n := range BackupFiles {
+		if b, err := os.ReadFile(filepath.Join(old.Dir, n)); err == nil {
+			backup[n] = b
+		}
+	}
+	if _, ok := backup[caKeyFile]; ok || backup[caCertFile] == nil || backup[stateFile] == nil {
+		t.Fatalf("backup files = %v", BackupFiles)
+	}
+
+	// A new server that has its own CA and a revocation the backup doesn't know.
+	a := testAuthority(t)
+	_, _ = a.Cert(Identity{UserID: 8, Username: "bob", Server: "nas.example"}, true)
+	_ = os.MkdirAll(filepath.Join(a.Dir, RestoredDir), 0o700)
+	for n, b := range backup {
+		_ = os.WriteFile(filepath.Join(a.Dir, RestoredDir, n), b, 0o600)
+	}
+	st, err := a.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(a.Dir, RestoredDir)); !os.IsNotExist(err) {
+		t.Fatal("the restored files are still there")
+	}
+	if len(st.Roots()) != 2 {
+		t.Fatalf("roots = %d", len(st.Roots()))
+	}
+	v, _ := Verify(signed, st.Roots(), st.Revoked())
+	if !v.Trusted || v.Signatures[0].Trust != TrustThisServer {
+		t.Fatalf("old signature after restore = %+v", v.Signatures[0])
+	}
+	// cade's old certificate has no key here: it can't sign, a new one is issued.
+	var got *CertInfo
+	for i := range st.Certs {
+		if st.Certs[i].Serial == r.Cert.Serial {
+			got = &st.Certs[i]
+		}
+	}
+	if got == nil || !got.Superseded {
+		t.Fatalf("restored certificate = %+v", got)
+	}
+	nr, err := a.Cert(cade, true)
+	if err != nil || !nr.Issued || nr.CACreated {
+		t.Fatalf("after restore = %+v %v", nr, err)
+	}
+	// Revoke on this server, then restore the same (older) backup again:
+	// the revocation stays.
+	if _, err := a.Revoke(cade.UserID, "", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.MkdirAll(filepath.Join(a.Dir, RestoredDir), 0o700)
+	for n, b := range backup {
+		_ = os.WriteFile(filepath.Join(a.Dir, RestoredDir, n), b, 0o600)
+	}
+	st, _ = a.List()
+	for _, c := range st.Certs {
+		if c.Serial == nr.Cert.Serial && c.RevokedAt == nil {
+			t.Fatal("a restore undid a revocation")
+		}
+	}
+	// An old backup's revocation also comes in.
+	oldRev, _ := old.Revoke(cade.UserID, "", "old-admin")
+	b, _ := os.ReadFile(filepath.Join(old.Dir, stateFile))
+	_ = os.MkdirAll(filepath.Join(a.Dir, RestoredDir), 0o700)
+	_ = os.WriteFile(filepath.Join(a.Dir, RestoredDir, stateFile), b, 0o600)
+	st, _ = a.List()
+	if _, ok := st.Revoked()[oldRev[0].Serial]; !ok {
+		t.Fatal("the restored revocation was lost")
 	}
 }
 
@@ -247,10 +352,9 @@ func TestBadInput(t *testing.T) {
 		t.Fatal("oversized PNG accepted")
 	}
 	a := testAuthority(t)
-	_, caPEM, _, _ := a.Cert(cade, true)
-	ca, _ := ParseCertPEM(caPEM)
-	info, _, _, _ := a.Cert(cade, false)
-	cert, _ := ParseCertPEM(info.CertPEM)
+	r, _ := a.Cert(cade, true)
+	ca, _ := ParseCertPEM(r.CAPEM)
+	cert, _ := ParseCertPEM(r.Cert.CertPEM)
 	_, err := SignPDF(Request{PDF: docsigntest.PDF(1), Cert: cert, CA: ca, Signer: &RemoteSigner{Pub: cert.PublicKey},
 		Placement: &Placement{Page: 4, Width: 100, Height: 40}, StampPNG: []byte{1}})
 	if !errors.Is(err, ErrBadArgs) {
@@ -350,16 +454,60 @@ func TestPDFSafeStrings(t *testing.T) {
 	// A reason that tries to write into the signature dictionary leaves a
 	// signature that still verifies.
 	a := testAuthority(t)
-	info, caPEM, _, _ := a.Cert(cade, true)
+	r, _ := a.Cert(cade, true)
+	info := r.Cert
 	cert, _ := ParseCertPEM(info.CertPEM)
-	ca, _ := ParseCertPEM(caPEM)
+	ca, _ := ParseCertPEM(r.CAPEM)
 	out, err := SignPDF(Request{PDF: docsigntest.PDF(1), Cert: cert, CA: ca, Name: "Zoë", Reason: "ok é) /Contents <00> /X (", Time: time.Now(),
 		Signer: &RemoteSigner{Ctx: context.Background(), Pub: cert.PublicKey, Fn: func(_ context.Context, d []byte) ([]byte, error) { return a.SignDigest(cade.UserID, info.Serial, d) }}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := Verify(out, ca, nil)
+	v, err := Verify(out, []*x509.Certificate{ca}, nil)
 	if err != nil || !v.Unchanged || len(v.Signatures) != 1 || v.Signatures[0].Trust != TrustThisServer {
 		t.Fatalf("verify = %+v %v", v, err)
+	}
+}
+
+// appendUpdate adds an incremental update that replaces object num.
+func appendUpdate(t *testing.T, pdf []byte, num int, body string) []byte {
+	t.Helper()
+	sx := regexp.MustCompile(`startxref\s+(\d+)\s+%%EOF\s*$`).FindSubmatch(pdf)
+	sz := regexp.MustCompile(`/Size (\d+)`).FindAllSubmatch(pdf, -1)
+	if sx == nil || len(sz) == 0 {
+		t.Fatal("no startxref or /Size")
+	}
+	out := bytes.Clone(pdf)
+	off := len(out)
+	out = append(out, fmt.Sprintf("%d 0 obj\n%s\nendobj\n", num, body)...)
+	x := len(out)
+	out = append(out, fmt.Sprintf("xref\n%d 1\n%010d 00000 n \ntrailer\n<< /Size %s /Root 1 0 R /Prev %s >>\nstartxref\n%d\n%%%%EOF\n", num, off, sz[len(sz)-1][1], sx[1], x)...)
+	return out
+}
+
+// A signs; someone rewrites page 1 in an update and B signs that: every
+// signature is listed, A's covers only the earlier version.
+func TestEarlierSignatureCoversEarlierVersion(t *testing.T) {
+	a := testAuthority(t)
+	first, _ := signWith(t, a, cade, docsigntest.PDF(1), false)
+	content := "BT /F1 24 Tf 72 720 Td (Page 1 now says something else) Tj ET"
+	changed := appendUpdate(t, first, 5, fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content))
+	roots, rev := caOf(t, a)
+	v, err := Verify(changed, roots, rev)
+	if err != nil || v.Unchanged || v.Trusted || !v.Signatures[0].Intact || v.Signatures[0].WholeFile {
+		t.Fatalf("unsigned change = %+v %v", v, err)
+	}
+	bob := Identity{UserID: 8, Username: "bob", DisplayName: "Bob", Server: "nas.example"}
+	both, _ := signWith(t, a, bob, changed, false)
+	roots, rev = caOf(t, a)
+	v, err = Verify(both, roots, rev)
+	if err != nil || len(v.Signatures) != 2 || !v.Unchanged {
+		t.Fatalf("two signatures = %+v %v", v, err)
+	}
+	if v.Signatures[0].Username != "cade" || v.Signatures[0].WholeFile || !v.Signatures[0].Intact || v.Signatures[1].Username != "bob" || !v.Signatures[1].WholeFile {
+		t.Fatalf("signatures = %+v", v.Signatures)
+	}
+	if v.Signatures[0].CoveredBytes >= v.Signatures[1].CoveredBytes {
+		t.Fatal("not oldest first")
 	}
 }

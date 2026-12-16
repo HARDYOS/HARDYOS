@@ -78,7 +78,7 @@ describe("names", () => {
   });
 
   it("keeps save-as names inside the folder", () => {
-    for (const bad of ["../x.pdf", "a/b.pdf", "a\\b.pdf", "x.txt", "", ".hardyos-upload-1.pdf", "a\u0001.pdf", ".pdf"]) {
+    for (const bad of ["../x.pdf", "a/b.pdf", "a\\b.pdf", "x.txt", "", ".hardyos-upload-1.pdf", "a\u0001.pdf", ".pdf", ".hidden.pdf"]) {
       expect(pdfNameProblem(bad), bad).not.toBeNull();
     }
     expect(pdfNameProblem("ok.pdf")).toBeNull();

@@ -36,7 +36,7 @@ import {
   ZoomOutIcon,
 } from "./icons";
 import { type Action, type Annotation, type History, type PageRef, type Rect, apply, initialHistory, isEdited, newId, redo, sourcePages, splitName, undo, versionName } from "./model";
-import { SERVER_PDF_LIMIT, fetchBytes, fileUrl, namesIn, type PdfVerification, saveBytes, signPdf, useVerification, verifyKey } from "./pdfApi";
+import { SERVER_PDF_LIMIT, fetchBytes, fileUrl, namesIn, type PdfSignatureInfo, type PdfVerification, saveBytes, signPdf, useVerification, verifyKey } from "./pdfApi";
 import { openPdf } from "./pdfjs";
 import { runBuild } from "./runBuild";
 import "./pdf.css";
@@ -551,31 +551,63 @@ function Editor({ share, path, userName, onOpen, onReload }: { share: string; pa
 // ---- verification banner ------------------------------------------------------
 
 export function VerifyBanner({ v, loading }: { v?: PdfVerification; loading: boolean }) {
-  if (loading || !v || !v.signed) return null;
-  const last = v.signatures[v.signatures.length - 1]!;
-  const when = (s: (typeof v.signatures)[number]) => (s.signedAt ? new Date(s.signedAt).toLocaleString() : "an unknown time");
-  const ok = v.unchanged && last.trust === "this_server";
-  const tone = !last.intact ? "bad" : ok ? "good" : "warn";
-  const trust: Record<string, string> = {
-    this_server: `signed with a certificate from this server (${v.server})`,
-    revoked: "signed with a certificate this server has revoked",
-    other: "signed, but not by this server",
-    invalid: "the signature doesn't match the file",
+  if (loading || !v || !v.signed || v.signatures.length === 0) return null;
+  const sigs = v.signatures;
+  const last = sigs[sigs.length - 1]!;
+  const when = (s: PdfSignatureInfo) => (s.signedAt ? new Date(s.signedAt).toLocaleString() : "an unknown time");
+  const ours = (s: PdfSignatureInfo) => s.trust === "this_server" || s.trust === "revoked";
+  // Only this server vouches for the name: anything else leads with what's known, not the claim.
+  const who = (s: PdfSignatureInfo) =>
+    !s.intact
+      ? "A broken signature"
+      : ours(s)
+        ? `${s.name}${s.username ? ` (${s.username}${s.server ? ` on ${s.server}` : ""})` : ""}`
+        : "A certificate not from this server";
+  const status = (s: PdfSignatureInfo, i: number) => {
+    const parts: string[] = [when(s)];
+    if (!s.intact) parts.push(s.problem ?? "the signature doesn't match the file");
+    else if (s.trust === "other") parts.push(`claims to be “${s.name}”, issued by “${s.issuer}”`);
+    if (s.trust === "revoked" || s.revokedAt) parts.push("certificate since revoked");
+    if (s.intact && !s.wholeFile) {
+      const later = sigs.slice(i + 1).filter((x) => x.intact);
+      parts.push(
+        i === sigs.length - 1
+          ? "the file was changed after this signature, and no one signed the changes"
+          : `covers only an earlier version; the file was changed after it${later.length > 0 && v.unchanged ? `, and the changes are covered by the signature of ${who(sigs[sigs.length - 1]!)}` : ""}`,
+      );
+    }
+    return parts.join(" · ");
   };
+  const tone = v.trusted ? "good" : !last.intact ? "bad" : "warn";
+  const headline = v.trusted
+    ? sigs.length === 1
+      ? `Signed by ${who(last)} · unchanged since it was signed`
+      : `Signed ${sigs.length} times on this server · unchanged since the last signature`
+    : !last.intact
+      ? "Signature broken"
+      : !v.unchanged
+        ? "Changed after it was signed"
+        : sigs.some((s) => !ours(s))
+          ? "Signed by a certificate not from this server"
+          : sigs.some((s) => s.trust === "revoked")
+            ? "Signed with a certificate since revoked"
+            : "Signed, with problems";
   return (
     <div className={`pdf-verify pdf-verify--${tone}`} role="status">
       {tone === "good" ? <ShieldCheckIcon size={18} /> : <ShieldAlertIcon size={18} />}
       <div className="pdf-verify__text">
-        <strong>
-          {last.intact ? `Signed by ${last.name}${last.username ? ` (${last.username}${last.server ? ` on ${last.server}` : ""})` : ""}` : "Signature broken"}
-        </strong>
-        <span className="small">
-          {when(last)} · {trust[last.trust] ?? last.trust}
-          {last.revokedAt && last.trust === "this_server" ? " (the certificate was revoked later)" : ""} ·{" "}
-          {v.unchanged ? "unchanged since it was signed" : last.intact ? "changed after it was signed" : (last.problem ?? "changed after it was signed")}
-          {v.signatures.length > 1 ? ` · ${v.signatures.length} signatures` : ""}
+        <strong>{headline}</strong>
+        <ol className="pdf-verify__list">
+          {sigs.map((s, i) => (
+            <li key={`${s.serial}-${i}`} className="small">
+              <span className="pdf-verify__who">{who(s)}</span> — {status(s, i)}
+            </li>
+          ))}
+        </ol>
+        <span className="small muted">
+          A tamper-evident signature from a HardlineOS server ({v.server}), not a government-recognised qualified electronic signature. Revocations are this server's own list
+          (no CRL or OCSP).
         </span>
-        <span className="small muted">A tamper-evident signature from a HardlineOS server, not a government-recognised qualified electronic signature.</span>
       </div>
     </div>
   );

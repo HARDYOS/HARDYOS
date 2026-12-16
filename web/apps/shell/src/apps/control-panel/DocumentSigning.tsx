@@ -25,7 +25,7 @@ export function DocumentSigning() {
 
   if (q.isPending) return <Loading />;
   if (q.isError) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />;
-  const { ca, certificates } = q.data;
+  const { ca, certificates, previousCas } = q.data;
 
   function downloadCA() {
     if (!ca) return;
@@ -58,8 +58,11 @@ export function DocumentSigning() {
           <p className="small muted">Made the first time someone signs.</p>
         )}
         <p className="small muted">
-          Its key is kept by the root helper and goes into settings backups with keys, so a restored server still recognises its own signatures. To have other PDF readers
-          trust these signatures, add this certificate to them as a trusted certificate.
+          Its key never leaves the root helper and is never backed up. Settings backups with keys keep its certificate and the list of issued certificates, so after a
+          restore the server still recognises the signatures it made before (a new key signs from then on).
+          {previousCas ? ` ${previousCas} earlier signing ${previousCas === 1 ? "authority" : "authorities"} from before a restore still count${previousCas === 1 ? "s" : ""} as this server's.` : ""}{" "}
+          It can only vouch for documents, not web sites. To have other PDF readers trust these signatures, add this certificate to them as a trusted certificate.
+          Revocations are this server's own list (there's no CRL or OCSP).
         </p>
       </Card>
       <Card title="Signing certificates">
@@ -128,7 +131,7 @@ export function DocumentSigning() {
         >
           <Alert tone={action.kind === "revoke" ? "warn" : "info"}>
             {action.kind === "revoke"
-              ? "Its key is deleted at once. Files it signed show that the certificate was revoked; a new certificate is made the next time they sign."
+              ? "Its key is deleted at once. Files it signed show that the certificate was revoked, whenever they were signed; a new certificate is made the next time they sign."
               : "The current certificate is revoked and its key deleted, and a new one is issued now."}
           </Alert>
           <p className="small">Type the username to confirm.</p>

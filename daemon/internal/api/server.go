@@ -21,6 +21,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/clientip"
 	"github.com/hardyos/hardyos/daemon/internal/cloudbackups"
 	"github.com/hardyos/hardyos/daemon/internal/cluster/ha"
+	"github.com/hardyos/hardyos/daemon/internal/docsign"
 	"github.com/hardyos/hardyos/daemon/internal/events"
 	"github.com/hardyos/hardyos/daemon/internal/files"
 	"github.com/hardyos/hardyos/daemon/internal/hostnames"
@@ -143,6 +144,10 @@ type Config struct {
 	// the Document Server reaches hardyd (tests, the integration job).
 	OfficeCallbackBase string
 
+	// PDFWorker parses PDFs for signing and checking (a default one when
+	// nil: this binary started as the worker).
+	PDFWorker *docsign.Worker
+
 	// StreamingClient replaces the client for Sunshine's API in game
 	// streaming VMs (tests).
 	StreamingClient *streaming.Client
@@ -172,6 +177,8 @@ type Server struct {
 	// pdfReauth: desktop sessions whose person re-authenticated to sign
 	// PDFs (decision 597).
 	pdfReauth pdfStepUps
+	// pdfWorker parses PDFs in child processes (decision 599).
+	pdfWorker *docsign.Worker
 	dav       davState
 	started   time.Time
 	log       *slog.Logger
@@ -231,6 +238,10 @@ func New(cfg Config) *Server {
 	}
 	s := &Server{cfg: cfg, mux: http.NewServeMux(), started: time.Now(), log: cfg.Logger,
 		ips: &clientip.Resolver{Trusted: cfg.TrustedProxies}, pubLimiter: auth.NewDelayLimiter()}
+	s.pdfWorker = cfg.PDFWorker
+	if s.pdfWorker == nil {
+		s.pdfWorker = &docsign.Worker{}
+	}
 	s.proxy = &appProxy{s: s}
 	s.remote = &remoteRuntime{s: s}
 	s.hosts = &hostRuntime{s: s}

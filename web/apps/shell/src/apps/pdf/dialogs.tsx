@@ -254,6 +254,10 @@ export function SignDialog({
       onClose();
     } catch (err) {
       if (err instanceof ApiFailure && err.code === "reauth_required") setFresh(false);
+      if (err instanceof ApiFailure && err.code === "code_required") {
+        setHow("code");
+        setSecret("");
+      }
       setError(errorMessage(err));
       setBusy(false);
     }

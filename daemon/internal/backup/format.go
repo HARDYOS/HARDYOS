@@ -88,24 +88,34 @@ var Allowed = []string{
 	"var/lib/hardyos/tls/server.crt",
 	"var/lib/hardyos/tls/server.key",
 	"var/lib/hardyos/keys/", // *.key
-	// The document signing CA and its list of issued certificates
-	// (decision 599), so a restored server's old signatures are still its
-	// own. People's signing keys aren't kept: a new certificate is issued
-	// at their next signing.
-	DocSignCAKey,
-	DocSignCACert,
-	DocSignState,
+	// The document signing CA's certificates and its list of issued
+	// certificates, never a key (decision 599, as amended). They're
+	// restored into the authority's "restored" folder, which it merges: the
+	// old CA certificates keep old signatures this server's.
+	DocSignRestoredCACert,
+	DocSignRestoredPrevious,
+	DocSignRestoredState,
 	"etc/ssh/ssh_host_", // host keys
 	domainConfigPath,
 	domainArchivePath,
 }
 
-// The document signing CA's files (internal/docsign, in zfs.KeyDir/docsign).
+// The document signing authority's folder (internal/docsign, in
+// zfs.KeyDir/docsign): the public files a backup takes, and where a
+// restore puts them.
 const (
-	DocSignCAKey  = "var/lib/hardyos/keys/docsign/ca.key"
-	DocSignCACert = "var/lib/hardyos/keys/docsign/ca.crt"
-	DocSignState  = "var/lib/hardyos/keys/docsign/state.json"
+	DocSignDir              = "var/lib/hardyos/keys/docsign"
+	DocSignRestoredCACert   = DocSignDir + "/restored/ca.crt"
+	DocSignRestoredPrevious = DocSignDir + "/restored/previous-cas.pem"
+	DocSignRestoredState    = DocSignDir + "/restored/state.json"
 )
+
+// docSignBackup maps each backed-up file to its place in the archive.
+var docSignBackup = map[string]string{
+	DocSignDir + "/ca.crt":           DocSignRestoredCACert,
+	DocSignDir + "/previous-cas.pem": DocSignRestoredPrevious,
+	DocSignDir + "/state.json":       DocSignRestoredState,
+}
 
 // The domain controller's files (see internal/domain).
 const (
