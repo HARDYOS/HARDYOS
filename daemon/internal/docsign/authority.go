@@ -478,7 +478,10 @@ func (a *Authority) mergeRestored() error {
 		if err := IsSigningCAProfile(c); err != nil {
 			fp := Fingerprint(c)
 			a.log().Warn("AUDIT document signing: CA certificate in a restored backup refused", "sha256", fp, "reason", err.Error())
-			st.RejectedCAs = append(st.RejectedCAs, fp+" ("+err.Error()+")")
+			var ok bool
+			if st.RejectedCAs, ok = addPending(st.RejectedCAs, fp+" ("+err.Error()+")"); !ok {
+				a.log().Warn("AUDIT document signing: too many refused CA certificates waiting to be audited; this one is only in the journal", "sha256", fp)
+			}
 			continue
 		}
 		have[k] = true
@@ -486,7 +489,10 @@ func (a *Authority) mergeRestored() error {
 		if !known[k] {
 			fp := Fingerprint(c)
 			a.log().Warn("AUDIT document signing: earlier CA certificate restored from a backup", "sha256", fp, "subject", c.Subject.CommonName)
-			st.RestoredCAs = append(st.RestoredCAs, fp)
+			var ok bool
+			if st.RestoredCAs, ok = addPending(st.RestoredCAs, fp); !ok {
+				a.log().Warn("AUDIT document signing: too many restored CA certificates waiting to be audited; this one is only in the journal", "sha256", fp)
+			}
 		}
 	}
 	var restored State
@@ -569,22 +575,64 @@ func (a *Authority) List() (*State, error) {
 	return st, nil
 }
 
-// Ack drops restored and refused CA fingerprints hardyd has audited.
+// MaxAck is how many fingerprints one Ack takes; MaxPendingCAs how many
+// restored and how many refused CA certificates wait for hardyd's audit
+// (more are only in the journal).
+const (
+	MaxAck        = 100
+	MaxPendingCAs = 100
+)
+
+var fingerprintRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// IsFingerprint reports a SHA-256 fingerprint as Fingerprint writes it.
+func IsFingerprint(s string) bool { return fingerprintRE.MatchString(s) }
+
+// PendingFingerprint is the fingerprint of a RestoredCAs or RejectedCAs
+// entry (a refused one carries its reason after it).
+func PendingFingerprint(entry string) string {
+	fp, _, _ := strings.Cut(entry, " ")
+	return fp
+}
+
+// addPending adds entry to l unless its fingerprint is there already or l
+// is full; false when it wasn't added.
+func addPending(l []string, entry string) ([]string, bool) {
+	fp := PendingFingerprint(entry)
+	for _, x := range l {
+		if PendingFingerprint(x) == fp {
+			return l, true
+		}
+	}
+	if len(l) >= MaxPendingCAs {
+		return l, false
+	}
+	return append(l, entry), true
+}
+
+// Ack drops restored and refused CA fingerprints hardyd has audited (at
+// most MaxAck, each a SHA-256 fingerprint).
 func (a *Authority) Ack(fps []string) error {
+	if len(fps) > MaxAck {
+		return fmt.Errorf("%w: at most %d fingerprints", ErrBadArgs, MaxAck)
+	}
+	done := map[string]bool{}
+	for _, f := range fps {
+		if !IsFingerprint(f) {
+			return fmt.Errorf("%w: fingerprint", ErrBadArgs)
+		}
+		done[f] = true
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	st, err := a.prepare()
 	if err != nil {
 		return err
 	}
-	done := map[string]bool{}
-	for _, f := range fps {
-		done[f] = true
-	}
 	keep := func(l []string) []string {
 		var out []string
 		for _, x := range l {
-			if !done[x] {
+			if !done[PendingFingerprint(x)] {
 				out = append(out, x)
 			}
 		}
@@ -858,7 +906,12 @@ func (a *Authority) revoke(uid int64, serial, by string, cutoff time.Time) ([]Ce
 		if !cutoff.IsZero() && issuedAt(*c).After(cutoff) {
 			continue
 		}
-		if serial == "" && c.Superseded {
+		// Revoking a person's certificates (by account) skips superseded
+		// ones, which can't sign any more anyway; with a cutoff (an account
+		// deleted or given to someone else) every certificate issued up to
+		// it is revoked, superseded or not, so none of its signatures
+		// still counts as that account's.
+		if serial == "" && cutoff.IsZero() && c.Superseded {
 			continue
 		}
 		t := now

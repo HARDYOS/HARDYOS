@@ -305,7 +305,7 @@ func TestRestoredFilesMerge(t *testing.T) {
 	if again, _ := a.List(); len(again.RestoredCAs) != 1 || len(again.RejectedCAs) != 1 {
 		t.Fatal("restored CAs lost before they were acknowledged")
 	}
-	if err := a.Ack(append(st.RestoredCAs, st.RejectedCAs...)); err != nil {
+	if err := a.Ack([]string{PendingFingerprint(st.RestoredCAs[0]), PendingFingerprint(st.RejectedCAs[0])}); err != nil {
 		t.Fatal(err)
 	}
 	if again, _ := a.List(); len(again.RestoredCAs) != 0 || len(again.RejectedCAs) != 0 || len(again.Roots()) != 2 {

@@ -8,12 +8,22 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/hardyos/hardyos/daemon/internal/docsign/docsigntest"
 )
+
+// init does what hardyd's package main does: the worker's main goroutine
+// stays on the main thread from the start.
+func init() {
+	if IsWorker(os.Args) {
+		runtime.LockOSThread()
+	}
+}
 
 func TestMain(m *testing.M) {
 	RunWorkerIfAsked()
@@ -39,6 +49,11 @@ func fakeWorker(mode string) int {
 	case "__fake-worker-rewrite":
 		_ = writeJSONFrame(out, workerMessage{Type: "result", HasPDF: true})
 		_ = writeFrame(out, append([]byte("%PDF-9.9 rewritten\n"), pdf...))
+	case "__fake-worker-warnings":
+		for range 2 {
+			_ = writeJSONFrame(out, workerMessage{Type: "warning", Error: "oom_score_adj"})
+		}
+		_ = writeJSONFrame(out, workerMessage{Type: "result", Verification: &Verification{Signatures: []Signature{}}})
 	case "__fake-worker-noisy":
 		fmt.Printf("\x00\x00\x00\x10{\"type\":\"result\"}")
 		_ = writeJSONFrame(out, workerMessage{Type: "result", Verification: &Verification{Signatures: []Signature{}}})
@@ -74,6 +89,9 @@ func TestWorkerParentChecks(t *testing.T) {
 	}
 	if _, err := (&Worker{Exe: fakeExe(t, "__fake-worker-rewrite")}).Sign(context.Background(), 1, req); !errors.Is(err, ErrWorker) {
 		t.Fatalf("rewritten PDF = %v", err)
+	}
+	if _, err := (&Worker{Exe: fakeExe(t, "__fake-worker-warnings")}).Verify(context.Background(), 1, req.PDF, nil, nil); !errors.Is(err, ErrWorker) {
+		t.Fatalf("two warnings = %v", err)
 	}
 	v, err := (&Worker{Exe: fakeExe(t, "__fake-worker-noisy")}).Verify(context.Background(), 1, req.PDF, nil, nil)
 	if err != nil || v == nil {
@@ -200,22 +218,49 @@ func TestWorkerLimits(t *testing.T) {
 }
 
 // The worker runs with no capabilities at all (hardyd has
-// CAP_NET_BIND_SERVICE), no_new_privs and the highest OOM score. CI runs
-// this in the Go job's PDF step too, built without the race detector: the
-// production path, where hardening reaches every thread.
+// CAP_NET_BIND_SERVICE), no_new_privs and the highest OOM score, on every
+// thread. CI runs this in the Go job's PDF step too, built like hardyd
+// (CGO_ENABLED=0, no race detector) and started with CAP_NET_BIND_SERVICE
+// in its ambient set (HARDYOS_PDF_CAPS=1): the production path, where
+// there is a capability to drop and hardening reaches every thread at once.
 func TestWorkerProbe(t *testing.T) {
+	if os.Getenv("HARDYOS_PDF_CAPS") == "1" {
+		st, err := os.ReadFile("/proc/self/status")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(st), "CapEff:\t") || strings.Contains(string(st), "CapEff:\t0000000000000000") {
+			t.Fatalf("HARDYOS_PDF_CAPS=1 but this test runs without capabilities:\n%s", st)
+		}
+	}
 	p, err := (&Worker{}).Probe(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("worker: %v (race detector: %v)", p, raceEnabled)
+	t.Logf("worker: %v (race detector: %v, cgo: %v)", p, raceEnabled, cgoEnabled)
+	if n, _ := strconv.Atoi(p["Threads"]); n < 1 {
+		t.Errorf("no thread read: %q", p["Threads"])
+	}
+	if !cgoEnabled && p["AllThreads"] != "1" {
+		t.Errorf("a build without cgo took the single-thread fallback (AllThreads %q)", p["AllThreads"])
+	}
+	if os.Getenv("HARDYOS_PDF_CAPS") == "1" && p["AllThreads"] != "1" {
+		t.Errorf("the production path wasn't taken (AllThreads %q)", p["AllThreads"])
+	}
+	prefix := ""
+	if p["AllThreads"] != "1" {
+		// The single-thread fallback (a cgo build, such as the race
+		// detector's): only the parsing thread is hardened.
+		prefix = "main."
+		t.Logf("single-thread fallback: checking the main thread only")
+	}
 	for _, k := range []string{"CapInh", "CapPrm", "CapEff", "CapAmb"} {
-		if p[k] != "0000000000000000" {
-			t.Errorf("%s = %q", k, p[k])
+		if p[prefix+k] != "0000000000000000" {
+			t.Errorf("%s = %q", prefix+k, p[prefix+k])
 		}
 	}
-	if p["NoNewPrivs"] != "1" {
-		t.Errorf("NoNewPrivs = %q", p["NoNewPrivs"])
+	if p[prefix+"NoNewPrivs"] != "1" {
+		t.Errorf("NoNewPrivs = %q", p[prefix+"NoNewPrivs"])
 	}
 	if p["oom_score_adj"] != "1000" {
 		t.Errorf("oom_score_adj = %q", p["oom_score_adj"])

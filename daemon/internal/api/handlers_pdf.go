@@ -422,18 +422,33 @@ func (s *Server) docsignState(ctx context.Context) (*docsign.State, error) {
 	if err := s.cfg.Priv.Call(ctx, priv.OpDocSignList, struct{}{}, &st); err != nil {
 		return nil, err
 	}
+	var done []string
+	seen := map[string]bool{}
 	for _, fp := range st.RestoredCAs {
-		s.auditSystem(ctx, "pdf.ca.restore", fp, audit.Success, "an earlier document signing CA from a restored backup: its signatures count as this server's (SHA-256 "+fp+")")
+		if f := docsign.PendingFingerprint(fp); docsign.IsFingerprint(f) && !seen[f] {
+			seen[f] = true
+			done = append(done, f)
+		}
+		s.auditSystem(ctx, "pdf.ca.restore", docsign.PendingFingerprint(fp), audit.Success, "an earlier document signing CA from a restored backup: its signatures count as this server's (SHA-256 "+fp+")")
 	}
-	for _, fp := range st.RejectedCAs {
-		s.auditSystem(ctx, "pdf.ca.restore", fp, audit.Denied, "a CA certificate in a restored backup isn't a document signing CA and was ignored: "+fp)
+	for _, e := range st.RejectedCAs {
+		f := docsign.PendingFingerprint(e)
+		if docsign.IsFingerprint(f) && !seen[f] {
+			seen[f] = true
+			done = append(done, f)
+		}
+		s.auditSystem(ctx, "pdf.ca.restore", f, audit.Denied, "a CA certificate in a restored backup isn't a document signing CA and was ignored: "+e)
 	}
 	// Audited: hardyd-priv may forget them (they stay in its state until
-	// then, so a restart in between doesn't lose them).
-	if done := append(append([]string{}, st.RestoredCAs...), st.RejectedCAs...); len(done) > 0 {
-		if err := s.cfg.Priv.Call(ctx, priv.OpDocSignAck, priv.DocSignAckArgs{Fingerprints: done}, nil); err != nil {
+	// then, so a restart in between doesn't lose them). The op takes at
+	// most docsign.MaxAck at a time.
+	for len(done) > 0 {
+		n := min(len(done), docsign.MaxAck)
+		if err := s.cfg.Priv.Call(ctx, priv.OpDocSignAck, priv.DocSignAckArgs{Fingerprints: done[:n]}, nil); err != nil {
 			s.log.Warn("acknowledging restored signing CAs", "err", err)
+			break
 		}
+		done = done[n:]
 	}
 	return &st, nil
 }

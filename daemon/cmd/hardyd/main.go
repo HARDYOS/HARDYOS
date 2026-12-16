@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
 	"syscall"
@@ -58,6 +59,16 @@ var mailOptions api.MailOptions
 
 // sftpAuth is the SFTP sign-in socket from systemd (hardyd-sftp-auth.socket).
 var sftpAuth net.Listener
+
+// init locks the main goroutine to the main thread from the start when
+// this process is the PDF worker (decision 599): where hardening can only
+// reach one thread, that's the one that parses. Package main's init runs on
+// the main thread with the main goroutine still locked to it.
+func init() {
+	if docsign.IsWorker(os.Args) {
+		runtime.LockOSThread()
+	}
+}
 
 func main() {
 	// The PDF worker (decision 599): this binary, started to parse one PDF.

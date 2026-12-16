@@ -15,9 +15,11 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -59,7 +61,7 @@ var ErrWorker = fmt.Errorf("%w: reading it took too long or too much memory", Er
 // RunWorkerIfAsked makes this process the PDF worker when it was started
 // with WorkerArg (hardyd's main and test binaries call it first).
 func RunWorkerIfAsked() {
-	if len(os.Args) > 1 && os.Args[1] == WorkerArg {
+	if IsWorker(os.Args) {
 		// Requests come on stdin; answers go out on fd 3, a pipe only the
 		// parent reads. stdout and stderr are /dev/null, so nothing the
 		// PDF libraries print can be taken for an answer.
@@ -69,6 +71,11 @@ func RunWorkerIfAsked() {
 		unix.CloseOnExec(resultFD)
 		os.Exit(workerMain(os.Stdin, os.NewFile(resultFD, "results")))
 	}
+}
+
+// IsWorker reports whether args start this process as the PDF worker.
+func IsWorker(args []string) bool {
+	return len(args) > 1 && args[1] == WorkerArg
 }
 
 // resultFD is the worker's answer channel (cmd.ExtraFiles[0]).
@@ -253,16 +260,7 @@ func workerMain(in io.Reader, out io.Writer) int {
 	case "probe":
 		// What the worker runs with (tests check it in a build without
 		// the race detector, the production path).
-		st, _ := os.ReadFile("/proc/self/status")
-		oom, _ := os.ReadFile("/proc/self/oom_score_adj")
-		p := map[string]string{"oom_score_adj": strings.TrimSpace(string(oom))}
-		for _, line := range strings.Split(string(st), "\n") {
-			k, v, ok := strings.Cut(line, ":")
-			if ok && (k == "NoNewPrivs" || strings.HasPrefix(k, "Cap")) {
-				p[k] = strings.TrimSpace(v)
-			}
-		}
-		return boolExit(writeJSONFrame(out, workerMessage{Type: "result", Probe: p}))
+		return boolExit(writeJSONFrame(out, workerMessage{Type: "result", Probe: probeSelf()}))
 	case "verify":
 		var roots []*x509.Certificate
 		for _, d := range req.Roots {
@@ -326,6 +324,63 @@ func workerMain(in io.Reader, out io.Writer) int {
 	return fail("badargs", ErrBadArgs)
 }
 
+// probeSelf reads what every thread of this process runs with (each
+// /proc/self/task/*/status: capabilities and no_new_privs), its OOM score,
+// how many threads were read, and whether hardening reached all threads at
+// once. A value that differs between threads is reported as "mixed: ...",
+// so a single thread left with a capability shows. "main." keys are the
+// main thread's own values.
+func probeSelf() map[string]string {
+	oom, _ := os.ReadFile("/proc/self/oom_score_adj")
+	p := map[string]string{"oom_score_adj": strings.TrimSpace(string(oom)), "AllThreads": "0"}
+	if hardenedAllThreads {
+		p["AllThreads"] = "1"
+	}
+	tasks, _ := filepath.Glob("/proc/self/task/*/status")
+	seen := map[string]map[string]bool{}
+	n := 0
+	for _, f := range tasks {
+		st, err := os.ReadFile(f)
+		if err != nil {
+			continue // a thread that ended meanwhile
+		}
+		n++
+		for _, line := range strings.Split(string(st), "\n") {
+			k, v, ok := strings.Cut(line, ":")
+			if ok && (k == "NoNewPrivs" || strings.HasPrefix(k, "Cap")) {
+				if seen[k] == nil {
+					seen[k] = map[string]bool{}
+				}
+				seen[k][strings.TrimSpace(v)] = true
+			}
+		}
+	}
+	p["Threads"] = strconv.Itoa(n)
+	// The main thread on its own (the one that parses: the worker's main
+	// goroutine is locked to it), for the single-thread fallback.
+	if st, err := os.ReadFile("/proc/self/status"); err == nil {
+		for _, line := range strings.Split(string(st), "\n") {
+			k, v, ok := strings.Cut(line, ":")
+			if ok && (k == "NoNewPrivs" || strings.HasPrefix(k, "Cap")) {
+				p["main."+k] = strings.TrimSpace(v)
+			}
+		}
+	}
+	for k, vals := range seen {
+		vs := make([]string, 0, len(vals))
+		for v := range vals {
+			vs = append(vs, v)
+		}
+		sort.Strings(vs)
+		if len(vs) == 1 {
+			p[k] = vs[0]
+		} else {
+			p[k] = "mixed: " + strings.Join(vs, ",")
+		}
+	}
+	return p
+}
+
 func boolExit(err error) int {
 	if err != nil {
 		return 2
@@ -382,7 +437,7 @@ func (w *Worker) run(ctx context.Context, uid int64, req workerRequest, pdf []by
 		}
 	}()
 	in := bufio.NewReader(results)
-	digests := 0
+	digests, warnings := 0, 0
 	crashed := func() error {
 		_ = stdin.Close()
 		_ = cmd.Wait()
@@ -427,6 +482,13 @@ func (w *Worker) run(ctx context.Context, uid int64, req workerRequest, pdf []by
 				return nil, nil, err
 			}
 		case "warning":
+			// The worker sends at most one (its hardening's), before
+			// anything else; more is a worker gone wrong.
+			warnings++
+			if warnings > 1 || digests > 0 {
+				_ = cmd.Process.Kill()
+				return nil, nil, crashed()
+			}
 			slog.Warn("PDF worker", "warning", m.Error)
 		case "result":
 			if sign != nil && digests != 1 && m.Error == "" {

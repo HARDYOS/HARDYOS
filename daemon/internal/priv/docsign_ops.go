@@ -110,8 +110,13 @@ func RegisterDocSign(s *Server, a *docsign.Authority) {
 	}
 	s.Handle(OpDocSignAck, func(ctx context.Context, raw json.RawMessage) (any, error) {
 		var args DocSignAckArgs
-		if err := json.Unmarshal(raw, &args); err != nil || len(args.Fingerprints) > 100 {
+		if err := json.Unmarshal(raw, &args); err != nil || len(args.Fingerprints) > docsign.MaxAck {
 			return nil, Errorf(CodeBadArgs, "bad arguments")
+		}
+		for _, f := range args.Fingerprints {
+			if !docsign.IsFingerprint(f) {
+				return nil, Errorf(CodeBadArgs, "bad arguments: a fingerprint is 64 lower-case hex digits")
+			}
 		}
 		if err := a.Ack(args.Fingerprints); err != nil {
 			return nil, docsignError(err)
