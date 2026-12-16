@@ -14921,6 +14921,7 @@ components:
           properties:
             domain: { type: boolean, description: "approvals make domain accounts (otherwise local ones)" }
             netbios: { type: string }
+            domainError: { type: string, description: "Why the domain couldn't be read just now (absent when it could); approvals answer 503 domain_unavailable meanwhile, never making a local account instead." }
             homes: { type: string, description: "empty when approved accounts get a home folder, otherwise why not" }
             defaultQuotaBytes: { type: integer, format: int64 }
             mail: { type: string, description: "empty when they get a mailbox, otherwise why not" }

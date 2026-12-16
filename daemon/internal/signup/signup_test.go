@@ -253,6 +253,11 @@ type fakeDir struct {
 	groups   map[string][]string
 	failOnce error
 	n        int
+	// onSetEnabled runs (unlocked) before each SetEnabled; onCreate after
+	// each Create.
+	onSetEnabled func(u string)
+	onCreate     func(u string)
+	setEnabled   int
 }
 
 func (d *fakeDir) Lookup(_ context.Context, u string) (*DomainAccount, error) {
@@ -279,11 +284,20 @@ func (d *fakeDir) Create(_ context.Context, u, _, pw string) (string, error) {
 	g := fmt.Sprintf("0000000%d-1111-2222-3333-444444444444", d.n)
 	d.accounts[u] = &DomainAccount{Exists: true, GUID: g, Enabled: true, PwdLastSet: 1000}
 	d.pw[u] = pw
+	if d.onCreate != nil {
+		d.mu.Unlock()
+		d.onCreate(u)
+		d.mu.Lock()
+	}
 	return g, nil
 }
 
 func (d *fakeDir) SetEnabled(_ context.Context, u, guid string, on bool) error {
+	if d.onSetEnabled != nil {
+		d.onSetEnabled(u)
+	}
 	d.mu.Lock()
+	d.setEnabled++
 	defer d.mu.Unlock()
 	a, ok := d.accounts[strings.ToLower(u)]
 	if !ok {

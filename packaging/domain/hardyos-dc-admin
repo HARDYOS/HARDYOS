@@ -20,6 +20,7 @@ from samba.dsdb import (
     UF_ACCOUNTDISABLE,
     UF_DONT_EXPIRE_PASSWD,
     UF_LOCKOUT,
+    UF_PASSWD_NOTREQD,
 )
 from samba.ndr import ndr_pack, ndr_unpack
 from samba.dcerpc import misc, security
@@ -321,11 +322,17 @@ class Directory:
 
     def user_password(self, a):
         def write(m, target):
-            # SamDB.setpassword also turns the account on; a turned-off
-            # account stays off (an account request's until its first
-            # second factor, decision 593; an administrator's choice in
-            # Domain › Users). Same transaction: never seen on.
-            disabled = int(first(m, "userAccountControl", "0")) & UF_ACCOUNTDISABLE
+            # SamDB.setpassword also changes userAccountControl (it turns
+            # the account on and clears "password not required"). The
+            # account's flags are put back as they were, except "password
+            # not required", which stays cleared now that it has one: a
+            # turned-off account stays off (an account request's until its
+            # first second factor, decision 593; an administrator's choice
+            # in Domain › Users). Same transaction: never seen changed.
+            orig = first(m, "userAccountControl", "")
+            if not orig:
+                raise Fail("%s has no userAccountControl to keep" % a["username"])
+            orig = str(int(orig) & ~UF_PASSWD_NOTREQD)
             try:
                 self.db.setpassword(
                     target, a["password"],
@@ -334,12 +341,32 @@ class Directory:
                 )
             except ldb.LdbError as e:
                 raise Fail(password_error(e))
-            if disabled:
-                self.db.disable_account(target)
+            self._restore_uac(target, orig, a)
             # A new password also clears a lockout.
             self._unlock(m)
         self._run_guarded(a, write)
         return self._user_json(self._user(a["username"]))
+
+    def _restore_uac(self, target, orig, a):
+        """Puts userAccountControl back to orig with a compare-and-swap
+        modify (delete the value read, add the old one), as Samba's own
+        flag changes do: it fails rather than overwrite a value changed in
+        between."""
+        res = self.db.search(base=self.base, scope=ldb.SCOPE_SUBTREE, expression=target, attrs=["userAccountControl"])
+        if len(res) != 1:
+            raise Fail("%s isn't the expected account any more (it was replaced)" % a["username"])
+        now = first(res[0], "userAccountControl", "")
+        if now == orig:
+            return
+        self.db.modify_ldif("""
+dn: %s
+changetype: modify
+delete: userAccountControl
+userAccountControl: %s
+-
+add: userAccountControl
+userAccountControl: %s
+""" % (res[0].dn, now, orig))
 
     def _run_guarded(self, a, write):
         try:

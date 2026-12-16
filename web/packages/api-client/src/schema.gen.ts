@@ -13795,6 +13795,8 @@ export interface components {
             /** @description approvals make domain accounts (otherwise local ones) */
             domain: boolean;
             netbios: string;
+            /** @description Why the domain couldn't be read just now (absent when it could); approvals answer 503 domain_unavailable meanwhile, never making a local account instead. */
+            domainError?: string;
             /** @description empty when approved accounts get a home folder, otherwise why not */
             homes: string;
             /** Format: int64 */

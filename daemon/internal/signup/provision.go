@@ -103,6 +103,10 @@ type Provisioner struct {
 	Progress func(pct float64, msg string)
 	// RandomPassword replaces the domain account's first password (tests).
 	RandomPassword func() string
+	// ClaimLock locks an account's claim (hardyd's per-account lock, the
+	// one administrators' changes in Domain › Users hold): recording the
+	// claim runs under it. nil: no lock.
+	ClaimLock func(account string) (unlock func())
 }
 
 func (p *Provisioner) progress(pct float64, msg string) {
@@ -402,11 +406,23 @@ func (p *Provisioner) domainAccount(ctx context.Context, req *Request, _ Step) S
 	if !a.Exists || !strings.EqualFold(a.GUID, ref) {
 		return failed(StepAccount, errors.New("the domain account made for this request is gone or was replaced; reject the request and ask for a new one"))
 	}
+	// Under the claim lock (an administrator's change in Domain › Users
+	// holds it too, and clears the hash first): whether to turn the
+	// account off and record the claim is decided on the hash read here,
+	// so an administrator's turn-on or Keep off is never undone.
+	if p.ClaimLock != nil {
+		unlock := p.ClaimLock(name)
+		defer unlock()
+	}
 	hash, err := p.Store.passwordHash(ctx, req.ID)
 	if err != nil {
 		return failed(StepAccount, err)
 	}
-	if hash != "" || p.Store.HasClaim(ctx, name) {
+	hasClaim, err := p.Store.HasClaimErr(ctx, name)
+	if err != nil {
+		return failed(StepAccount, err)
+	}
+	if hash != "" || hasClaim {
 		// Off until the first second factor (its first sign-in comes in
 		// through the claim).
 		if err := p.Domain.SetEnabled(ctx, name, ref, false); err != nil {

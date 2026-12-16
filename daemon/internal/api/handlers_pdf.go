@@ -422,45 +422,83 @@ func (s *Server) docsignState(ctx context.Context) (*docsign.State, error) {
 	if err := s.cfg.Priv.Call(ctx, priv.OpDocSignList, struct{}{}, &st); err != nil {
 		return nil, err
 	}
-	var done []string
+	// Each fingerprint once (a restored one wins over a refused one), in
+	// the order hardyd-priv lists them.
+	type pending struct {
+		fp, entry string
+		restored  bool
+	}
+	var todo []pending
 	seen := map[string]bool{}
-	for _, fp := range st.RestoredCAs {
-		if f := docsign.PendingFingerprint(fp); docsign.IsFingerprint(f) && !seen[f] {
-			seen[f] = true
-			done = append(done, f)
+	add := func(entry string, restored bool) {
+		f := docsign.PendingFingerprint(entry)
+		if !docsign.IsFingerprint(f) {
+			s.log.Warn("document signing: a pending restored CA entry isn't a fingerprint", "entry", entry)
+			return
 		}
-		s.auditSystem(ctx, "pdf.ca.restore", docsign.PendingFingerprint(fp), audit.Success, "an earlier document signing CA from a restored backup: its signatures count as this server's (SHA-256 "+fp+")")
+		if !seen[f] {
+			seen[f] = true
+			todo = append(todo, pending{fp: f, entry: entry, restored: restored})
+		}
+	}
+	for _, e := range st.RestoredCAs {
+		add(e, true)
 	}
 	for _, e := range st.RejectedCAs {
-		f := docsign.PendingFingerprint(e)
-		if docsign.IsFingerprint(f) && !seen[f] {
-			seen[f] = true
-			done = append(done, f)
-		}
-		s.auditSystem(ctx, "pdf.ca.restore", f, audit.Denied, "a CA certificate in a restored backup isn't a document signing CA and was ignored: "+e)
+		add(e, false)
 	}
-	// Audited: hardyd-priv may forget them (they stay in its state until
-	// then, so a restart in between doesn't lose them). The op takes at
-	// most docsign.MaxAck at a time.
-	for len(done) > 0 {
-		n := min(len(done), docsign.MaxAck)
-		if err := s.cfg.Priv.Call(ctx, priv.OpDocSignAck, priv.DocSignAckArgs{Fingerprints: done[:n]}, nil); err != nil {
+	// A chunk (docsign.MaxAck at most) is audited and then acknowledged, so
+	// hardyd-priv forgets only what's in the audit log (it keeps the rest,
+	// so a restart in between doesn't lose them). A failed ack stops there:
+	// only that chunk can be audited again next time, never the ones after
+	// it, nor anything twice in one pass.
+	for len(todo) > 0 {
+		chunk := todo[:min(len(todo), docsign.MaxAck)]
+		fps := make([]string, 0, len(chunk))
+		var aerr error
+		for _, p := range chunk {
+			if p.restored {
+				aerr = s.auditSystemErr(ctx, "pdf.ca.restore", p.fp, audit.Success, "an earlier document signing CA from a restored backup: its signatures count as this server's (SHA-256 "+p.fp+")")
+			} else {
+				aerr = s.auditSystemErr(ctx, "pdf.ca.restore", p.fp, audit.Denied, "a CA certificate in a restored backup isn't a document signing CA and was ignored: "+p.entry)
+			}
+			if aerr != nil {
+				break
+			}
+			fps = append(fps, p.fp)
+		}
+		if len(fps) == 0 {
+			break // nothing audited: hardyd-priv keeps them all
+		}
+		// Only what's in the audit log is acknowledged; a failed write
+		// stops here (the rest waits for the next read).
+		if err := s.cfg.Priv.Call(ctx, priv.OpDocSignAck, priv.DocSignAckArgs{Fingerprints: fps}, nil); err != nil {
 			s.log.Warn("acknowledging restored signing CAs", "err", err)
 			break
 		}
-		done = done[n:]
+		if aerr != nil {
+			break
+		}
+		todo = todo[len(chunk):]
 	}
 	return &st, nil
 }
 
 // auditSystem records something the server did on its own.
 func (s *Server) auditSystem(ctx context.Context, action, target string, outcome audit.Outcome, detail string) {
+	_ = s.auditSystemErr(ctx, action, target, outcome, detail)
+}
+
+// auditSystemErr is auditSystem that reports a failed write.
+func (s *Server) auditSystemErr(ctx context.Context, action, target string, outcome audit.Outcome, detail string) error {
 	if s.audit == nil {
-		return
+		return errors.New("no audit log")
 	}
 	if err := s.audit.Record(ctx, audit.Entry{Action: action, Target: target, Outcome: outcome, Detail: detail, Actor: "system"}); err != nil {
 		s.log.Error("audit write failed", "action", action, "err", err)
+		return err
 	}
+	return nil
 }
 
 // ---- signing ------------------------------------------------------------------

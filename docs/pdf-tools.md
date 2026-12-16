@@ -67,9 +67,10 @@ same way as Home.
   and always in a **short-lived worker process**: hardyd's own running
   binary (`/proc/self/exe`) started with `__hardlineos-pdf-worker`, which
   limits its own address space (2 GiB), CPU time (20 s, a hard limit),
-  stack (64 MB) and open files, drops every capability (hardyd keeps
-  CAP_NET_BIND_SERVICE for its ports) and sets no-new-privileges on every
-  thread, checks that both took and refuses to parse anything otherwise
+  stack (64 MB) and open files, drops every capability from its effective, permitted,
+  inheritable and ambient sets (hardyd keeps CAP_NET_BIND_SERVICE for its
+  ports; the bounding set stays, which no-new-privileges makes moot) and
+  sets no-new-privileges on every thread, checks that both took and refuses to parse anything otherwise
   (hardyd is built without cgo, so the runtime reaches every thread at
   once; the single-thread fallback a cgo build needs is refused there),
   and asks for the highest out-of-memory score (if that fails it's a

@@ -379,6 +379,11 @@ function ResetDialog({ user, onClose }: { user: DomainUser; onClose: () => void 
         {user.username !== "Administrator" && (
           <Toggle label="Choose their own password at next sign-in" checked={mustChange} onChange={setMustChange} />
         )}
+        {!user.enabled && (
+          <p className="small muted" style={{ margin: 0 }}>
+            This account is turned off and setting its password leaves it off; turn it on separately if it should sign in.
+          </p>
+        )}
         {reset.error && <Alert tone="bad">{errorMessage(reset.error)}</Alert>}
       </div>
     </Dialog>
