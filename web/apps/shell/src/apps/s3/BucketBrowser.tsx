@@ -1,13 +1,13 @@
 import type { S3Bucket } from "@hardy/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, type DragEvent, useRef, useState } from "react";
-import { api, errorMessage, unwrap } from "../../api";
+import { api, unwrap } from "../../api";
 import { bytes, dateTime } from "../../format";
 import { DownloadIcon, FolderIcon, PlusIcon, RefreshIcon, ShareIcon, TrashIcon, UploadIcon } from "../../icons";
 import { Alert, Button, EmptyState, Field, Loading, Select, TextInput } from "../../ui";
 import { ConfirmDialog, Dialog } from "../../ui/Dialog";
 import { toast } from "../../ui/toasts";
-import { downloadUrl, keyProblem, leaf, prefixCrumbs, s3Keys, uploadObject, useObjects, useS3Info } from "./s3Api";
+import { downloadUrl, keyProblem, leaf, prefixCrumbs, s3ErrorMessage, s3Keys, uploadObject, useObjects, useS3Info } from "./s3Api";
 import "./s3.css";
 
 interface Upload {
@@ -56,7 +56,7 @@ export function BucketBrowser({ bucket }: { bucket: Pick<S3Bucket, "name" | "acc
         );
         setUploads((u) => u.filter((x) => x.name !== f.name));
       } catch (err) {
-        setUploads((u) => u.map((x) => (x.name === f.name ? { ...x, error: errorMessage(err) } : x)));
+        setUploads((u) => u.map((x) => (x.name === f.name ? { ...x, error: s3ErrorMessage(err) } : x)));
       }
     }
     void refresh();
@@ -147,7 +147,7 @@ export function BucketBrowser({ bucket }: { bucket: Pick<S3Bucket, "name" | "acc
       ) : q.isError ? (
         <div className="pad">
           <Alert tone="bad" title="Couldn't open this folder">
-            {errorMessage(q.error)}
+            {s3ErrorMessage(q.error)}
           </Alert>
         </div>
       ) : q.data.objects.length === 0 && q.data.prefixes.length === 0 ? (
@@ -250,7 +250,7 @@ function NewFolder({ bucket, prefix, onDone, onClose }: { bucket: string; prefix
           onDone();
           onClose();
         } catch (e) {
-          setErr(errorMessage(e));
+          setErr(s3ErrorMessage(e));
           setBusy(false);
         }
       }}
@@ -309,7 +309,7 @@ function LinkDialog({ bucket, objectKey, canPublic, onClose }: { bucket: string;
                   );
                   setLink(r);
                 } catch (e) {
-                  setErr(errorMessage(e));
+                  setErr(s3ErrorMessage(e));
                 }
                 setBusy(false);
               }}

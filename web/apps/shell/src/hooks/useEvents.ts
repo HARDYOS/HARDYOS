@@ -54,6 +54,9 @@ export function useEvents(enabled: boolean): Connection {
           toast(n.level, n.title, n.body || undefined);
           void qc.invalidateQueries({ queryKey: ["notifications"] });
           void qc.invalidateQueries({ queryKey: ["conditions"] });
+          // S3 storage's accounts waiting for (or no longer needing) an
+          // administrator: the attention panel looks again.
+          if (n.kind === "s3.attention" || n.kind === "s3.unsafe") void qc.invalidateQueries({ queryKey: ["s3", "attention"] });
         } else if (e.type === "audit.created") {
           void qc.invalidateQueries({ queryKey: ["audit"] });
         }

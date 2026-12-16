@@ -479,6 +479,14 @@ func (r *Root) Stop(ctx context.Context) error {
 		}
 	}
 	_ = os.Remove(filepath.Join(r.dropInDir(), "hardyos-volume.conf"))
+	if r.held() && r.heldReason() == HeldRestoreFailed {
+		// Half-written data from a failed restore: turning S3 storage off
+		// and on again mustn't start RustFS on it. The hold and the setup
+		// stay (rollbacks and restores need the pool), and only a rollback
+		// or another restore ends it (final check of #63, Low-2).
+		r.log().Warn("s3: stopped; the data a failed restore left stays held until it's rolled back or restored again")
+		return nil
+	}
 	r.unhold()
 	if err := os.Remove(r.stateFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

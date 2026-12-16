@@ -1,8 +1,23 @@
 import type { S3Bucket, S3Info, S3Listing } from "@hardy/api-client";
 import { useQuery } from "@tanstack/react-query";
-import { api, unwrap } from "../../api";
+import { ApiFailure, api, errorMessage, unwrap } from "../../api";
 
 /** S3 storage (docs/s3.md): what the S3 Buckets app and File Manager use. */
+
+/** Shown when S3 storage waits for an administrator's decision (503 waiting_for_admin). */
+export const S3_WAITING_MESSAGE =
+  "S3 storage is waiting for an administrator. It found accounts HardlineOS has no records of, and nobody new can use it until an administrator decides in Control Panel › S3 Storage. Try again later.";
+
+/** Whether err is S3 storage waiting for an administrator. */
+export const isS3Waiting = (err: unknown) => err instanceof ApiFailure && err.status === 503 && err.code === "waiting_for_admin";
+
+/** An S3 error for a person, with the waiting case spelled out. */
+export function s3ErrorMessage(err: unknown): string {
+  return isS3Waiting(err) ? S3_WAITING_MESSAGE : errorMessage(err);
+}
+
+/** err for an ErrorBox, with the waiting case spelled out. */
+export const s3Error = (err: unknown): unknown => (isS3Waiting(err) ? new Error(S3_WAITING_MESSAGE) : err);
 
 export const s3Keys = {
   info: ["s3", "info"] as const,

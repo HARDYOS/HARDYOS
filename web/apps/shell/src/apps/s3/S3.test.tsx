@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { gibToBytes } from "../control-panel/S3Storage";
 import { BucketBrowser } from "./BucketBrowser";
-import { bucketNameProblem, keyProblem, leaf, prefixCrumbs, uploadObject } from "./s3Api";
+import { ApiFailure } from "../../api";
+import { S3_WAITING_MESSAGE, bucketNameProblem, keyProblem, leaf, prefixCrumbs, s3ErrorMessage, uploadObject } from "./s3Api";
 
 type Call = { method: string; path: string; body?: unknown };
 
@@ -28,6 +29,14 @@ function serve(calls: Call[], handle: (method: string, path: string, url: URL, b
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+describe("waiting for an administrator", () => {
+  it("spells out the waiting answer and leaves others alone", () => {
+    expect(s3ErrorMessage(new ApiFailure(503, "waiting_for_admin", "x"))).toBe(S3_WAITING_MESSAGE);
+    expect(s3ErrorMessage(new ApiFailure(503, "error", "busy"))).toBe("busy");
+    expect(s3ErrorMessage(new ApiFailure(404, "not_found", "no bucket"))).toBe("no bucket");
+  });
 });
 
 describe("names", () => {

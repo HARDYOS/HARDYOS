@@ -273,7 +273,7 @@ function AccountsAttention() {
     queryFn: () => unwrap(api.GET("/s3/attention")),
     refetchInterval: (query) => (query.state.data?.waiting ? 30_000 : false),
   });
-  const [ask, setAsk] = useState<"restore" | "cleanup" | null>(null);
+  const [ask, setAsk] = useState<"restore" | "cleanup" | "dismiss" | null>(null);
   if (!q.data || (!q.data.waiting && q.data.unknown.length === 0 && q.data.strayKeys === 0)) return null;
   const a = q.data;
   const done = () => qc.invalidateQueries({ queryKey: ["s3"] });
@@ -302,14 +302,21 @@ function AccountsAttention() {
         </>
       )}
       <div className="row">
+        {a.waiting && a.unknown.length === 0 && a.strayKeys === 0 && (
+          <Button variant="primary" onClick={() => setAsk("dismiss")}>
+            Nothing left: dismiss
+          </Button>
+        )}
         {a.canRestore && (
           <Button variant="primary" onClick={() => setAsk("restore")}>
             Restore these accounts and keys
           </Button>
         )}
-        <Button variant="danger" onClick={() => setAsk("cleanup")}>
-          Remove the unknown accounts and keys
-        </Button>
+        {(a.unknown.length > 0 || a.strayKeys > 0) && (
+          <Button variant="danger" onClick={() => setAsk("cleanup")}>
+            Remove the unknown accounts and keys
+          </Button>
+        )}
       </div>
       {ask === "restore" && (
         <ConfirmDialog
@@ -327,6 +334,21 @@ function AccountsAttention() {
         >
           The accounts listed get their S3 access back with the access keys listed. Anyone who knows one of those keys' secrets can use it again, so only do
           this for storage you restored yourself.
+        </ConfirmDialog>
+      )}
+      {ask === "dismiss" && (
+        <ConfirmDialog
+          title="Dismiss the wait?"
+          confirmLabel="Dismiss"
+          typeToConfirm="clean up S3 accounts"
+          onClose={() => setAsk(null)}
+          onConfirm={async () => {
+            await unwrap(api.POST("/s3/accounts/cleanup", { body: { confirm: "clean up S3 accounts" } }));
+            toast("success", "S3 storage is no longer waiting");
+            await done();
+          }}
+        >
+          RustFS has no accounts or access keys left that HardlineOS doesn't know, so nothing is removed. S3 storage opens again after its next check.
         </ConfirmDialog>
       )}
       {ask === "cleanup" && (

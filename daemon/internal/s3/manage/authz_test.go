@@ -232,6 +232,14 @@ func TestReconcileGuard(t *testing.T) {
 	if k, _ := st.Keys(ctx, a.ID); len(k) != 1 {
 		t.Fatal("a key record was dropped")
 	}
+	// A guard refusal with records here doesn't latch a wait (final check
+	// of #63): once the storage looks right, the pass goes on by itself.
+	svc.mu.Lock()
+	w, _ := svc.waitingLocked(ctx)
+	svc.mu.Unlock()
+	if w {
+		t.Fatal("a guard refusal latched a wait")
+	}
 }
 
 // fakeRustFS is RustFS's admin API and ListBuckets, in memory.
@@ -242,6 +250,8 @@ type fakeRustFS struct {
 	keys  map[string]string // access key -> parent
 	keyOn map[string]string // access key -> on/off
 	calls []string
+	// failOnce: the next status change of these access keys fails.
+	failOnce map[string]bool
 }
 
 func newFakeRustFS(users, keys map[string]string) *fakeRustFS {
@@ -290,6 +300,12 @@ func (f *fakeRustFS) serve(w http.ResponseWriter, r *http.Request) {
 			f.users[q.Get("accessKey")] = "disabled"
 		}
 	case "update-service-account":
+		if f.failOnce[q.Get("accessKey")] {
+			delete(f.failOnce, q.Get("accessKey"))
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"Code":"InternalError","Message":"busy"}`))
+			return
+		}
 		var b struct {
 			NewStatus string `json:"newStatus"`
 		}
@@ -639,5 +655,87 @@ func TestCloseBeatsAnOlderPass(t *testing.T) {
 	s.setReadyFor(s.generation(), true)
 	if !s.Ready() {
 		t.Fatal("a current pass didn't open it")
+	}
+}
+
+// Final check of #63, Low-1 and Low-3: while a decision waits, Sync only
+// turns off the IAM user of an account that's still here (it may be
+// restorable) and removes it only once the account is deleted; a
+// restore that partly fails keeps nothing and can be tried again.
+func TestWaitingSyncAndFailedRestore(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "h.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	us := &auth.Users{DB: db}
+	a, _ := us.Create(ctx, auth.NewUser{Username: "alice", Role: auth.RoleUser, Password: "correct horse battery a"})
+	b, _ := us.Create(ctx, auth.NewUser{Username: "bob", Role: auth.RoleUser, Password: "correct horse battery b"})
+	st := &Store{DB: db}
+	_ = st.SaveSettings(ctx, Settings{Enabled: true, Pool: "tank", MaxBuckets: 100})
+	rfs := newFakeRustFS(map[string]string{s3.IAMUser(a.ID): "enabled", s3.IAMUser(b.ID): "enabled"},
+		map[string]string{"HLAAAAAAAAAAAAAAAAAA": s3.IAMUser(a.ID), "HLBBBBBBBBBBBBBBBBBB": s3.IAMUser(b.ID)})
+	defer rfs.Close()
+	m := s3.Manifest{Format: 1, Users: []s3.ManifestUser{{ID: a.ID, Principal: "alice", Limit: -1}, {ID: b.ID, Principal: "bob", Limit: -1}},
+		Keys: []s3.ManifestKey{{AccessKey: "HLAAAAAAAAAAAAAAAAAA", UserID: a.ID, Name: "laptop"}, {AccessKey: "HLBBBBBBBBBBBBBBBBBB", UserID: b.ID, Name: "phone"}}}
+	accts := &fakeAccounts{m: map[int64]Account{a.ID: {ID: a.ID, Username: "alice", Principal: "alice", Active: true}, b.ID: {ID: b.ID, Username: "bob", Principal: "bob", Active: true}}}
+	svc := &Service{Store: st, Accounts: accts, Endpoint: rfs.URL, Priv: manifestCaller{m: m}}
+	if _, err := svc.Reconcile(ctx); !errors.Is(err, ErrNeedsAdmin) {
+		t.Fatal(err)
+	}
+	// rfs.users is turned off by the pass; set alice's back on to see Sync.
+	rfs.mu.Lock()
+	rfs.users[s3.IAMUser(a.ID)] = "enabled"
+	rfs.mu.Unlock()
+	if err := svc.Sync(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if rfs.userStatus(s3.IAMUser(a.ID)) != "disabled" || rfs.deletes() != 0 {
+		t.Fatalf("sync of an existing account:\n%s", rfs.log())
+	}
+	att, err := svc.Attention(ctx)
+	if err != nil || len(att.Restorable) != 2 {
+		t.Fatalf("attention: %+v %v", att, err)
+	}
+	// A restore that partly fails keeps nothing and still waits.
+	rfs.mu.Lock()
+	rfs.failOnce = map[string]bool{"HLBBBBBBBBBBBBBBBBBB": true}
+	rfs.mu.Unlock()
+	if got, err := svc.RestoreAccounts(ctx, ConfirmRestore, att.PlanDigest); err == nil || got != nil {
+		t.Fatalf("partial restore: %+v %v", got, err)
+	}
+	if empty, _ := svc.recordsEmptyLocked(ctx); !empty {
+		t.Fatal("records kept after a failed restore")
+	}
+	svc.mu.Lock()
+	w, _ := svc.waitingLocked(ctx)
+	svc.mu.Unlock()
+	if !w {
+		t.Fatal("a failed restore ended the wait")
+	}
+	if rfs.keyStatus("HLAAAAAAAAAAAAAAAAAA") != "off" || rfs.userStatus(s3.IAMUser(a.ID)) != "disabled" {
+		t.Fatalf("undo left keys on:\n%s", rfs.log())
+	}
+	// Tried again, it works.
+	if got, err := svc.RestoreAccounts(ctx, ConfirmRestore, att.PlanDigest); err != nil || len(got) != 2 {
+		t.Fatalf("retry: %+v %v", got, err)
+	}
+	if rfs.keyStatus("HLAAAAAAAAAAAAAAAAAA") != "on" || rfs.keyStatus("HLBBBBBBBBBBBBBBBBBB") != "on" {
+		t.Fatalf("keys after the retry:\n%s", rfs.log())
+	}
+	// Once the account itself is deleted, Sync removes its IAM user.
+	if _, err := db.ExecContext(ctx, `DELETE FROM s3_keys WHERE user_id = ?`, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM s3_users WHERE user_id = ?`, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	delete(accts.m, b.ID)
+	if err := svc.Sync(ctx, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if rfs.userStatus(s3.IAMUser(b.ID)) != "" {
+		t.Fatalf("deleted account's IAM user kept:\n%s", rfs.log())
 	}
 }

@@ -1070,17 +1070,33 @@ func (s *Service) Sync(ctx context.Context, uid int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, err := s.Store.User(ctx, uid); errors.Is(err, sql.ErrNoRows) {
-		// No record any more (deleted, or purged when the name passed to
-		// another directory object): its IAM user and every access key
-		// under it go now, not at the next reconcile.
+		// No record (the account was deleted, purged when the name passed
+		// to another directory object, or the records were lost): its keys
+		// stop now, not at the next reconcile.
 		root, err := s.root(ctx)
 		if err != nil {
 			return err
 		}
-		if err := root.RemoveUser(ctx, s3.IAMUser(uid)); err != nil && !notFound(err) {
+		accts, err := s.accountsByID(ctx)
+		if err != nil {
 			return err
 		}
-		_ = root.RemovePolicy(ctx, s3.PolicyName(uid))
+		if _, exists := accts[uid]; exists {
+			// The account is still here: its IAM user may be one an
+			// administrator can restore, so it's only turned off (the
+			// reconcile or CleanUp removes it later; final check of #63,
+			// Low-1).
+			if err := root.SetUserStatus(ctx, s3.IAMUser(uid), false); err != nil && !notFound(err) {
+				return err
+			}
+		} else {
+			// The account itself was deleted: its IAM user and every access
+			// key under it go.
+			if err := root.RemoveUser(ctx, s3.IAMUser(uid)); err != nil && !notFound(err) {
+				return err
+			}
+			_ = root.RemovePolicy(ctx, s3.PolicyName(uid))
+		}
 		delete(s.applied, uid)
 	}
 	return s.syncAllLocked(ctx)
@@ -1366,13 +1382,23 @@ func (s *Service) reconcileLocked(ctx context.Context) (*ReconcileResult, bool, 
 		if unknown == nil {
 			unknown = []string{}
 		}
-		att := &Attention{Waiting: u.any() || waiting, Reason: reason, Unknown: unknown, StrayKeys: countKeys(u.strays), CheckedAt: s.now().UTC(),
+		// A wait is latched only when RustFS has accounts while hardyd
+		// has no records (what a first record would otherwise let the
+		// next pass delete), or it was already waiting; a guard refusal
+		// alone (RustFS not active yet, a status call that failed) turns
+		// unknowns off but doesn't latch (final check of #63).
+		att := &Attention{Waiting: waiting || (len(rows) == 0 && u.any()), Reason: reason, Unknown: unknown, StrayKeys: countKeys(u.strays), CheckedAt: s.now().UTC(),
 			Restorable: []RestorableAccount{}}
 		if err := s.setAttentionLocked(ctx, att); err != nil {
 			res.Errors = append(res.Errors, "keeping the administrator's decision pending: "+err.Error())
 		}
 		if guard != nil {
 			return res, false, guard
+		}
+		// Waiting on the right storage: existing people's limits still
+		// hold (quotas divided again for the recorded buckets).
+		if err := s.quotasLocked(ctx, false, 0); err != nil {
+			res.Errors = append(res.Errors, "dividing limits: "+err.Error())
 		}
 		return res, false, ErrNeedsAdmin
 	}
@@ -1765,6 +1791,7 @@ func (s *Service) RestoreAccounts(ctx context.Context, confirm, digest string) (
 	}
 	out := []RestorableAccount{}
 	var errs []error
+	var made []restorePlan
 	for _, p := range plan {
 		secret := s3.RandomAlnum(40, true)
 		// Off until the reconcile sends its policy and status.
@@ -1772,6 +1799,7 @@ func (s *Service) RestoreAccounts(ctx context.Context, confirm, digest string) (
 			errs = append(errs, err)
 			continue
 		}
+		made = append(made, p)
 		if err := s.Store.PutUser(ctx, p.view.UserID, secret); err != nil {
 			errs = append(errs, err)
 			continue
@@ -1791,11 +1819,43 @@ func (s *Service) RestoreAccounts(ctx context.Context, confirm, digest string) (
 		delete(s.applied, p.view.UserID)
 		out = append(out, p.view)
 	}
+	if err := errors.Join(errs...); err != nil {
+		// Partly failed: undo what this call made, so it's again "no
+		// records, waiting" and the administrator can try again (final
+		// check of #63, Low-3).
+		if uerr := s.undoRestoreLocked(ctx, root, made); uerr != nil {
+			return nil, fmt.Errorf("restoring S3 accounts: %w; undoing it: %v", err, uerr)
+		}
+		return nil, fmt.Errorf("restoring S3 accounts failed and nothing was kept, try again: %w", err)
+	}
 	// The administrator decided: the next pass removes what's left.
 	if err := s.setAttentionLocked(ctx, nil); err != nil {
-		errs = append(errs, err)
+		return out, err
 	}
-	return out, errors.Join(errs...)
+	return out, nil
+}
+
+// undoRestoreLocked takes back what RestoreAccounts made: the records,
+// and in RustFS the IAM users and listed keys turned off again.
+func (s *Service) undoRestoreLocked(ctx context.Context, root *s3.Client, made []restorePlan) error {
+	var errs []error
+	for _, p := range made {
+		for _, q := range []string{`DELETE FROM s3_keys WHERE user_id = ?`, `DELETE FROM s3_users WHERE user_id = ?`} {
+			if _, err := s.Store.DB.ExecContext(ctx, q, p.view.UserID); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		if err := root.SetUserStatus(ctx, p.iam, false); err != nil && !notFound(err) {
+			errs = append(errs, err)
+		}
+		for _, k := range p.keys {
+			if err := root.SetServiceAccountStatus(ctx, k.AccessKey, false); err != nil && !notFound(err) {
+				errs = append(errs, err)
+			}
+		}
+		delete(s.applied, p.view.UserID)
+	}
+	return errors.Join(errs...)
 }
 
 // CleanUp deletes RustFS's IAM users and access keys hardyd has no
