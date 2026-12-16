@@ -117,6 +117,7 @@ function Running({ st, onDone }: { st: S3SettingsView; onDone: () => void }) {
   const s = st.status;
   return (
     <>
+      <AccountsAttention />
       <Card title="RustFS">
         <div className="grid-3">
           <Stat label="Dataset" value={<span className="mono">{s?.dataset ?? `${st.pool}/s3`}</span>} sub={s?.mounted ? "mounted" : "not mounted"} />
@@ -259,6 +260,83 @@ function People({ defaultLimit }: { defaultLimit: number }) {
         </table>
       )}
       <p className="small muted">A limit in GiB; empty uses the default, 0 means none.</p>
+    </Card>
+  );
+}
+
+/** Accounts and keys RustFS has that HardlineOS has no records of: turned off until an administrator decides (restore or remove). */
+function AccountsAttention() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["s3", "attention"], queryFn: () => unwrap(api.GET("/s3/attention")), refetchInterval: 30_000 });
+  const [ask, setAsk] = useState<"restore" | "cleanup" | null>(null);
+  if (!q.data || (!q.data.waiting && q.data.unknown.length === 0 && q.data.strayKeys === 0)) return null;
+  const a = q.data;
+  const done = () => qc.invalidateQueries({ queryKey: ["s3"] });
+  return (
+    <Card title="Accounts waiting for you">
+      <Alert tone="warn">
+        {a.reason || "RustFS has accounts or access keys HardlineOS has no records of."} They're turned off, and S3 storage's endpoint stays closed until
+        you decide.
+      </Alert>
+      <p className="small">
+        <span className="mono">{a.unknown.length}</span> accounts and <span className="mono">{a.strayKeys}</span> access keys HardlineOS has no records of.
+      </p>
+      {a.canRestore && (
+        <>
+          <p className="small">These accounts and access keys can be restored from the storage's own record (same account id and name here):</p>
+          <table className="s3b__table">
+            <tbody>
+              {a.restorable.map((r) => (
+                <tr key={r.userId}>
+                  <td>{r.username}</td>
+                  <td className="small muted">{r.keys.length ? r.keys.join(", ") : "no access keys"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      <div className="row">
+        {a.canRestore && (
+          <Button variant="primary" onClick={() => setAsk("restore")}>
+            Restore these accounts and keys
+          </Button>
+        )}
+        <Button variant="danger" onClick={() => setAsk("cleanup")}>
+          Remove the unknown accounts and keys
+        </Button>
+      </div>
+      {ask === "restore" && (
+        <ConfirmDialog
+          title="Restore S3 accounts and keys from the storage?"
+          confirmLabel="Restore"
+          typeToConfirm="restore S3 accounts and keys from this storage"
+          onClose={() => setAsk(null)}
+          onConfirm={async () => {
+            await unwrap(api.POST("/s3/accounts/restore", { body: { confirm: "restore S3 accounts and keys from this storage" } }));
+            toast("success", "S3 accounts restored");
+            await done();
+          }}
+        >
+          The accounts listed get their S3 access back with the access keys listed. Anyone who knows one of those keys' secrets can use it again, so only do
+          this for storage you restored yourself.
+        </ConfirmDialog>
+      )}
+      {ask === "cleanup" && (
+        <ConfirmDialog
+          title="Remove the accounts and keys HardlineOS doesn't know?"
+          confirmLabel="Remove"
+          typeToConfirm="clean up S3 accounts"
+          onClose={() => setAsk(null)}
+          onConfirm={async () => {
+            await unwrap(api.POST("/s3/accounts/cleanup", { body: { confirm: "clean up S3 accounts" } }));
+            toast("success", "Unknown S3 accounts removed");
+            await done();
+          }}
+        >
+          Every account and access key in RustFS that HardlineOS has no record of is deleted. Buckets and objects stay.
+        </ConfirmDialog>
+      )}
     </Card>
   );
 }

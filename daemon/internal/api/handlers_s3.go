@@ -58,6 +58,8 @@ const (
 	JobKindS3Snapshot       = "s3.snapshot"
 	JobKindS3SnapshotDelete = "s3.snapshot.delete"
 	JobKindS3Rollback       = "s3.rollback"
+	JobKindS3CleanUp        = "s3.accounts.cleanup"
+	JobKindS3Restore        = "s3.accounts.restore"
 )
 
 // s3Params is every S3 job's parameters (only what applies is set; never
@@ -88,6 +90,9 @@ type s3State struct {
 	front   *s3Front
 	// kick asks RunS3 for a pass now (a restore finished).
 	kick chan struct{}
+	// resumeFails and resumeNext back off s3AutoResume.
+	resumeFails int
+	resumeNext  time.Time
 }
 
 func (s *Server) newS3() {
@@ -254,15 +259,22 @@ func (s *Server) RunS3(ctx context.Context, opts S3Options) {
 			cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 			var res *manage.ReconcileResult
 			var err error
-			if st, serr := s.s3.Status(cctx); serr == nil && st.Held {
+			st, serr := s.s3.Status(cctx)
+			switch {
+			case serr == nil && st.Held && st.HeldReason == s3.HeldRestoreFailed:
+				// Half-restored data: never started on its own.
+				s.s3.NoteHeld(cctx, st.HeldReason)
+			case serr == nil && st.Held:
 				// The data was replaced (a restore or rollback): start RustFS
 				// and bring it in step before the endpoint opens.
-				res, err = s.s3Resume(cctx)
-			} else {
+				s.s3.NoteHeld(cctx, st.HeldReason)
+				res, err = s.s3AutoResume(cctx)
+			default:
 				res, err = s.s3.Reconcile(cctx)
 				if errors.Is(err, manage.ErrRootRejected) {
-					// The root account was made again: give RustFS the new one.
-					res, err = s.s3Resume(cctx)
+					// The root account was made again: give RustFS the new one
+					// (backing off while it keeps being refused).
+					res, err = s.s3AutoResume(cctx)
 				}
 			}
 			cancel()
@@ -270,8 +282,8 @@ func (s *Server) RunS3(ctx context.Context, opts S3Options) {
 				s.log.Warn("s3: reconcile", "err", err)
 			}
 			if res != nil && res.Changed() {
-				s.recordSystem(ctx, "s3.reconcile", "s3", fmt.Sprintf("removed %d IAM users and %d stray access keys, dropped %d access keys and %d buckets RustFS no longer has, recorded %d buckets without an owner, made the records of %d accounts again from the dataset's manifest",
-					res.RemovedUsers, res.RemovedKeys, res.DroppedKeys, res.DroppedBuckets, res.AdoptedBuckets, res.Rebuilt))
+				s.recordSystem(ctx, "s3.reconcile", "s3", fmt.Sprintf("removed %d IAM users and %d stray access keys, turned off %d IAM users and %d access keys HardlineOS has no records of (an administrator decides), dropped %d access keys and %d buckets RustFS no longer has, recorded %d buckets without an owner",
+					res.RemovedUsers, res.RemovedKeys, res.DisabledUsers, res.DisabledKeys, res.DroppedKeys, res.DroppedBuckets, res.AdoptedBuckets))
 			}
 			s.s3Uploads()
 		} else {
@@ -292,7 +304,7 @@ func (s *Server) RunS3(ctx context.Context, opts S3Options) {
 			if s.s3.Down() >= 2 {
 				// Started again by root (a crash systemd gave up on, or a stop
 				// by hand), as mail and Docker are, and brought in step.
-				if _, err := s.s3Resume(ctx); err != nil {
+				if _, err := s.s3AutoResume(ctx); err != nil {
 					s.log.Warn("s3: starting RustFS again", "err", err)
 				}
 			}
@@ -324,13 +336,32 @@ func (s *Server) s3Kick() {
 	}
 }
 
+// s3AutoResume is s3Resume when hardyd starts RustFS on its own (held
+// data, a refused root account, RustFS down): after a failure it waits 1,
+// 2, 4 ... up to 30 minutes before trying again (security re-review of
+// #63, L-f).
+func (s *Server) s3AutoResume(ctx context.Context) (*manage.ReconcileResult, error) {
+	s.s3run.mu.Lock()
+	wait, fails := time.Until(s.s3run.resumeNext), s.s3run.resumeFails
+	s.s3run.mu.Unlock()
+	if wait > 0 {
+		return nil, fmt.Errorf("starting RustFS again in %s (it failed %d times)", wait.Round(time.Second), fails)
+	}
+	res, err := s.s3Resume(ctx)
+	s.s3run.mu.Lock()
+	defer s.s3run.mu.Unlock()
+	if err != nil && !errors.Is(err, manage.ErrNeedsAdmin) && !errors.Is(err, manage.ErrUnsafe) {
+		s.s3run.resumeFails++
+		s.s3run.resumeNext = time.Now().Add(min(30*time.Minute, time.Minute<<min(s.s3run.resumeFails-1, 5)))
+	} else {
+		s.s3run.resumeFails, s.s3run.resumeNext = 0, time.Time{}
+	}
+	return res, err
+}
+
 // s3Resume starts RustFS with the saved setup and reconciles at once.
 func (s *Server) s3Resume(ctx context.Context) (*manage.ReconcileResult, error) {
-	st, err := s.s3.Store.Settings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return s.s3.Resume(ctx, s.s3Domains(ctx, st))
+	return s.s3.Resume(ctx)
 }
 
 // S3Options are the endpoint's listener settings.
@@ -379,7 +410,7 @@ func (s *Server) registerS3Jobs(m *jobs.Manager) {
 			}
 		}
 		st.Enabled, st.Pool = true, p.Pool
-		return s.s3.Apply(ctx, st, s.s3Domains(ctx, st))
+		return s.s3.Apply(ctx, st)
 	}))
 	kind(JobKindS3Disable, true, same(func(ctx context.Context, p s3Params) (any, error) {
 		if p.Confirm != "s3" {
@@ -405,7 +436,7 @@ func (s *Server) registerS3Jobs(m *jobs.Manager) {
 			}
 			return nil, s.s3.Store.SaveSettings(ctx, st)
 		}
-		out, err := s.s3.Apply(ctx, st, s.s3Domains(ctx, st))
+		out, err := s.s3.Apply(ctx, st)
 		if err == nil {
 			s.remote.trigger()
 		}
@@ -461,6 +492,29 @@ func (s *Server) registerS3Jobs(m *jobs.Manager) {
 			n++
 		}
 		return map[string]int{"deleted": n}, nil
+	}))
+	kind(JobKindS3CleanUp, true, same(func(ctx context.Context, p s3Params) (any, error) {
+		res, err := s.s3.CleanUp(ctx, p.Confirm)
+		if err != nil {
+			return nil, err
+		}
+		s.s3Kick()
+		return res, nil
+	}))
+	kind(JobKindS3Restore, true, same(func(ctx context.Context, p s3Params) (any, error) {
+		got, err := s.s3.RestoreAccounts(ctx, p.Confirm)
+		if got != nil {
+			names := make([]string, 0, len(got))
+			for _, a := range got {
+				names = append(names, fmt.Sprintf("%s (%d access keys)", a.Username, len(a.Keys)))
+			}
+			s.recordSystem(ctx, "s3.accounts.restored", "s3", "restored from the storage's record: "+strings.Join(names, ", "))
+		}
+		s.s3Kick()
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"restored": got}, nil
 	}))
 	kind(JobKindS3Snapshot, true, same(func(ctx context.Context, p s3Params) (any, error) {
 		var out s3.Snapshot
@@ -578,6 +632,9 @@ func (s *Server) s3Routes() {
 	m.Handle("POST /api/v1/s3/snapshots", s.admin(s.handleS3Snapshot))
 	m.Handle("POST /api/v1/s3/snapshots/{name}/delete", s.admin(s.handleS3SnapshotDelete))
 	m.Handle("POST /api/v1/s3/snapshots/{name}/rollback", s.admin(s.handleS3Rollback))
+	m.Handle("GET /api/v1/s3/attention", s.admin(s.handleS3Attention))
+	m.Handle("POST /api/v1/s3/accounts/cleanup", s.admin(s.handleS3CleanUp))
+	m.Handle("POST /api/v1/s3/accounts/restore", s.admin(s.handleS3RestoreAccounts))
 	m.Handle("GET /api/v1/s3/buckets", s.authed(s.handleS3Buckets))
 	m.Handle("POST /api/v1/s3/buckets", s.authed(s.handleS3CreateBucket))
 	m.Handle("POST /api/v1/s3/buckets/{bucket}/delete", s.authed(s.handleS3DeleteBucket))
@@ -645,15 +702,6 @@ func (s *Server) s3Base(ctx context.Context) string {
 		return ""
 	}
 	return set.BaseDomain
-}
-
-// s3Domains are the virtual-host names RustFS is told about: s3.<base>
-// while published.
-func (s *Server) s3Domains(ctx context.Context, st manage.Settings) []string {
-	if base := s.s3Base(ctx); st.Published && base != "" {
-		return []string{hostnames.S3Label + "." + base}
-	}
-	return []string{}
 }
 
 // S3Settings are the administrator's choices.
@@ -816,6 +864,44 @@ func (s *Server) handleS3Rollback(w http.ResponseWriter, r *http.Request, u *aut
 	}
 	name := r.PathValue("name")
 	if out, ok := s.runS3Job(w, r, u, JobKindS3Rollback, "Put S3 storage back to a snapshot", name, s3Params{Name: name, Confirm: req.Confirm}); ok {
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+// handleS3Attention shows what S3 storage's reconcile left for an
+// administrator: accounts and access keys RustFS has that HardlineOS has
+// no records of (turned off), and what can be restored from the storage's
+// own record.
+func (s *Server) handleS3Attention(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	att, err := s.s3.Attention(r.Context())
+	if err != nil {
+		s.writeS3Error(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, att)
+}
+
+// handleS3CleanUp deletes the accounts and keys RustFS has that
+// HardlineOS has no records of ("clean up S3 accounts" typed).
+func (s *Server) handleS3CleanUp(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	var req ConfirmRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if out, ok := s.runS3Job(w, r, u, JobKindS3CleanUp, "Remove S3 accounts HardlineOS has no records of", "s3", s3Params{Confirm: req.Confirm}); ok {
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+// handleS3RestoreAccounts restores S3 accounts and access keys from the
+// storage's own record onto a server with no S3 records ("restore S3
+// accounts and keys" typed).
+func (s *Server) handleS3RestoreAccounts(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	var req ConfirmRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if out, ok := s.runS3Job(w, r, u, JobKindS3Restore, "Restore S3 accounts and access keys from the storage", "s3", s3Params{Confirm: req.Confirm}); ok {
 		writeJSON(w, http.StatusOK, out)
 	}
 }

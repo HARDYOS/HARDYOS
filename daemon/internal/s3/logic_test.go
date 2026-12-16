@@ -295,8 +295,11 @@ func TestSignedRequest(t *testing.T) {
 }
 
 func TestEnvAndApplyCheck(t *testing.T) {
-	e := Env("/mnt/tank/s3", []string{"s3.home.example.net"})
-	for _, want := range []string{"RUSTFS_VOLUMES=/mnt/tank/s3/data", "RUSTFS_ADDRESS=127.0.0.1:44701", "RUSTFS_CONSOLE_ENABLE=false", "RUSTFS_SERVER_DOMAINS=s3.home.example.net"} {
+	e := Env("/mnt/tank/s3")
+	if strings.Contains(e, "SERVER_DOMAINS") {
+		t.Fatal("virtual-host names given to RustFS")
+	}
+	for _, want := range []string{"RUSTFS_VOLUMES=/mnt/tank/s3/data", "RUSTFS_ADDRESS=127.0.0.1:44701", "RUSTFS_CONSOLE_ENABLE=false"} {
 		if !strings.Contains(e, want+"\n") {
 			t.Errorf("env lacks %s:\n%s", want, e)
 		}
@@ -304,7 +307,7 @@ func TestEnvAndApplyCheck(t *testing.T) {
 	if strings.Contains(e, "SECRET") || strings.Contains(e, "ACCESS_KEY") {
 		t.Fatal("credentials in the env file")
 	}
-	good := ApplyArgs{Pool: "tank", Root: Creds{"hardyosrootABCDEFGHIJ", strings.Repeat("s", 48)}, Domains: []string{"s3.home.example.net"}}
+	good := ApplyArgs{Pool: "tank", Root: Creds{"hardyosrootABCDEFGHIJ", strings.Repeat("s", 48)}}
 	if err := good.Check(); err != nil {
 		t.Fatal(err)
 	}
@@ -314,10 +317,8 @@ func TestEnvAndApplyCheck(t *testing.T) {
 		func(a *ApplyArgs) { a.QuotaBytes = 1000 },
 		func(a *ApplyArgs) { a.Root.AccessKey = "short" },
 		func(a *ApplyArgs) { a.Root.SecretKey = "has space and newline\n" + strings.Repeat("x", 40) },
-		func(a *ApplyArgs) { a.Domains = []string{"evil\nRUSTFS_X=1"} },
 	} {
 		a := good
-		a.Domains = append([]string(nil), good.Domains...)
 		mut(&a)
 		if a.Check() == nil {
 			t.Errorf("accepted %+v", a)
@@ -342,50 +343,31 @@ func TestManifestCheck(t *testing.T) {
 
 func TestFrontPath(t *testing.T) {
 	ok := []string{"GET /", "HEAD /", "GET /bucket", "GET /bucket/", "PUT /bucket/a/b.txt", "GET /bucket/a/b/?list-type=2", "POST /bucket/key?uploads",
-		"GET /bucket/with%20space.txt", "DELETE /bucket/x"}
+		"GET /bucket/with%20space.txt", "DELETE /bucket/x", "POST /bucket?delete", "GET /administration/x", "GET /healthy-bucket/x"}
 	bad := []string{"POST /", "PUT /", "GET /rustfs/admin/v3/list-users", "GET /minio/admin/v3/info", "POST /rustfs/rpc/x", "GET /iceberg/v1/config",
 		"GET /_iceberg/v1/config", "GET /health/ready", "GET /minio/health/live", "GET /v1/AUTH_abc/photos", "GET /profile/cpu", "GET /version",
 		"GET /license", "GET /node_service.NodeService/Ping", "GET /favicon.ico", "GET /%72ustfs/admin/v3/info", "GET /bucket%2F..%2Frustfs/admin",
-		"GET /bucket/../rustfs/admin/v3/info", "GET /bucket/./x", "GET /bucket//x", "GET /bucket/a//b", "GET /Bucket/x",
-		"GET /bucket?Action=AssumeRole", "POST /bucket?action=AssumeRoleWithWebIdentity", "GET /bucket/a%5Cb"}
+		"GET /bucket/../rustfs/admin/v3/info", "GET /bucket/./x", "GET /bucket//x", "GET /bucket/a//b", "GET /bucket/a//", "GET /bucket//", "GET /Bucket/x",
+		"GET /bucket?Action=AssumeRole", "POST /bucket?action=AssumeRoleWithWebIdentity", "GET /bucket/a%5Cb", "GET //rustfs/admin/v3/info",
+		"GET /RUSTFS/admin/v3/info", "GET /metrics", "GET /admin/x", "GET /sts", "GET /.well-known/x"}
 	mk := func(line string) *http.Request {
 		m, target, _ := strings.Cut(line, " ")
-		r := httptest.NewRequest(m, "http://h"+target, nil)
-		return r
+		return httptest.NewRequest(m, "http://h"+target, nil)
 	}
 	for _, l := range ok {
-		if err := FrontPath(mk(l), nil); err != nil {
+		if err := FrontPath(mk(l)); err != nil {
 			t.Errorf("%s refused: %v", l, err)
 		}
 	}
 	for _, l := range bad {
-		if FrontPath(mk(l), nil) == nil {
+		if FrontPath(mk(l)) == nil {
 			t.Errorf("%s accepted", l)
 		}
 	}
-	// Virtual-host style (published).
-	dom := []string{"s3.home.example.net"}
-	vh := func(m, host, target string) *http.Request {
-		r := httptest.NewRequest(m, "http://"+host+target, nil)
-		return r
-	}
-	del := vh("POST", "photos.s3.home.example.net", "/?delete")
-	del.Header.Set("Content-Type", "application/xml")
-	for _, r := range []*http.Request{del, vh("GET", "photos.s3.home.example.net", "/a/b.jpg"), vh("PUT", "photos.S3.home.example.net:443", "/"),
-		vh("DELETE", "photos.s3.home.example.net", "/"), vh("GET", "s3.home.example.net", "/photos/x")} {
-		if err := FrontPath(r, dom); err != nil {
-			t.Errorf("%s %s%s refused: %v", r.Method, r.Host, r.URL.Path, err)
-		}
-	}
-	for _, r := range []*http.Request{vh("GET", "rustfs.s3.home.example.net", "/admin/v3/info"), vh("GET", "a.b.s3.home.example.net", "/x"),
-		vh("GET", "photos.s3.home.example.net", "/../x"), vh("GET", "photos.s3.home.example.net", "/?Action=AssumeRole"),
-		vh("PUT", "s3.home.example.net", "/"), func() *http.Request {
-			r := vh("POST", "photos.s3.home.example.net", "/")
-			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			return r
-		}()} {
-		if FrontPath(r, dom) == nil {
-			t.Errorf("%s %s%s accepted", r.Method, r.Host, r.URL.Path)
+	for ct, form := range map[string]bool{"multipart/form-data; boundary=x": true, "Multipart/Form-Data ; boundary=x": true,
+		"APPLICATION/X-WWW-FORM-URLENCODED": true, "application/xml": false, "": false, "multipart/form-data;;;": true} {
+		if IsFormContentType(ct) != form {
+			t.Errorf("%q: form %v", ct, !form)
 		}
 	}
 }

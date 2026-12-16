@@ -9,10 +9,10 @@ import (
 )
 
 // S3 storage's operations (docs/s3.md, decisions 580-589). hardyd sends
-// what it wants (pool, dataset limit, RustFS's root account it made,
-// virtual-host names); root checks it again, writes RustFS's settings and
-// credentials itself and runs only the fixed unit. Rolling back and
-// deleting snapshots need the snapshot's name typed again.
+// what it wants (pool, dataset limit, RustFS's root account it made);
+// root checks it again, writes RustFS's settings and credentials itself
+// and runs only the fixed unit. Rolling back and deleting snapshots need
+// the snapshot's name typed again.
 
 func s3Err(err error) error {
 	switch {

@@ -8375,6 +8375,63 @@ paths:
         "400": { $ref: "#/components/responses/Invalid" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /s3/attention:
+    get:
+      operationId: getS3Attention
+      summary: "What S3 storage's reconcile left for an administrator: accounts and keys RustFS has that HardlineOS has no records of (turned off), and what can be restored from the storage's record"
+      tags: [s3]
+      responses:
+        "200":
+          description: Attention
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/S3Attention" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /s3/accounts/cleanup:
+    post:
+      operationId: cleanUpS3Accounts
+      summary: "Delete RustFS's accounts and access keys HardlineOS has no records of (\"clean up S3 accounts\" typed; job s3.accounts.cleanup)"
+      tags: [s3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmRequest" }
+      responses:
+        "200":
+          description: Cleaned up
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/S3ReconcileResult" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /s3/accounts/restore:
+    post:
+      operationId: restoreS3Accounts
+      summary: "Restore S3 accounts and access keys from the storage's record onto a server with no S3 records (\"restore S3 accounts and keys from this storage\" typed; job s3.accounts.restore)"
+      tags: [s3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmRequest" }
+      responses:
+        "200":
+          description: Restored
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restored]
+                properties:
+                  restored:
+                    type: array
+                    items: { $ref: "#/components/schemas/S3RestorableAccount" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /s3/buckets:
     get:
       operationId: listS3Buckets
@@ -8805,6 +8862,50 @@ components:
         held:
           type: boolean
           description: The data was replaced by a restore or rollback; RustFS stays stopped until hardyd starts it and brings it in step.
+        heldReason:
+          type: string
+          description: "Why it's held: replaced, restore-undone (a restore failed and the earlier data was put back) or restore-failed (hardyd doesn't start it on its own)"
+    S3Attention:
+      type: object
+      required: [waiting, reason, unknown, strayKeys, restorable, canRestore]
+      properties:
+        waiting: { type: boolean, description: "Accounts or keys were turned off and wait for an administrator; the endpoint stays closed" }
+        reason: { type: string }
+        unknown:
+          type: array
+          items: { type: string }
+          description: RustFS's IAM users HardlineOS has no records of
+        strayKeys: { type: integer }
+        restorable:
+          type: array
+          items: { $ref: "#/components/schemas/S3RestorableAccount" }
+        canRestore: { type: boolean }
+    S3RestorableAccount:
+      type: object
+      required: [userId, username, keys]
+      properties:
+        userId: { type: integer, format: int64 }
+        username: { type: string }
+        keys:
+          type: array
+          items: { type: string }
+          description: The access keys' names
+    S3ReconcileResult:
+      type: object
+      required: [removedUsers, removedKeys, droppedKeys, droppedBuckets, adoptedBuckets, owned, disabledUsers, disabledKeys, errors]
+      properties:
+        removedUsers: { type: integer }
+        removedKeys: { type: integer }
+        droppedKeys: { type: integer }
+        droppedBuckets: { type: integer }
+        adoptedBuckets: { type: integer }
+        owned: { type: integer }
+        disabledUsers: { type: integer }
+        disabledKeys: { type: integer }
+        errors:
+          type: array
+          items: { type: string }
+          nullable: true
     S3SettingsView:
       allOf:
         - { $ref: "#/components/schemas/S3Settings" }

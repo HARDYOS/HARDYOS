@@ -57,10 +57,22 @@ type Service struct {
 	// answers 503: a restored dataset or a guard refusal could otherwise
 	// serve access keys that were revoked (security review of #63, M1).
 	ready atomic.Bool
+	// gen counts (re)starts of RustFS by hardyd (closeLocked).
+	gen uint64
+	// attention is what the last reconcile left for an administrator.
+	attention *Attention
 }
 
 // Ready reports whether RustFS's access keys may be served (see ready).
 func (s *Service) Ready() bool { return s.ready.Load() }
+
+// closeLocked closes the endpoint and starts a new generation: a
+// reconcile that began before RustFS was (re)started can't open it
+// (security re-review of #63, L-a). ready is only ever set under s.mu.
+func (s *Service) closeLocked() {
+	s.gen++
+	s.ready.Store(false)
+}
 
 // SetReady sets ready by hand (tests of the endpoint).
 func (s *Service) SetReady(v bool) { s.ready.Store(v) }
@@ -144,21 +156,18 @@ func (s *Service) On(ctx context.Context) bool {
 // ---- turning it on and off ----------------------------------------------
 
 // ApplyArgsFor is what root is sent for these settings.
-func (s *Service) applyArgs(ctx context.Context, st Settings, domains []string) (s3.ApplyArgs, error) {
+func (s *Service) applyArgs(ctx context.Context, st Settings) (s3.ApplyArgs, error) {
 	c, err := s.Store.RootCreds(ctx)
 	if err != nil {
 		return s3.ApplyArgs{}, err
 	}
-	a := s3.ApplyArgs{Pool: st.Pool, QuotaBytes: st.QuotaBytes, Root: c, Domains: domains}
-	if domains == nil {
-		a.Domains = []string{}
-	}
+	a := s3.ApplyArgs{Pool: st.Pool, QuotaBytes: st.QuotaBytes, Root: c}
 	return a, a.Check()
 }
 
 // Apply makes RustFS run with st (turning it on when st.Enabled) and
-// waits until it answers. domains are the virtual-host names.
-func (s *Service) Apply(ctx context.Context, st Settings, domains []string) (*s3.Status, error) {
+// waits until it answers.
+func (s *Service) Apply(ctx context.Context, st Settings) (*s3.Status, error) {
 	st, err := st.Normalize()
 	if err != nil {
 		return nil, err
@@ -166,10 +175,10 @@ func (s *Service) Apply(ctx context.Context, st Settings, domains []string) (*s3
 	if !st.Enabled {
 		return nil, errors.New("use Disable to turn S3 storage off")
 	}
-	s.ready.Store(false)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	a, err := s.applyArgs(ctx, st, domains)
+	s.closeLocked()
+	a, err := s.applyArgs(ctx, st)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +221,7 @@ func (s *Service) waitReady(ctx context.Context, d time.Duration) error {
 // Resume applies the saved setup again (RustFS starts; held after a
 // restore or rollback) and reconciles at once, so the endpoint opens only
 // once RustFS's IAM state matches the records.
-func (s *Service) Resume(ctx context.Context, domains []string) (*ReconcileResult, error) {
+func (s *Service) Resume(ctx context.Context) (*ReconcileResult, error) {
 	st, err := s.Store.Settings(ctx)
 	if err != nil {
 		return nil, err
@@ -220,7 +229,7 @@ func (s *Service) Resume(ctx context.Context, domains []string) (*ReconcileResul
 	if !st.Enabled {
 		return &ReconcileResult{}, nil
 	}
-	if _, err := s.Apply(ctx, st, domains); err != nil {
+	if _, err := s.Apply(ctx, st); err != nil {
 		return nil, err
 	}
 	return s.Reconcile(ctx)
@@ -228,9 +237,9 @@ func (s *Service) Resume(ctx context.Context, domains []string) (*ReconcileResul
 
 // Disable turns RustFS off; buckets, objects and records stay.
 func (s *Service) Disable(ctx context.Context) error {
-	s.ready.Store(false)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.closeLocked()
 	if err := s.Priv.Call(ctx, s3.OpStop, nil, nil); err != nil {
 		return err
 	}
@@ -1087,32 +1096,156 @@ func (s *Service) guardLocked(ctx context.Context, root *s3.Client, users map[st
 
 // Reconcile is the periodic pass (every 30 seconds): IAM users, access
 // keys and buckets in RustFS are made to match hardyd's records, usage is
-// read, quotas are divided again and the manifest is written. Things
-// RustFS has that hardyd doesn't know are removed (IAM users and access
-// keys) or recorded without an owner (buckets); records of things RustFS
-// no longer has (after a restore of an older version) are dropped.
+// read, quotas are divided again and the manifest is written. Records of
+// things RustFS no longer has (after a restore of an older version) are
+// dropped; buckets RustFS has that hardyd doesn't know are recorded
+// without an owner.
 //
-// The removal direction always runs, also when the guard refuses (a
-// refusal must never leave revoked keys working); only dropping records
-// waits for the guard. Records an account lost (a restore onto a fresh
-// install) are first made again from the dataset's manifest. A pass that
-// brought every IAM user and key in step opens the endpoint (Ready).
+// IAM users and access keys RustFS has that hardyd doesn't know are
+// deleted only when it's safe: the guard passes and hardyd has records.
+// Otherwise (the guard refuses, or hardyd has no records at all while
+// RustFS has IAM users: a fresh install, a lost database) they're turned
+// off, which can be undone, the endpoint stays closed, and an
+// administrator decides (Attention, CleanUp, RestoreAccounts; security
+// re-review of #63, M-2). A pass that brought every user and key in step
+// opens the endpoint (Ready).
 func (s *Service) Reconcile(ctx context.Context) (*ReconcileResult, error) {
 	if !s.On(ctx) {
 		return &ReconcileResult{}, nil
 	}
 	s.mu.Lock()
+	gen := s.gen
 	res, inStep, err := s.reconcileLocked(ctx)
+	// Set under the lock, and only for the generation the pass began in.
+	if s.gen == gen {
+		s.ready.Store(err == nil && inStep)
+	}
+	att := s.attention
 	s.mu.Unlock()
-	s.ready.Store(err == nil && inStep)
 	switch {
 	case errors.Is(err, ErrUnsafe):
 		s.raise(ctx, "unsafe", "s3.unsafe", notify.SeverityCritical, "S3 storage doesn't match HardlineOS's records",
-			err.Error()+". Access keys HardlineOS doesn't know were removed, but nothing else was changed and S3 storage's endpoint stays closed until this is resolved; see Control Panel › S3 Storage.")
+			err.Error()+". Access keys HardlineOS doesn't know were turned off, nothing else was changed, and S3 storage's endpoint stays closed until this is resolved; see Control Panel › S3 Storage.")
 	case err == nil:
 		s.clear(ctx, "unsafe", "s3.unsafe", "S3 storage matches HardlineOS's records again")
 	}
+	if att != nil && att.Waiting {
+		s.raise(ctx, "attention", "s3.attention", notify.SeverityCritical, "S3 storage needs an administrator",
+			att.Reason+" Their access keys were turned off and S3 storage's endpoint stays closed until an administrator decides in Control Panel › S3 Storage.")
+	} else if err == nil {
+		s.clear(ctx, "attention", "s3.attention", "S3 storage's accounts are in step again")
+	}
 	return res, err
+}
+
+// ErrNeedsAdmin: RustFS has IAM users or access keys hardyd has no
+// records of and it isn't safe to delete them on its own.
+var ErrNeedsAdmin = errors.New("S3 storage has accounts HardlineOS has no records of; an administrator decides in Control Panel › S3 Storage")
+
+// unknowns are RustFS's IAM users and access keys hardyd has no records of.
+type unknowns struct {
+	users  []string            // IAM user names (hl-u<id>)
+	strays map[string][]string // recorded IAM user -> stray access keys
+	byUser map[int64]map[string]bool
+	have   map[int64]map[string]bool // access keys RustFS has, per recorded user it listed
+	listed bool
+}
+
+func (s *Service) unknownsLocked(ctx context.Context, root *s3.Client, users map[string]s3.UserInfo, rows []UserRow) (*unknowns, error) {
+	known := map[int64]bool{}
+	for _, r := range rows {
+		known[r.UserID] = true
+	}
+	u := &unknowns{strays: map[string][]string{}, byUser: map[int64]map[string]bool{}, have: map[int64]map[string]bool{}, listed: true}
+	for name := range users {
+		if id, ok := s3.ParseIAMUser(name); ok && !known[id] {
+			u.users = append(u.users, name)
+		}
+	}
+	sort.Strings(u.users)
+	keys, err := s.Store.Keys(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range keys {
+		if u.byUser[k.UserID] == nil {
+			u.byUser[k.UserID] = map[string]bool{}
+		}
+		u.byUser[k.UserID][k.AccessKey] = true
+	}
+	for _, r := range rows {
+		name := s3.IAMUser(r.UserID)
+		if _, ok := users[name]; !ok {
+			continue
+		}
+		sas, err := root.ListServiceAccounts(ctx, name)
+		if err != nil {
+			u.listed = false
+			continue
+		}
+		have := map[string]bool{}
+		for _, sa := range sas {
+			if u.byUser[r.UserID][sa.AccessKey] {
+				have[sa.AccessKey] = true
+			} else {
+				u.strays[name] = append(u.strays[name], sa.AccessKey)
+			}
+		}
+		u.have[r.UserID] = have
+	}
+	return u, nil
+}
+
+func (u *unknowns) any() bool { return len(u.users) > 0 || len(u.strays) > 0 }
+
+// removeLocked deletes what u lists.
+func (s *Service) removeLocked(ctx context.Context, root *s3.Client, u *unknowns, res *ReconcileResult) bool {
+	ok := true
+	for _, name := range u.users {
+		id, _ := s3.ParseIAMUser(name)
+		if err := root.RemoveUser(ctx, name); err != nil && !notFound(err) {
+			res.Errors = append(res.Errors, "removing "+name+": "+err.Error())
+			ok = false
+			continue
+		}
+		_ = root.RemovePolicy(ctx, s3.PolicyName(id))
+		delete(s.applied, id)
+		res.RemovedUsers++
+	}
+	for _, keys := range u.strays {
+		for _, k := range keys {
+			if err := root.DeleteServiceAccount(ctx, k); err != nil && !notFound(err) {
+				res.Errors = append(res.Errors, "removing a stray access key: "+err.Error())
+				ok = false
+				continue
+			}
+			res.RemovedKeys++
+		}
+	}
+	return ok
+}
+
+// disableLocked turns off what u lists (reversible).
+func (s *Service) disableLocked(ctx context.Context, root *s3.Client, users map[string]s3.UserInfo, u *unknowns, res *ReconcileResult) {
+	for _, name := range u.users {
+		if users[name].Status == "disabled" {
+			continue
+		}
+		if err := root.SetUserStatus(ctx, name, false); err != nil && !notFound(err) {
+			res.Errors = append(res.Errors, "turning off "+name+": "+err.Error())
+			continue
+		}
+		res.DisabledUsers++
+	}
+	for _, keys := range u.strays {
+		for _, k := range keys {
+			if err := root.SetServiceAccountStatus(ctx, k, false); err != nil && !notFound(err) {
+				res.Errors = append(res.Errors, "turning off a stray access key: "+err.Error())
+				continue
+			}
+			res.DisabledKeys++
+		}
+	}
 }
 
 func (s *Service) reconcileLocked(ctx context.Context) (*ReconcileResult, bool, error) {
@@ -1132,104 +1265,46 @@ func (s *Service) reconcileLocked(ctx context.Context) (*ReconcileResult, bool, 
 	if err != nil {
 		return nil, false, err
 	}
-	known := map[int64]bool{}
-	for _, r := range rows {
-		known[r.UserID] = true
-	}
-	// Records lost with the database (a restore onto a fresh install):
-	// IAM users the dataset's manifest names for an existing account (same
-	// id and principal) get them back, with their access keys.
-	for name := range users {
-		if id, ok := s3.ParseIAMUser(name); ok && !known[id] {
-			n, err := s.rebuildLocked(ctx, root, users, known)
-			if err != nil {
-				res.Errors = append(res.Errors, "rebuilding records from the manifest: "+err.Error())
-			}
-			res.Rebuilt = n
-			if n > 0 {
-				if rows, err = s.Store.Users(ctx); err != nil {
-					return nil, false, err
-				}
-			}
-			break
-		}
-	}
-	inStep := true
-	// IAM users of accounts hardyd has no record of (deleted accounts,
-	// purged domain accounts) go, with their access keys.
-	for name := range users {
-		id, ok := s3.ParseIAMUser(name)
-		if !ok || known[id] {
-			continue
-		}
-		if err := root.RemoveUser(ctx, name); err != nil && !notFound(err) {
-			res.Errors = append(res.Errors, "removing "+name+": "+err.Error())
-			inStep = false
-			continue
-		}
-		_ = root.RemovePolicy(ctx, s3.PolicyName(id))
-		delete(s.applied, id)
-		res.RemovedUsers++
-	}
-	// Access keys RustFS has that hardyd doesn't go.
-	keys, err := s.Store.Keys(ctx, 0)
+	u, err := s.unknownsLocked(ctx, root, users, rows)
 	if err != nil {
 		return nil, false, err
 	}
-	byUser := map[int64]map[string]bool{}
-	for _, k := range keys {
-		if byUser[k.UserID] == nil {
-			byUser[k.UserID] = map[string]bool{}
+	guard := s.guardLocked(ctx, root, users, rows)
+	if guard != nil || (len(rows) == 0 && u.any()) {
+		// Not safe to delete: turn off instead and wait for an
+		// administrator; the endpoint stays closed.
+		s.disableLocked(ctx, root, users, u, res)
+		reason := fmt.Sprintf("RustFS has %d accounts and %d access keys HardlineOS has no records of.", len(u.users), countKeys(u.strays))
+		if guard != nil {
+			reason = guard.Error() + "."
+		} else if len(rows) == 0 {
+			reason = fmt.Sprintf("HardlineOS has no S3 records, but RustFS has %d accounts (a fresh install or a lost database?).", len(u.users))
 		}
-		byUser[k.UserID][k.AccessKey] = true
+		s.attention = &Attention{Waiting: u.any(), Reason: reason, Unknown: u.users, StrayKeys: countKeys(u.strays)}
+		if guard != nil {
+			return res, false, guard
+		}
+		return res, false, ErrNeedsAdmin
 	}
-	haveKeys := map[int64]map[string]bool{}
+	s.attention = nil
+	inStep := s.removeLocked(ctx, root, u, res) && u.listed
+	// Records of keys RustFS lost.
 	for _, r := range rows {
-		if _, ok := users[s3.IAMUser(r.UserID)]; !ok {
-			continue
-		}
-		sas, err := root.ListServiceAccounts(ctx, s3.IAMUser(r.UserID))
-		if err != nil {
-			res.Errors = append(res.Errors, err.Error())
-			inStep = false
-			continue
-		}
-		have := map[string]bool{}
-		for _, sa := range sas {
-			if byUser[r.UserID][sa.AccessKey] {
-				have[sa.AccessKey] = true
-				continue
-			}
-			if err := root.DeleteServiceAccount(ctx, sa.AccessKey); err != nil && !notFound(err) {
-				res.Errors = append(res.Errors, "removing a stray access key: "+err.Error())
-				inStep = false
-				continue
-			}
-			res.RemovedKeys++
-		}
-		haveKeys[r.UserID] = have
-	}
-	// Dropping records waits for the guard: on a RustFS that isn't the one
-	// the records describe it would drop everything.
-	if err := s.guardLocked(ctx, root, users, rows); err != nil {
-		return res, false, err
-	}
-	for _, r := range rows {
-		have, listed := haveKeys[r.UserID]
 		if _, ok := users[s3.IAMUser(r.UserID)]; !ok {
 			// The IAM user is missing (a restored older version): its keys
 			// are gone with it; syncUsersLocked makes the user again.
-			for k := range byUser[r.UserID] {
+			for k := range u.byUser[r.UserID] {
 				_ = s.Store.RemoveKey(ctx, k)
 				res.DroppedKeys++
 			}
 			delete(s.applied, r.UserID)
 			continue
 		}
+		have, listed := u.have[r.UserID]
 		if !listed {
 			continue
 		}
-		for k := range byUser[r.UserID] {
+		for k := range u.byUser[r.UserID] {
 			if !have[k] {
 				_ = s.Store.RemoveKey(ctx, k)
 				res.DroppedKeys++
@@ -1277,8 +1352,8 @@ func (s *Service) reconcileLocked(ctx context.Context) (*ReconcileResult, bool, 
 		}
 	}
 	s.userStatus = map[string]string{}
-	for n, u := range users {
-		s.userStatus[n] = u.Status
+	for n, x := range users {
+		s.userStatus[n] = x.Status
 	}
 	s.verify = true
 	err = s.syncUsersLocked(ctx)
@@ -1296,66 +1371,254 @@ func (s *Service) reconcileLocked(ctx context.Context) (*ReconcileResult, bool, 
 	return res, inStep, nil
 }
 
-// rebuildLocked makes records again for IAM users hardyd has none of,
-// when the dataset's manifest names them for an account that exists here
-// with the same id and principal (security review of #63, L6): a new
-// secret (RustFS keeps the IAM user's access keys when it's set again),
-// the limit, and the access keys the manifest lists. Others are left for
-// the removal that follows.
-func (s *Service) rebuildLocked(ctx context.Context, root *s3.Client, users map[string]s3.UserInfo, known map[int64]bool) (int, error) {
+func countKeys(m map[string][]string) int {
+	n := 0
+	for _, k := range m {
+		n += len(k)
+	}
+	return n
+}
+
+// ---- what an administrator decides ------------------------------------------
+
+// Attention is what a reconcile couldn't decide on its own.
+type Attention struct {
+	// Waiting: accounts or keys were turned off and wait for a decision.
+	Waiting bool   `json:"waiting"`
+	Reason  string `json:"reason"`
+	// Unknown are RustFS's IAM users hardyd has no records of.
+	Unknown   []string `json:"unknown"`
+	StrayKeys int      `json:"strayKeys"`
+	// Restorable is what RestoreAccounts would bring back (only while
+	// hardyd has no S3 records at all).
+	Restorable []RestorableAccount `json:"restorable"`
+	// CanRestore: hardyd has no S3 records and the manifest names
+	// accounts that exist here.
+	CanRestore bool `json:"canRestore"`
+}
+
+// RestorableAccount is one account RestoreAccounts would bring back.
+type RestorableAccount struct {
+	UserID   int64    `json:"userId"`
+	Username string   `json:"username"`
+	Keys     []string `json:"keys"` // access keys' names
+}
+
+// Typed confirmations.
+const (
+	ConfirmCleanUp = "clean up S3 accounts"
+	ConfirmRestore = "restore S3 accounts and keys from this storage"
+)
+
+// Attention reads what waits for an administrator now (computed afresh).
+func (s *Service) Attention(ctx context.Context) (*Attention, error) {
+	if !s.On(ctx) {
+		return &Attention{Unknown: []string{}, Restorable: []RestorableAccount{}}, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	root, err := s.root(ctx)
+	if err != nil {
+		return nil, err
+	}
+	users, err := root.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.Store.Users(ctx)
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.unknownsLocked(ctx, root, users, rows)
+	if err != nil {
+		return nil, err
+	}
+	out := &Attention{Unknown: u.users, StrayKeys: countKeys(u.strays), Restorable: []RestorableAccount{}}
+	if out.Unknown == nil {
+		out.Unknown = []string{}
+	}
+	if s.attention != nil {
+		out.Waiting, out.Reason = s.attention.Waiting, s.attention.Reason
+	}
+	if empty, err := s.recordsEmptyLocked(ctx); err == nil && empty && len(u.users) > 0 {
+		if plan, err := s.restorePlanLocked(ctx, root, users); err == nil {
+			for _, p := range plan {
+				out.Restorable = append(out.Restorable, p.view)
+			}
+			out.CanRestore = len(plan) > 0
+		} else {
+			out.Reason = strings.TrimSpace(out.Reason + " The dataset's record of accounts can't be read: " + err.Error())
+		}
+	}
+	return out, nil
+}
+
+// recordsEmptyLocked: hardyd has no S3 accounts and no access keys at all.
+func (s *Service) recordsEmptyLocked(ctx context.Context) (bool, error) {
+	var n int
+	err := s.Store.DB.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM s3_users) + (SELECT COUNT(*) FROM s3_keys)`).Scan(&n)
+	return n == 0, err
+}
+
+type restorePlan struct {
+	view  RestorableAccount
+	iam   string
+	limit int64
+	keys  []s3.ManifestKey
+}
+
+// restorePlanLocked lists the accounts the dataset's manifest names that
+// exist here with the same id and principal and have an IAM user in
+// RustFS, with the access keys the manifest lists for them.
+func (s *Service) restorePlanLocked(ctx context.Context, root *s3.Client, users map[string]s3.UserInfo) ([]restorePlan, error) {
 	var m s3.Manifest
 	if err := s.Priv.Call(ctx, s3.OpManifestRead, nil, &m); err != nil {
-		return 0, err
+		return nil, err
 	}
 	if err := m.Check(); err != nil {
-		return 0, err
+		return nil, err
 	}
 	accts, err := s.accountsByID(ctx)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	byID := map[int64]s3.ManifestUser{}
-	for _, u := range m.Users {
-		byID[u.ID] = u
+	var out []restorePlan
+	for _, mu := range m.Users {
+		a, ok := accts[mu.ID]
+		name := s3.IAMUser(mu.ID)
+		if _, inRustFS := users[name]; !ok || !inRustFS || mu.Principal == "" || !strings.EqualFold(principalOf(a), mu.Principal) {
+			continue
+		}
+		// Only keys RustFS really has under this account are offered (a
+		// manifest naming another account's key gets nothing).
+		sas, err := root.ListServiceAccounts(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		under := map[string]bool{}
+		for _, sa := range sas {
+			under[sa.AccessKey] = true
+		}
+		p := restorePlan{view: RestorableAccount{UserID: a.ID, Username: a.Username, Keys: []string{}}, iam: name, limit: mu.Limit}
+		for _, k := range m.Keys {
+			if k.UserID == mu.ID && under[k.AccessKey] {
+				p.keys = append(p.keys, k)
+				p.view.Keys = append(p.view.Keys, k.Name)
+			}
+		}
+		out = append(out, p)
 	}
-	n := 0
+	sort.Slice(out, func(i, j int) bool { return out[i].view.UserID < out[j].view.UserID })
+	return out, nil
+}
+
+// RestoreAccounts makes hardyd's S3 records again from the dataset's
+// manifest, only while hardyd has none at all (a fresh install or a lost
+// database) and only on an administrator's typed confirmation (security
+// re-review of #63, M-3): each account the manifest names that exists here
+// with the same id and principal gets a new secret (RustFS keeps its
+// access keys), its limit, and the access keys the manifest lists for it,
+// turned on again. Everything else stays off until CleanUp or the next
+// safe reconcile removes it. Returns what was restored.
+func (s *Service) RestoreAccounts(ctx context.Context, confirm string) ([]RestorableAccount, error) {
+	if strings.TrimSpace(confirm) != ConfirmRestore {
+		return nil, s3.Invalid("type %q to confirm", ConfirmRestore)
+	}
+	if !s.On(ctx) {
+		return nil, ErrOff
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	empty, err := s.recordsEmptyLocked(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !empty {
+		return nil, s3.Invalid("HardlineOS already has S3 records; accounts and keys are only restored from the storage onto a server that has none")
+	}
+	root, err := s.root(ctx)
+	if err != nil {
+		return nil, err
+	}
+	users, err := root.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := s.restorePlanLocked(ctx, root, users)
+	if err != nil {
+		return nil, err
+	}
+	out := []RestorableAccount{}
 	var errs []error
-	for name := range users {
-		id, ok := s3.ParseIAMUser(name)
-		if !ok || known[id] {
-			continue
-		}
-		mu, inManifest := byID[id]
-		a, exists := accts[id]
-		if !inManifest || !exists || mu.Principal == "" || !strings.EqualFold(principalOf(a), mu.Principal) {
-			continue
-		}
+	for _, p := range plan {
 		secret := s3.RandomAlnum(40, true)
 		// Off until the reconcile sends its policy and status.
-		if err := root.AddUser(ctx, s3.Creds{AccessKey: name, SecretKey: secret}, false); err != nil {
+		if err := root.AddUser(ctx, s3.Creds{AccessKey: p.iam, SecretKey: secret}, false); err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		if err := s.Store.PutUser(ctx, id, secret); err != nil {
+		if err := s.Store.PutUser(ctx, p.view.UserID, secret); err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		if err := s.Store.SetLimit(ctx, id, mu.Limit); err != nil {
+		if err := s.Store.SetLimit(ctx, p.view.UserID, p.limit); err != nil {
 			errs = append(errs, err)
 		}
-		for _, k := range m.Keys {
-			if k.UserID != id {
+		for _, k := range p.keys {
+			if err := s.Store.AddKey(ctx, Key{AccessKey: k.AccessKey, UserID: p.view.UserID, Name: k.Name, Expires: k.Expires}); err != nil {
+				errs = append(errs, err)
 				continue
 			}
-			if err := s.Store.AddKey(ctx, Key{AccessKey: k.AccessKey, UserID: id, Name: k.Name, Expires: k.Expires}); err != nil {
+			if err := root.SetServiceAccountStatus(ctx, k.AccessKey, true); err != nil && !notFound(err) {
 				errs = append(errs, err)
 			}
 		}
-		known[id] = true
-		delete(s.applied, id)
-		n++
+		delete(s.applied, p.view.UserID)
+		out = append(out, p.view)
 	}
-	return n, errors.Join(errs...)
+	return out, errors.Join(errs...)
+}
+
+// CleanUp deletes RustFS's IAM users and access keys hardyd has no
+// records of, on an administrator's typed confirmation, when the
+// reconcile wouldn't on its own (security re-review of #63, M-2). RustFS
+// must be running on its mounted dataset.
+func (s *Service) CleanUp(ctx context.Context, confirm string) (*ReconcileResult, error) {
+	if strings.TrimSpace(confirm) != ConfirmCleanUp {
+		return nil, s3.Invalid("type %q to confirm", ConfirmCleanUp)
+	}
+	if !s.On(ctx) {
+		return nil, ErrOff
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var st s3.Status
+	if err := s.Priv.Call(ctx, s3.OpStatus, nil, &st); err != nil {
+		return nil, err
+	}
+	if !st.On || !st.Mounted || st.Active != "active" {
+		return nil, s3.Invalid("S3 storage isn't running on its dataset; nothing was removed")
+	}
+	root, err := s.root(ctx)
+	if err != nil {
+		return nil, err
+	}
+	users, err := root.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.Store.Users(ctx)
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.unknownsLocked(ctx, root, users, rows)
+	if err != nil {
+		return nil, err
+	}
+	res := &ReconcileResult{}
+	s.removeLocked(ctx, root, u, res)
+	s.attention = nil
+	return res, nil
 }
 
 // ReconcileResult says what a pass changed.
@@ -1367,15 +1630,16 @@ type ReconcileResult struct {
 	AdoptedBuckets int `json:"adoptedBuckets"`
 	// Owned is how many of them got their owner back from the manifest.
 	Owned int `json:"owned"`
-	// Rebuilt is how many accounts' records were made again from the
-	// manifest (with their access keys).
-	Rebuilt int      `json:"rebuilt"`
-	Errors  []string `json:"errors"`
+	// DisabledUsers and DisabledKeys were turned off rather than removed
+	// (not safe to remove on its own; an administrator decides).
+	DisabledUsers int      `json:"disabledUsers"`
+	DisabledKeys  int      `json:"disabledKeys"`
+	Errors        []string `json:"errors"`
 }
 
 // Changed reports whether anything was changed.
 func (r *ReconcileResult) Changed() bool {
-	return r.RemovedUsers+r.RemovedKeys+r.DroppedKeys+r.DroppedBuckets+r.AdoptedBuckets+r.Rebuilt > 0
+	return r.RemovedUsers+r.RemovedKeys+r.DroppedKeys+r.DroppedBuckets+r.AdoptedBuckets+r.DisabledUsers+r.DisabledKeys > 0
 }
 
 // readUsage refreshes the usage figures from RustFS's scanner (at most
@@ -1610,6 +1874,19 @@ func (s *Service) clear(ctx context.Context, key, kind, title string) {
 	s.mu.Unlock()
 	if had && s.Notify != nil {
 		s.Notify.Notify(ctx, notify.Event{Kind: kind, Severity: notify.SeverityInfo, Title: title, Body: "Resolved.", Link: AlertLink, Time: s.now()})
+	}
+}
+
+// NoteHeld raises or clears the alert about a restore that failed
+// (Status.HeldReason).
+func (s *Service) NoteHeld(ctx context.Context, reason string) {
+	switch reason {
+	case s3.HeldRestoreFailed:
+		s.raise(ctx, "restore", "s3.restore", notify.SeverityCritical, "Restoring S3 storage failed",
+			"The restore stopped half way and the data from before it couldn't be put back, so S3 storage stays stopped. Roll back to the hardyos-before-restore snapshot (Control Panel › S3 Storage › Snapshots), or restore again.")
+	case s3.HeldRestoreUndone:
+		s.raise(ctx, "restore", "s3.restore", notify.SeverityWarning, "Restoring S3 storage failed",
+			"The restore stopped half way; the data from before it was put back and S3 storage starts again with it.")
 	}
 }
 

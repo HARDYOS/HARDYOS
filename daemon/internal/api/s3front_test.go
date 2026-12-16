@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/hardyos/hardyos/daemon/internal/auth"
 	"github.com/hardyos/hardyos/daemon/internal/priv"
+	"github.com/hardyos/hardyos/daemon/internal/publish"
 	"github.com/hardyos/hardyos/daemon/internal/s3/manage"
 	"github.com/hardyos/hardyos/daemon/internal/store"
 )
@@ -45,7 +47,12 @@ func newS3FrontServer(t *testing.T, status int, body string) (*Server, *upstream
 		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(up.Close)
-	s := New(Config{DB: db, Priv: priv.NewClient(filepath.Join(t.TempDir(), "none.sock")), S3Endpoint: up.URL, Insecure: true})
+	pub := &publish.Publisher{Store: &publish.Store{DB: db, Sealer: &publish.Sealer{KeyFile: filepath.Join(t.TempDir(), "k", "hardyd.key")}}}
+	if _, err := pub.Store.Save(ctx, publish.Settings{BaseDomain: "home.example.net"}); err != nil {
+		t.Fatal(err)
+	}
+	s := New(Config{DB: db, Priv: priv.NewClient(filepath.Join(t.TempDir(), "none.sock")), S3Endpoint: up.URL, Insecure: true, Remote: pub,
+		PublicHost: func() string { return "nas.home.example.net" }})
 	if s.s3 == nil {
 		t.Fatal("no S3 service")
 	}
@@ -181,6 +188,80 @@ func TestS3FrontRefusedSignaturesBlock(t *testing.T) {
 
 // Security review of #63, H2: a signature header doesn't open RustFS's own
 // routes or STS; only bucket and object requests are passed on.
+// Security re-review of #63, H-1: no virtual-host addressing. Only the
+// endpoint's own names reach RustFS; RustFS's routes behind any other host
+// (a bucket-looking label included) never do, also right after the base
+// domain changed.
+func TestS3FrontHostsAndRoutes(t *testing.T) {
+	s, up := newS3FrontServer(t, 200, "ok")
+	s.inside.lanFor = func() []netip.Prefix { return []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24")} }
+	s.inside.at = time.Time{}
+	ctx := context.Background()
+	routes := []string{"/rustfs/admin/v3/info", "/minio/admin/v3/info", "/rustfs/rpc/x", "/iceberg/v1/config", "/health/ready",
+		"/profile/cpu", "/version", "/license", "/", "/bucket/key"}
+	for _, host := range []string{"x.s3.home.example.net", "bucket.s3.home.example.net:443", "s3.other.example", "rustfs.s3.home.example.net", "evil.example"} {
+		for _, target := range routes {
+			for _, public := range []bool{true, false} {
+				r := s3Req("GET", target, sigHeader)
+				r.Host = host
+				if !public {
+					r.RemoteAddr = "192.168.1.20:4000"
+				}
+				w := httptest.NewRecorder()
+				s.serveS3Front(w, r, public)
+				if w.Code < 400 {
+					t.Errorf("%s%s (public %v): %d", host, target, public, w.Code)
+				}
+			}
+		}
+	}
+	if up.n() != 0 {
+		t.Fatalf("%d requests reached RustFS", up.n())
+	}
+	// The endpoint's own names, path style.
+	for _, c := range []struct {
+		host   string
+		public bool
+	}{{"s3.home.example.net", true}, {"S3.Home.Example.Net:443", true}, {"s3.home.example.net", false}, {"nas.home.example.net:44700", false}, {"192.168.1.10:44700", false}} {
+		r := s3Req("GET", "/bucket/key", sigHeader)
+		r.Host = c.host
+		if !c.public {
+			r.RemoteAddr = "192.168.1.20:4000"
+		}
+		w := httptest.NewRecorder()
+		s.serveS3Front(w, r, c.public)
+		if w.Code != 200 {
+			t.Errorf("%s (public %v): %d", c.host, c.public, w.Code)
+		}
+	}
+	// RustFS's routes on the endpoint's own name are refused too.
+	n := up.n()
+	for _, target := range routes[:8] {
+		w := httptest.NewRecorder()
+		s.serveS3Front(w, s3Req("GET", target, sigHeader), true)
+		if w.Code != http.StatusForbidden {
+			t.Errorf("%s: %d", target, w.Code)
+		}
+	}
+	// The base domain changes (RustFS not applied again yet): the old
+	// name stops at once, the new one works.
+	if _, err := s.cfg.Remote.Store.Save(ctx, publish.Settings{BaseDomain: "new.example.net"}); err != nil {
+		t.Fatal(err)
+	}
+	for host, want := range map[string]int{"s3.home.example.net": http.StatusBadRequest, "x.s3.new.example.net": http.StatusBadRequest, "s3.new.example.net": 200} {
+		r := s3Req("GET", "/bucket/key", sigHeader)
+		r.Host = host
+		w := httptest.NewRecorder()
+		s.serveS3Front(w, r, true)
+		if w.Code != want {
+			t.Errorf("after the change, %s: %d", host, w.Code)
+		}
+	}
+	if up.n() != n+1 {
+		t.Fatalf("%d requests reached RustFS", up.n()-n)
+	}
+}
+
 func TestS3FrontOnlyS3Paths(t *testing.T) {
 	s, up := newS3FrontServer(t, 200, "ok")
 	for _, target := range []string{"/rustfs/admin/v3/list-users", "/minio/admin/v3/info", "/rustfs/rpc/read_file", "/iceberg/v1/config",
@@ -364,5 +445,39 @@ func TestS3SuspensionPersists(t *testing.T) {
 		if a.ID == u.ID && a.Active {
 			t.Fatal("suspended account active after a restart")
 		}
+	}
+}
+
+// Security re-review of #63, L-f: when starting RustFS again keeps
+// failing (root refused, RustFS down), hardyd backs off instead of
+// restarting it every pass.
+func TestS3AutoResumeBacksOff(t *testing.T) {
+	s, _ := newS3FrontServer(t, 200, "ok")
+	ctx := context.Background()
+	if _, err := s.s3AutoResume(ctx); err == nil {
+		t.Fatal("resume worked without root")
+	}
+	s.s3run.mu.Lock()
+	fails, next := s.s3run.resumeFails, s.s3run.resumeNext
+	s.s3run.mu.Unlock()
+	if fails != 1 || time.Until(next) < 50*time.Second {
+		t.Fatalf("no back-off: %d %v", fails, time.Until(next))
+	}
+	if _, err := s.s3AutoResume(ctx); err == nil || !strings.Contains(err.Error(), "starting RustFS again in") {
+		t.Fatalf("tried again at once: %v", err)
+	}
+	s.s3run.mu.Lock()
+	if s.s3run.resumeFails != 1 {
+		t.Fatalf("counted a skipped try: %d", s.s3run.resumeFails)
+	}
+	// Later failures wait longer, up to 30 minutes.
+	s.s3run.resumeNext = time.Time{}
+	s.s3run.resumeFails = 9
+	s.s3run.mu.Unlock()
+	_, _ = s.s3AutoResume(ctx)
+	s.s3run.mu.Lock()
+	defer s.s3run.mu.Unlock()
+	if w := time.Until(s.s3run.resumeNext); w > 30*time.Minute || w < 29*time.Minute {
+		t.Fatalf("wait %v", w)
 	}
 }

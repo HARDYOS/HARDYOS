@@ -527,11 +527,19 @@ func (s *SignIn) refresh(ctx context.Context, u *User) (nu *User, asked bool, er
 	if err := s.checkDirectory(ctx, u, a, false); errors.Is(err, ErrAccountGone) {
 		return nil, true, err
 	} else if err != nil {
+		// The identity couldn't be checked (a purge that failed, a database
+		// error): nothing is confirmed and nothing is written; asked again
+		// a minute later (fail closed; S3 storage's CheckNow relies on it).
+		st.nextTry = time.Now().Add(refreshRetry)
 		s.log().Warn("domain groups refresh: checking the account's identity", "user", u.Username, "err", err)
+		return u, false, nil
 	}
 	nu, err = s.Users.UpsertDomain(ctx, domainUpdate(info, a))
 	if err != nil {
-		return nil, true, err
+		// Not confirmed: the record couldn't be brought up to date.
+		st.nextTry = time.Now().Add(refreshRetry)
+		s.log().Warn("domain groups refresh: saving the account", "user", u.Username, "err", err)
+		return u, false, nil
 	}
 	s.refreshing.Delete(u.ID)
 	return nu, true, nil

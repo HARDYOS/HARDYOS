@@ -33,12 +33,17 @@ func IsInvalid(err error) bool {
 
 var bucketRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 
-// reservedBuckets can't be made: the first path segments RustFS routes
-// to itself (admin, RPC, health, Iceberg tables, profiling, version and
-// license pages) and HardlineOS's names. The endpoint refuses requests to
-// them (FrontPath), so a bucket by such a name couldn't be reached anyway.
-var reservedBuckets = map[string]bool{"rustfs": true, "minio": true, "health": true, "iceberg": true, "profile": true,
-	"version": true, "license": true, "hardyos": true, "hardlineos": true}
+// RustFSRoutes is the one denylist of first path segments RustFS routes
+// to itself (its control plane, RPC, health, metrics, Iceberg tables,
+// Swift's /v1, profiling, version and license pages). Every request the
+// endpoint passes on is checked against it whatever its style
+// (RustFSRoute, FrontPath), and no bucket can take such a name (security
+// re-review of #63, H-1).
+var RustFSRoutes = map[string]bool{"rustfs": true, "minio": true, "iceberg": true, "_iceberg": true, "health": true, "profile": true,
+	"version": true, "license": true, "metrics": true, "v1": true, "admin": true, "console": true, "sts": true, ".well-known": true}
+
+// reservedBuckets are HardlineOS's own names, kept besides RustFSRoutes.
+var reservedBuckets = map[string]bool{"hardyos": true, "hardlineos": true}
 
 // ValidBucket checks a bucket name: 3-63 lower-case letters, digits and
 // hyphens, starting and ending with a letter or digit. Dots aren't allowed
@@ -56,7 +61,7 @@ func ValidBucket(name string) error {
 	if _, err := netip.ParseAddr(name); err == nil {
 		return invalid("a bucket's name can't look like an address")
 	}
-	if reservedBuckets[name] {
+	if reservedBuckets[name] || RustFSRoutes[name] {
 		return invalid("%q is reserved", name)
 	}
 	return nil

@@ -7421,6 +7421,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/s3/attention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What S3 storage's reconcile left for an administrator: accounts and keys RustFS has that HardlineOS has no records of (turned off), and what can be restored from the storage's record */
+        get: operations["getS3Attention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/accounts/cleanup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete RustFS's accounts and access keys HardlineOS has no records of ("clean up S3 accounts" typed; job s3.accounts.cleanup) */
+        post: operations["cleanUpS3Accounts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/accounts/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore S3 accounts and access keys from the storage's record onto a server with no S3 records ("restore S3 accounts and keys" typed; job s3.accounts.restore) */
+        post: operations["restoreS3Accounts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/s3/buckets": {
         parameters: {
             query?: never;
@@ -7767,6 +7818,36 @@ export interface components {
             snapshotBytes: number;
             /** @description The data was replaced by a restore or rollback; RustFS stays stopped until hardyd starts it and brings it in step. */
             held: boolean;
+            /** @description Why it's held: replaced, restore-undone (a restore failed and the earlier data was put back) or restore-failed (hardyd doesn't start it on its own) */
+            heldReason?: string;
+        };
+        S3Attention: {
+            /** @description Accounts or keys were turned off and wait for an administrator; the endpoint stays closed */
+            waiting: boolean;
+            reason: string;
+            /** @description RustFS's IAM users HardlineOS has no records of */
+            unknown: string[];
+            strayKeys: number;
+            restorable: components["schemas"]["S3RestorableAccount"][];
+            canRestore: boolean;
+        };
+        S3RestorableAccount: {
+            /** Format: int64 */
+            userId: number;
+            username: string;
+            /** @description The access keys' names */
+            keys: string[];
+        };
+        S3ReconcileResult: {
+            removedUsers: number;
+            removedKeys: number;
+            droppedKeys: number;
+            droppedBuckets: number;
+            adoptedBuckets: number;
+            owned: number;
+            disabledUsers: number;
+            disabledKeys: number;
+            errors: string[] | null;
         };
         S3SettingsView: components["schemas"]["S3Settings"] & {
             enabled: boolean;
@@ -25272,6 +25353,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["S3Kept"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getS3Attention: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Attention */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3Attention"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    cleanUpS3Accounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Cleaned up */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3ReconcileResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    restoreS3Accounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        restored: components["schemas"]["S3RestorableAccount"][];
+                    };
                 };
             };
             400: components["responses"]["Invalid"];

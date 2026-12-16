@@ -2,6 +2,7 @@ package s3
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,7 +35,7 @@ func testRoot(t *testing.T) (*Root, *sysexec.Fake, string) {
 }
 
 func goodArgs() ApplyArgs {
-	return ApplyArgs{Pool: "tank", QuotaBytes: 2 << 30, Root: Creds{"hardyosrootABCDEFGHIJ", strings.Repeat("s", 48)}, Domains: []string{}}
+	return ApplyArgs{Pool: "tank", QuotaBytes: 2 << 30, Root: Creds{"hardyosrootABCDEFGHIJ", strings.Repeat("s", 48)}}
 }
 
 func TestRootApplyMakesDatasetAndStarts(t *testing.T) {
@@ -123,7 +124,7 @@ func TestRootRefusesForeignDataset(t *testing.T) {
 		t.Fatalf("foreign dataset: %v", err)
 	}
 	bad := goodArgs()
-	bad.Domains = []string{"x\nRUSTFS_ACCESS_KEY=evil"}
+	bad.Root.SecretKey = "x\nRUSTFS_ACCESS_KEY=evil" + strings.Repeat("s", 40)
 	if _, err := r.Apply(context.Background(), bad); err == nil {
 		t.Fatal("injected env line accepted")
 	}
@@ -189,5 +190,41 @@ func TestRootSnapshotsAndRollback(t *testing.T) {
 	snaps := ParseSnapshots([]byte("tank/s3@a\t1700000000\t10\ntank/other@b\t1\t1\nbad\n"), "tank/s3")
 	if len(snaps) != 1 || snaps[0].Name != "a" || snaps[0].Used != 10 {
 		t.Fatalf("%+v", snaps)
+	}
+}
+
+// A cloud restore whose fill fails puts the data from before it back and
+// stays held; when that fails too, it's held as failed (security
+// re-review of #63, L-b).
+func TestRootRestoreDataFailure(t *testing.T) {
+	for _, rollbackOK := range []bool{true, false} {
+		r, f, _ := testRoot(t)
+		b := []byte(`{"pool":"tank","quotaBytes":0,"root":{"accessKey":"hardyosrootABCDEFGHIJ","secretKey":"` + strings.Repeat("s", 48) + `"}}`)
+		if err := r.write(r.stateFile(), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f.On("zfs get -H -p -o value mountpoint,mounted,org.hardyos:s3 tank/s3", "/mnt/tank/s3\nyes\n1\n")
+		f.OnPrefix("systemctl ", sysexec.Result{})
+		f.OnPrefix("zfs snapshot tank/s3@hardyos-before-restore-", sysexec.Result{})
+		if rollbackOK {
+			f.OnPrefix("zfs rollback tank/s3@hardyos-before-restore-", sysexec.Result{})
+		} else {
+			f.OnPrefix("zfs rollback ", sysexec.Result{ExitCode: 1, Stderr: []byte("busy")})
+		}
+		_, err := r.RestoreData(context.Background(), "s3", func(context.Context, string, string) error { return errors.New("network gone") })
+		if err == nil {
+			t.Fatal("no error")
+		}
+		want := HeldRestoreUndone
+		if !rollbackOK {
+			want = HeldRestoreFailed
+		}
+		if got := r.heldReason(); got != want {
+			t.Fatalf("rollback ok %v: held %q", rollbackOK, got)
+		}
+		lines := strings.Join(f.Lines(), "\n")
+		if strings.Contains(lines, "systemctl start") || strings.Contains(lines, "systemctl restart") {
+			t.Fatalf("started:\n%s", lines)
+		}
 	}
 }

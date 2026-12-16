@@ -210,7 +210,7 @@ func newRig(t *testing.T) *rig {
 	if !g.zfs {
 		st.Pool = "tank"
 	}
-	if _, err := g.svc.Apply(ctx, st, nil); err != nil {
+	if _, err := g.svc.Apply(ctx, st); err != nil {
 		t.Fatal(err)
 	}
 	if g.svc.Ready() {
@@ -632,7 +632,7 @@ func restoreTest(t *testing.T, g *rig, ak s3.Creds) {
 	if st, err := g.svc.Status(ctx); err != nil || !st.Held || st.Active == "active" {
 		t.Fatalf("after the rollback: %+v %v", st, err)
 	}
-	res, err := g.svc.Resume(ctx, nil)
+	res, err := g.svc.Resume(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -692,25 +692,43 @@ func restoreTest(t *testing.T, g *rig, ak s3.Creds) {
 	if n, err := g.svc.Adopt(ctx, m); err != nil || n != 1 {
 		t.Fatalf("adopt: %d %v", n, err)
 	}
-	// A restore onto a fresh install (review of #63, L6): carol's records
-	// are gone; the reconcile makes them again from the manifest, and her
-	// access key stays in RustFS.
+	// A restore onto a fresh install (re-review of #63, M-2/M-3): every S3
+	// record is gone. Nothing is deleted or adopted on its own: RustFS's
+	// accounts are turned off and the endpoint stays closed until an
+	// administrator restores them with the typed confirmation; then the
+	// earlier keys work again.
 	before, _ := g.svc.Store.Keys(ctx, carol)
-	for _, q := range []string{`DELETE FROM s3_keys WHERE user_id = ?`, `DELETE FROM s3_users WHERE user_id = ?`} {
-		if _, err := g.svc.Store.DB.ExecContext(ctx, q, carol); err != nil {
+	aliceKeys, _ := g.svc.Store.Keys(ctx, alice)
+	for _, q := range []string{`DELETE FROM s3_keys`, `DELETE FROM s3_users`} {
+		if _, err := g.svc.Store.DB.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
 		}
 	}
-	res, err = g.svc.Reconcile(ctx)
-	if err != nil || res.Rebuilt != 1 || res.RemovedUsers != 0 || res.RemovedKeys != 0 {
-		t.Fatalf("rebuild: %+v %v", res, err)
+	if _, err := g.svc.Reconcile(ctx); !errors.Is(err, ErrNeedsAdmin) || g.svc.Ready() {
+		t.Fatalf("records gone: %v (ready %v)", err, g.svc.Ready())
+	}
+	eventually(t, "alice's key turned off", func() error {
+		if err := g.list(ak, "alice-photos"); !denied(err) {
+			return fmt.Errorf("still works: %v", err)
+		}
+		return nil
+	})
+	att, err := g.svc.Attention(ctx)
+	if err != nil || !att.CanRestore || len(att.Restorable) < 2 {
+		t.Fatalf("attention: %+v %v", att, err)
+	}
+	if _, err := g.svc.RestoreAccounts(ctx, ConfirmRestore); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.svc.Reconcile(ctx); err != nil || !g.svc.Ready() {
+		t.Fatalf("after restoring: %v", err)
 	}
 	after, _ := g.svc.Store.Keys(ctx, carol)
 	if len(after) != len(before) || len(after) == 0 || after[0].AccessKey != before[0].AccessKey {
 		t.Fatalf("carol's keys: %+v, were %+v", after, before)
 	}
-	sas, err := g.svc.client(mustRoot(t, g)).ListServiceAccounts(ctx, s3.IAMUser(carol))
-	if err != nil || len(sas) != len(before) {
-		t.Fatalf("carol's keys in RustFS: %+v %v", sas, err)
+	if got, _ := g.svc.Store.Keys(ctx, alice); len(got) != len(aliceKeys) {
+		t.Fatalf("alice's keys: %+v, were %+v", got, aliceKeys)
 	}
+	eventually(t, "alice's key after restoring the accounts", func() error { return g.list(ak, "alice-photos") })
 }

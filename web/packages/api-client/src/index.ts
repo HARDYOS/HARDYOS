@@ -382,3 +382,5 @@ export type S3Key = S["S3Key"];
 export type S3NewKey = S["S3NewKey"];
 export type S3PersonUsage = S["S3PersonUsage"];
 export type S3Snapshot = S["S3Snapshot"];
+export type S3Attention = S["S3Attention"];
+export type S3RestorableAccount = S["S3RestorableAccount"];

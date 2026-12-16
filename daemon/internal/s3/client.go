@@ -350,6 +350,16 @@ func (c *Client) DeleteServiceAccount(ctx context.Context, access string) error 
 	return c.admin(ctx, http.MethodDelete, "delete-service-accounts", url.Values{"accessKey": {access}}, nil, nil)
 }
 
+// SetServiceAccountStatus turns an access key on or off (reversible;
+// checked against RustFS 1.0.7: "on"/"off").
+func (c *Client) SetServiceAccountStatus(ctx context.Context, access string, enabled bool) error {
+	st := "off"
+	if enabled {
+		st = "on"
+	}
+	return c.admin(ctx, http.MethodPost, "update-service-account", url.Values{"accessKey": {access}}, map[string]any{"newStatus": st}, nil)
+}
+
 // ListServiceAccounts lists the access keys under parent.
 func (c *Client) ListServiceAccounts(ctx context.Context, parent string) ([]ServiceAccount, error) {
 	var out struct {

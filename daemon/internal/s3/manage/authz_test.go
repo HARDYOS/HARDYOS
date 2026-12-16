@@ -2,6 +2,7 @@ package manage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -206,29 +207,13 @@ func TestReconcileGuard(t *testing.T) {
 		t.Fatal("a bucket record was dropped")
 	}
 
-	// The removal direction runs even when the guard refuses (review of
-	// #63, M1): an IAM user hardyd has no record of and a stray access key
-	// under alice go; alice's recorded key and records stay; the endpoint
-	// stays closed.
-	var mu sync.Mutex
-	var calls []string
-	stray := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		calls = append(calls, r.Method+" "+strings.TrimPrefix(r.URL.Path, "/rustfs/admin/v3/")+"?"+r.URL.RawQuery)
-		mu.Unlock()
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/list-users"):
-			_, _ = w.Write([]byte(`{"` + s3.IAMUser(a.ID) + `":{"status":"enabled"},"hl-u999":{"status":"enabled"}}`))
-		case strings.HasSuffix(r.URL.Path, "/list-service-accounts"):
-			_, _ = w.Write([]byte(`{"accounts":[{"accessKey":"HLAAAAAAAAAAAAAAAAAA"},{"accessKey":"HLBBBBBBBBBBBBBBBBBB"}]}`))
-		case strings.HasPrefix(r.URL.Path, "/rustfs/admin/"):
-			_, _ = w.Write([]byte("{}"))
-		default:
-			_, _ = w.Write([]byte(`<ListAllMyBucketsResult><Buckets></Buckets></ListAllMyBucketsResult>`))
-		}
-	}))
-	defer stray.Close()
-	svc := &Service{Store: st, Accounts: accts, Endpoint: stray.URL, Priv: statusCaller{s3.Status{On: true, Mounted: false, Active: "active"}}}
+	// When the guard refuses, RustFS's unknown IAM users and stray keys are
+	// turned off, never deleted (re-review of #63, M-2); alice's recorded
+	// key and records stay; the endpoint stays closed.
+	rfs := newFakeRustFS(map[string]string{s3.IAMUser(a.ID): "enabled", "hl-u999": "enabled"},
+		map[string]string{"HLAAAAAAAAAAAAAAAAAA": s3.IAMUser(a.ID), "HLBBBBBBBBBBBBBBBBBB": s3.IAMUser(a.ID)})
+	defer rfs.Close()
+	svc := &Service{Store: st, Accounts: accts, Endpoint: rfs.URL, Priv: statusCaller{s3.Status{On: true, Mounted: false, Active: "active"}}}
 	svc.ready.Store(true)
 	res, err := svc.Reconcile(ctx)
 	if !errors.Is(err, ErrUnsafe) {
@@ -237,12 +222,11 @@ func TestReconcileGuard(t *testing.T) {
 	if svc.Ready() {
 		t.Fatal("ready after a guard refusal")
 	}
-	got := strings.Join(calls, "\n")
-	if !strings.Contains(got, "DELETE remove-user?accessKey=hl-u999") || !strings.Contains(got, "DELETE delete-service-accounts?accessKey=HLBBBBBBBBBBBBBBBBBB") ||
-		strings.Contains(got, "accessKey=HLAAAAAAAAAAAAAAAAAA") || strings.Contains(got, "remove-user?accessKey="+s3.IAMUser(a.ID)) {
-		t.Fatalf("calls:\n%s", got)
+	if rfs.deletes() != 0 || rfs.userStatus("hl-u999") != "disabled" || rfs.keyStatus("HLBBBBBBBBBBBBBBBBBB") != "off" ||
+		rfs.keyStatus("HLAAAAAAAAAAAAAAAAAA") != "on" || rfs.userStatus(s3.IAMUser(a.ID)) != "enabled" {
+		t.Fatalf("calls:\n%s", rfs.log())
 	}
-	if res == nil || res.RemovedUsers != 1 || res.RemovedKeys != 1 {
+	if res == nil || res.DisabledUsers != 1 || res.DisabledKeys != 1 {
 		t.Fatalf("%+v", res)
 	}
 	if k, _ := st.Keys(ctx, a.ID); len(k) != 1 {
@@ -250,15 +234,124 @@ func TestReconcileGuard(t *testing.T) {
 	}
 }
 
-// manifestCaller is root for the rebuild test: running and mounted, and
-// the dataset's manifest.
-type manifestCaller struct{ m s3.Manifest }
+// fakeRustFS is RustFS's admin API and ListBuckets, in memory.
+type fakeRustFS struct {
+	*httptest.Server
+	mu    sync.Mutex
+	users map[string]string // IAM user -> enabled/disabled
+	keys  map[string]string // access key -> parent
+	keyOn map[string]string // access key -> on/off
+	calls []string
+}
+
+func newFakeRustFS(users, keys map[string]string) *fakeRustFS {
+	f := &fakeRustFS{users: users, keys: keys, keyOn: map[string]string{}}
+	for k := range keys {
+		f.keyOn[k] = "on"
+	}
+	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
+	return f
+}
+
+func (f *fakeRustFS) serve(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	op := strings.TrimPrefix(r.URL.Path, "/rustfs/admin/v3/")
+	q := r.URL.Query()
+	f.calls = append(f.calls, r.Method+" "+op+"?"+r.URL.RawQuery)
+	switch op {
+	case "list-users":
+		out := map[string]map[string]string{}
+		for u, st := range f.users {
+			out[u] = map[string]string{"status": st}
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	case "list-service-accounts":
+		var acc []map[string]string
+		for k, p := range f.keys {
+			if p == q.Get("user") {
+				acc = append(acc, map[string]string{"accessKey": k, "parentUser": p, "accountStatus": f.keyOn[k]})
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"accounts": acc})
+	case "remove-user":
+		delete(f.users, q.Get("accessKey"))
+		for k, p := range f.keys {
+			if p == q.Get("accessKey") {
+				delete(f.keys, k)
+			}
+		}
+	case "delete-service-accounts":
+		delete(f.keys, q.Get("accessKey"))
+	case "set-user-status":
+		f.users[q.Get("accessKey")] = q.Get("status")
+	case "add-user":
+		if _, ok := f.users[q.Get("accessKey")]; !ok {
+			f.users[q.Get("accessKey")] = "disabled"
+		}
+	case "update-service-account":
+		var b struct {
+			NewStatus string `json:"newStatus"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		f.keyOn[q.Get("accessKey")] = b.NewStatus
+	default:
+		if strings.HasPrefix(r.URL.Path, "/rustfs/admin/") {
+			_, _ = w.Write([]byte("{}"))
+			return
+		}
+		_, _ = w.Write([]byte(`<ListAllMyBucketsResult><Buckets></Buckets></ListAllMyBucketsResult>`))
+	}
+}
+
+func (f *fakeRustFS) deletes() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, "DELETE remove-user") || strings.HasPrefix(c, "DELETE delete-service-accounts") {
+			n++
+		}
+	}
+	return n
+}
+
+func (f *fakeRustFS) userStatus(u string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.users[u]
+}
+
+func (f *fakeRustFS) keyStatus(k string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.keys[k]; !ok {
+		return ""
+	}
+	return f.keyOn[k]
+}
+
+func (f *fakeRustFS) log() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return strings.Join(f.calls, "\n")
+}
+
+// manifestCaller is root for these tests: running and mounted, and the
+// dataset's manifest (or an error reading it).
+type manifestCaller struct {
+	m   s3.Manifest
+	err error
+}
 
 func (c manifestCaller) Call(_ context.Context, op string, _, out any) error {
 	switch op {
 	case s3.OpStatus:
 		*out.(*s3.Status) = s3.Status{On: true, Mounted: true, Active: "active"}
 	case s3.OpManifestRead:
+		if c.err != nil {
+			return c.err
+		}
 		*out.(*s3.Manifest) = c.m
 	case s3.OpManifest:
 	default:
@@ -267,11 +360,15 @@ func (c manifestCaller) Call(_ context.Context, op string, _, out any) error {
 	return nil
 }
 
-// A restore onto a fresh install (review of #63, L6): the IAM user of an
-// account the manifest names (same id and principal) gets its records
-// back with its access keys instead of being removed; one whose principal
-// doesn't match goes.
-func TestReconcileRebuildsFromManifest(t *testing.T) {
+// A restored dataset on a server with no S3 records (a fresh install,
+// ids that don't all match; re-review of #63, M-2 and M-3): nothing is
+// deleted or adopted on its own; RustFS's accounts and keys are turned
+// off and the endpoint stays closed. An administrator sees what can be
+// restored, restores it with the typed confirmation (only the matching
+// account, only its listed keys, turned on again), and the next pass
+// removes the rest. Restoring again, or after a later rollback, adopts
+// nothing.
+func TestRestoreAccountsOnlyByAdministrator(t *testing.T) {
 	ctx := context.Background()
 	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "h.db"))
 	if err != nil {
@@ -283,45 +380,109 @@ func TestReconcileRebuildsFromManifest(t *testing.T) {
 	b, _ := us.Create(ctx, auth.NewUser{Username: "bob", Role: auth.RoleUser, Password: "correct horse battery b"})
 	st := &Store{DB: db}
 	_ = st.SaveSettings(ctx, Settings{Enabled: true, Pool: "tank", MaxBuckets: 100})
-	var mu sync.Mutex
-	var calls []string
-	rfs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		calls = append(calls, r.Method+" "+strings.TrimPrefix(r.URL.Path, "/rustfs/admin/v3/")+"?"+r.URL.RawQuery)
-		mu.Unlock()
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/list-users"):
-			_, _ = w.Write([]byte(`{"` + s3.IAMUser(a.ID) + `":{"status":"enabled"},"` + s3.IAMUser(b.ID) + `":{"status":"enabled"}}`))
-		case strings.HasSuffix(r.URL.Path, "/list-service-accounts") && r.URL.Query().Get("user") == s3.IAMUser(a.ID):
-			_, _ = w.Write([]byte(`{"accounts":[{"accessKey":"HLAAAAAAAAAAAAAAAAAA"}]}`))
-		case strings.HasPrefix(r.URL.Path, "/rustfs/admin/"):
-			_, _ = w.Write([]byte("{}"))
-		default:
-			_, _ = w.Write([]byte(`<ListAllMyBucketsResult><Buckets></Buckets></ListAllMyBucketsResult>`))
-		}
-	}))
+	rfs := newFakeRustFS(map[string]string{s3.IAMUser(a.ID): "enabled", s3.IAMUser(b.ID): "enabled"},
+		map[string]string{"HLAAAAAAAAAAAAAAAAAA": s3.IAMUser(a.ID), "HLBBBBBBBBBBBBBBBBBB": s3.IAMUser(b.ID)})
 	defer rfs.Close()
+	// bob's id belongs to someone else in the manifest.
 	m := s3.Manifest{Format: 1, Users: []s3.ManifestUser{{ID: a.ID, Principal: "alice", Limit: 5 << 30}, {ID: b.ID, Principal: "someone-else", Limit: -1}},
-		Keys: []s3.ManifestKey{{AccessKey: "HLAAAAAAAAAAAAAAAAAA", UserID: a.ID, Name: "laptop"}}}
+		Keys: []s3.ManifestKey{{AccessKey: "HLAAAAAAAAAAAAAAAAAA", UserID: a.ID, Name: "laptop"}, {AccessKey: "HLBBBBBBBBBBBBBBBBBB", UserID: b.ID, Name: "x"},
+			// bob's key, claimed for alice: RustFS has it under bob, so it's never alice's.
+			{AccessKey: "HLBBBBBBBBBBBBBBBBBB", UserID: a.ID, Name: "stolen"}}}
 	accts := &fakeAccounts{m: map[int64]Account{a.ID: {ID: a.ID, Username: "alice", Principal: "alice", Active: true}, b.ID: {ID: b.ID, Username: "bob", Principal: "bob", Active: true}}}
-	svc := &Service{Store: st, Accounts: accts, Endpoint: rfs.URL, Priv: manifestCaller{m}}
-	res, err := svc.Reconcile(ctx)
-	if err != nil {
-		t.Fatal(err)
+
+	// An unreadable manifest: nothing can be restored, nothing is deleted.
+	bad := &Service{Store: st, Accounts: accts, Endpoint: rfs.URL, Priv: manifestCaller{err: errors.New("unreadable")}}
+	if _, err := bad.Reconcile(ctx); !errors.Is(err, ErrNeedsAdmin) || bad.Ready() {
+		t.Fatalf("records empty: %v", err)
 	}
-	if res.Rebuilt != 1 || res.RemovedUsers != 1 || res.RemovedKeys != 0 {
-		t.Fatalf("%+v", res)
+	if att, err := bad.Attention(ctx); err != nil || att.CanRestore || !att.Waiting || len(att.Unknown) != 2 {
+		t.Fatalf("attention: %+v %v", att, err)
 	}
-	u, err := st.User(ctx, a.ID)
-	if err != nil || u.Limit != 5<<30 || u.Secret == "" {
-		t.Fatalf("alice's record: %+v %v", u, err)
+	if _, err := bad.RestoreAccounts(ctx, ConfirmRestore); err == nil {
+		t.Fatal("restored from an unreadable manifest")
+	}
+	if rfs.deletes() != 0 || rfs.userStatus(s3.IAMUser(a.ID)) != "disabled" || rfs.keyStatus("HLAAAAAAAAAAAAAAAAAA") != "on" {
+		t.Fatalf("calls:\n%s", rfs.log())
+	}
+
+	svc := &Service{Store: st, Accounts: accts, Endpoint: rfs.URL, Priv: manifestCaller{m: m}}
+	if _, err := svc.Reconcile(ctx); !errors.Is(err, ErrNeedsAdmin) || svc.Ready() {
+		t.Fatalf("records empty: %v", err)
+	}
+	if n, _ := st.Users(ctx); len(n) != 0 {
+		t.Fatal("records made on their own")
+	}
+	att, err := svc.Attention(ctx)
+	if err != nil || !att.CanRestore || len(att.Restorable) != 1 || att.Restorable[0].UserID != a.ID || len(att.Restorable[0].Keys) != 1 || att.Restorable[0].Keys[0] != "laptop" {
+		t.Fatalf("attention: %+v %v", att, err)
+	}
+	if _, err := svc.RestoreAccounts(ctx, "yes"); err == nil {
+		t.Fatal("restored without the typed confirmation")
+	}
+	got, err := svc.RestoreAccounts(ctx, ConfirmRestore)
+	if err != nil || len(got) != 1 || got[0].UserID != a.ID {
+		t.Fatalf("restore: %+v %v", got, err)
+	}
+	if u, err := st.User(ctx, a.ID); err != nil || u.Limit != 5<<30 {
+		t.Fatalf("alice: %+v %v", u, err)
 	}
 	if k, _ := st.Keys(ctx, a.ID); len(k) != 1 || k[0].Name != "laptop" {
 		t.Fatalf("alice's keys: %+v", k)
 	}
-	got := strings.Join(calls, "\n")
-	if strings.Contains(got, "remove-user?accessKey="+s3.IAMUser(a.ID)) || !strings.Contains(got, "remove-user?accessKey="+s3.IAMUser(b.ID)) {
-		t.Fatalf("calls:\n%s", got)
+	if _, err := st.User(ctx, b.ID); err == nil {
+		t.Fatal("bob's record made from someone else's")
+	}
+	// Records now: the next pass removes bob's leftovers and opens.
+	res, err := svc.Reconcile(ctx)
+	if err != nil || !svc.Ready() || res.RemovedUsers != 1 {
+		t.Fatalf("after restoring: %+v %v", res, err)
+	}
+	if rfs.userStatus(s3.IAMUser(a.ID)) != "enabled" || rfs.keyStatus("HLAAAAAAAAAAAAAAAAAA") != "on" || rfs.userStatus(s3.IAMUser(b.ID)) != "" {
+		t.Fatalf("calls:\n%s", rfs.log())
+	}
+	if _, err := svc.RestoreAccounts(ctx, ConfirmRestore); err == nil {
+		t.Fatal("restored over existing records")
+	}
+	// A rollback brings back an older state with an extra key under alice
+	// that the manifest lists: never adopted (alice has records), removed.
+	rfs.mu.Lock()
+	rfs.keys["HLCCCCCCCCCCCCCCCCCC"], rfs.keyOn["HLCCCCCCCCCCCCCCCCCC"] = s3.IAMUser(a.ID), "on"
+	rfs.mu.Unlock()
+	m.Keys = append(m.Keys, s3.ManifestKey{AccessKey: "HLCCCCCCCCCCCCCCCCCC", UserID: a.ID, Name: "attacker"})
+	svc.Priv = manifestCaller{m: m}
+	if res, err := svc.Reconcile(ctx); err != nil || res.RemovedKeys != 1 {
+		t.Fatalf("after a rollback: %+v %v", res, err)
+	}
+	if k, _ := st.Keys(ctx, a.ID); len(k) != 1 || rfs.keyStatus("HLCCCCCCCCCCCCCCCCCC") != "" {
+		t.Fatalf("keys: %+v", k)
+	}
+}
+
+// CleanUp removes what a reconcile only turned off, on the typed
+// confirmation.
+func TestCleanUpByAdministrator(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "h.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	st := &Store{DB: db}
+	_ = st.SaveSettings(ctx, Settings{Enabled: true, Pool: "tank", MaxBuckets: 100})
+	rfs := newFakeRustFS(map[string]string{"hl-u41": "enabled"}, map[string]string{"HLAAAAAAAAAAAAAAAAAA": "hl-u41"})
+	defer rfs.Close()
+	svc := &Service{Store: st, Accounts: &fakeAccounts{m: map[int64]Account{}}, Endpoint: rfs.URL, Priv: manifestCaller{err: errors.New("none")}}
+	if _, err := svc.Reconcile(ctx); !errors.Is(err, ErrNeedsAdmin) {
+		t.Fatal(err)
+	}
+	if _, err := svc.CleanUp(ctx, "clean"); err == nil {
+		t.Fatal("cleaned up without the typed confirmation")
+	}
+	if res, err := svc.CleanUp(ctx, ConfirmCleanUp); err != nil || res.RemovedUsers != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if _, err := svc.Reconcile(ctx); err != nil || !svc.Ready() {
+		t.Fatalf("after cleaning up: %v", err)
 	}
 }
 

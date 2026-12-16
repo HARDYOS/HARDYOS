@@ -12,7 +12,6 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -78,15 +77,14 @@ type ApplyArgs struct {
 	QuotaBytes int64 `json:"quotaBytes"`
 	// Root is RustFS's root account (made by hardyd, never shown).
 	Root Creds `json:"root"`
-	// Domains are the names virtual-host requests may use
-	// (RUSTFS_SERVER_DOMAINS): s3.<base> while it's published.
-	Domains []string `json:"domains"`
+	// There are no virtual-host names: RustFS is never given
+	// RUSTFS_SERVER_DOMAINS, so it only ever reads path-style requests
+	// (security re-review of #63, H-1).
 }
 
 var (
 	rootKeyRE    = regexp.MustCompile(`^[A-Za-z0-9]{16,64}$`)
 	rootSecretRE = regexp.MustCompile(`^[A-Za-z0-9+/=]{32,128}$`)
-	domainRE     = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
 )
 
 // Check validates ApplyArgs (in root and in hardyd).
@@ -102,14 +100,6 @@ func (a ApplyArgs) Check() error {
 	}
 	if !rootKeyRE.MatchString(a.Root.AccessKey) || !rootSecretRE.MatchString(a.Root.SecretKey) {
 		return invalid("bad root credentials")
-	}
-	if len(a.Domains) > 4 {
-		return invalid("at most 4 names")
-	}
-	for _, d := range a.Domains {
-		if len(d) > 253 || !domainRE.MatchString(d) {
-			return invalid("%q isn't a domain name", d)
-		}
 	}
 	return nil
 }
@@ -134,6 +124,10 @@ type Status struct {
 	// IAM state (access keys revoked since) is never served before hardyd
 	// has brought it in step (security review of #63, M1).
 	Held bool `json:"held"`
+	// HeldReason is why: "replaced", "restore-undone" (a restore failed
+	// and the data from before it was put back) or "restore-failed" (it
+	// couldn't be put back: hardyd doesn't start RustFS on its own then).
+	HeldReason string `json:"heldReason,omitempty"`
 }
 
 // Root runs RustFS. It lives in hardyd-priv.
@@ -187,9 +181,29 @@ func (r *Root) held() bool {
 	return err == nil
 }
 
+// Why RustFS is held (Status.HeldReason).
+const (
+	HeldReplaced      = "replaced"       // a rollback or restore replaced the data
+	HeldRestoreUndone = "restore-undone" // a restore failed; the data before it was put back
+	HeldRestoreFailed = "restore-failed" // a restore failed and the data couldn't be put back
+)
+
+func (r *Root) heldReason() string {
+	b, err := os.ReadFile(r.heldFile())
+	if err != nil {
+		return ""
+	}
+	reason, _, _ := strings.Cut(strings.TrimSpace(string(b)), " ")
+	switch reason {
+	case HeldRestoreUndone, HeldRestoreFailed:
+		return reason
+	}
+	return HeldReplaced
+}
+
 // hold keeps RustFS stopped after its data was replaced.
-func (r *Root) hold() {
-	if err := r.write(r.heldFile(), []byte(r.now().UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
+func (r *Root) hold(reason string) {
+	if err := r.write(r.heldFile(), []byte(reason+" "+r.now().UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
 		r.log().Warn("s3: marking replaced data", "err", err)
 	}
 }
@@ -361,7 +375,7 @@ func DropIn(mp string) string {
 }
 
 // Env renders rustfs.env: no secrets (they're systemd credentials).
-func Env(mp string, domains []string) string {
+func Env(mp string) string {
 	var b strings.Builder
 	b.WriteString("# Written by hardyd-priv (S3 storage); changes are replaced.\n")
 	fmt.Fprintf(&b, "RUSTFS_VOLUMES=%s\n", filepath.Join(mp, DataDir))
@@ -369,11 +383,6 @@ func Env(mp string, domains []string) string {
 	b.WriteString("RUSTFS_CONSOLE_ENABLE=false\n")
 	b.WriteString("RUSTFS_REGION=" + Region + "\n")
 	b.WriteString("RUSTFS_OBS_LOGGER_LEVEL=error\n")
-	if len(domains) > 0 {
-		d := append([]string(nil), domains...)
-		sort.Strings(d)
-		fmt.Fprintf(&b, "RUSTFS_SERVER_DOMAINS=%s\n", strings.Join(d, ","))
-	}
 	return b.String()
 }
 
@@ -429,7 +438,7 @@ func (r *Root) apply(ctx context.Context, a ApplyArgs) error {
 	}
 	dir := r.runDir()
 	files := map[string][]byte{
-		filepath.Join(dir, "rustfs.env"):  []byte(Env(mp, a.Domains)),
+		filepath.Join(dir, "rustfs.env"):  []byte(Env(mp)),
 		filepath.Join(dir, "root-access"): []byte(a.Root.AccessKey),
 		filepath.Join(dir, "root-secret"): []byte(a.Root.SecretKey),
 	}
@@ -528,7 +537,7 @@ func (r *Root) active(ctx context.Context) string {
 }
 
 func (r *Root) status(ctx context.Context, a *ApplyArgs) (*Status, error) {
-	st := &Status{On: true, Pool: a.Pool, Dataset: Dataset(a.Pool), Active: r.active(ctx), Held: r.held()}
+	st := &Status{On: true, Pool: a.Pool, Dataset: Dataset(a.Pool), Active: r.active(ctx), Held: r.held(), HeldReason: r.heldReason()}
 	out, err := r.run(ctx, "zfs", "get", "-H", "-p", "-o", "value", "mounted,used,refquota,available,usedbysnapshots", st.Dataset)
 	if err != nil {
 		return st, nil
@@ -743,7 +752,7 @@ func (r *Root) replace(ctx context.Context, st *ApplyArgs, source func(aside str
 	if _, err := r.run(ctx, "systemctl", "stop", Unit); err != nil {
 		return "", fmt.Errorf("stopping RustFS: %w", err)
 	}
-	r.hold()
+	r.hold(HeldReplaced)
 	aside := st.Pool + "/s3-before-" + r.now().UTC().Format("20060102-150405")
 	if _, err := r.run(ctx, "zfs", "rename", ds, aside); err != nil {
 		return "", fmt.Errorf("moving the current data aside: %w", err)
@@ -829,10 +838,21 @@ func (r *Root) RestoreData(ctx context.Context, confirm string, fill func(ctx co
 	if _, err := r.run(ctx, "systemctl", "stop", Unit); err != nil {
 		return "", fmt.Errorf("stopping RustFS: %w", err)
 	}
-	r.hold()
+	r.hold(HeldReplaced)
 	safety := "hardyos-before-restore-" + r.now().UTC().Format("20060102-150405")
 	if _, err := r.run(ctx, "zfs", "snapshot", ds+"@"+safety); err != nil {
 		return "", fmt.Errorf("taking a safety snapshot: %w", err)
 	}
-	return safety, fill(ctx, mp, ds)
+	if err := fill(ctx, mp, ds); err != nil {
+		// Half written: put the data from before the restore back (the
+		// safety snapshot is the newest one) and keep RustFS held either
+		// way (security re-review of #63, L-b).
+		if _, rerr := r.run(context.WithoutCancel(ctx), "zfs", "rollback", ds+"@"+safety); rerr != nil {
+			r.hold(HeldRestoreFailed)
+			return safety, fmt.Errorf("%w; putting the data from before the restore back failed too (%v): S3 storage stays stopped, roll back to %s by hand", err, rerr, safety)
+		}
+		r.hold(HeldRestoreUndone)
+		return safety, fmt.Errorf("%w; the data from before the restore was put back", err)
+	}
+	return safety, nil
 }
