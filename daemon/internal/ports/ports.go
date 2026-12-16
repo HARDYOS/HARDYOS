@@ -61,6 +61,11 @@ const (
 	// Cluster is the cluster listener on members and the witness: Raft,
 	// the peer API and live migration relays (decision 321).
 	Cluster = 44500
+	// S3 is S3 storage's endpoint: hardyd's TLS front for RustFS, taking
+	// signed requests from the home network and NetBird only (decision
+	// 584). S3Internal is RustFS itself, on 127.0.0.1 only.
+	S3         = 44700
+	S3Internal = 44701
 
 	// The NetBird standby server (docs/netbird-standby.md, decisions
 	// 420-429): the netbird-standby app's own host ports, which the router
@@ -266,6 +271,8 @@ var Fixed = map[string]int{
 	"office internal":           OfficeInternal,
 	"replication":               Replication,
 	"cluster":                   Cluster,
+	"s3 storage":                S3,
+	"s3 storage (rustfs)":       S3Internal,
 	"netbird standby http":      NetBirdStandbyHTTP,
 	"netbird standby https":     NetBirdStandbyHTTPS,
 	"netbird standby stun":      NetBirdStandbySTUN,

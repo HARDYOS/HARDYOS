@@ -403,7 +403,7 @@ func (rt *remoteRuntime) apply(ctx context.Context, in publish.Inputs, st *netbi
 			}
 			host := strings.ToLower(it.Domain)
 			public := it.Config.Mode == publish.ModePublic
-			if it.Key == publish.DesktopKey || it.Key == publish.SSOKey || it.Key == publish.FilesKey || it.Key == publish.MailKey {
+			if it.Key == publish.DesktopKey || it.Key == publish.SSOKey || it.Key == publish.FilesKey || it.Key == publish.MailKey || it.Key == publish.S3Key {
 				// hardyd's own handler (the sign-in provider takes its host;
 				// files.<base> serves share link pages only).
 				routes[host] = &gwRoute{key: it.Key, host: host, public: public}
@@ -570,6 +570,15 @@ func (rt *remoteRuntime) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r = r.WithContext(context.WithValue(r.Context(), gwKey{}, &gwInfo{client: client, public: route.public}))
+	if route.key == publish.S3Key {
+		// S3 storage: signed requests only, straight to RustFS (decision
+		// 584); never hardyd's own routes.
+		r2 := r.Clone(r.Context())
+		r2.RemoteAddr = net.JoinHostPort(client, "0")
+		r2.Header.Del("X-Forwarded-For")
+		rt.s.serveS3Front(w, r2, true)
+		return
+	}
 	if route.appID == "" {
 		// The desktop, the sign-in provider and share links: hardyd's own
 		// handler, seeing the real client.

@@ -52,6 +52,7 @@ tags:
   - name: cluster
   - name: cluster-storage
   - name: cluster-ha
+  - name: s3
   - name: signup
     description: |
       Family sign-up with administrator approval (decisions 590-594). Two
@@ -8387,6 +8388,571 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /s3:
+    get:
+      operationId: getS3
+      summary: "S3 storage for this person: on or off, its addresses, their usage and limit"
+      tags: [s3]
+      responses:
+        "200":
+          description: S3 storage
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/S3Info" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /s3/settings:
+    get:
+      operationId: getS3Settings
+      summary: "Control Panel › S3 Storage (administrators)"
+      tags: [s3]
+      responses:
+        "200":
+          description: Settings and status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/S3SettingsView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      operationId: setS3Settings
+      summary: "Change the dataset limit, default per-person limit, publishing, snapshots (job s3.settings, waited for)"
+      tags: [s3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/S3Settings" }
+      responses:
+        "200":
+          description: Applied
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /s3/enable:
+    post:
+      operationId: enableS3
+      summary: "Turn S3 storage on: dataset <pool>/s3 and RustFS (job s3.enable, waited for)"
+      tags: [s3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/S3EnableRequest" }
+      responses:
+        "200":
+          description: On
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/S3Status" }
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /s3/disable:
+    post:
+      operationId: disableS3
+      summary: "Turn S3 storage off; data stays (type s3; job s3.disable)"
+      tags: [s3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmRequest" }
+      responses:
+        "204":
+          description: Off
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /s3/people:
+    get:
+      operationId: listS3People
+      summary: "Every account's S3 usage and limit (administrators)"
+      tags: [s3]
+      responses:
+        "200":
+          description: People
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/S3PersonUsage" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /s3/people/{id}/limit:
+    put:
+      operationId: setS3Limit
+      summary: "Set an account's storage limit: -1 the default, 0 none, else bytes (job s3.limit)"
+      tags: [s3]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/S3LimitRequest" }
+      responses:
+        "204":
+          description: Set
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /s3/snapshots:
+    get:
+      operationId: listS3Snapshots
+      summary: "Snapshots of the whole S3 dataset (administrators)"
+      tags: [s3]
+      responses:
+        "200":
+          description: Snapshots
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/S3Snapshot" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: snapshotS3
+      summary: "Snapshot the whole S3 dataset now (job s3.snapshot)"
+      tags: [s3]
+      responses:
+        "200":
+          description: Taken
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/S3Snapshot" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /s3/snapshots/{name}/delete:
+    post:
+      operationId: deleteS3Snapshot
+      summary: "Delete a snapshot (its name typed; job s3.snapshot.delete)"
+      tags: [s3]
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmRequest" }
+      responses:
+        "204":
+          description: Deleted
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /s3/snapshots/{name}/rollback:
+    post:
+      operationId: rollbackS3
+      summary: "Put all of S3 storage back to a snapshot (its name typed; the current dataset is kept aside; job s3.rollback)"
+      tags: [s3]
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmRequest" }
+      responses:
+        "200":
+          description: Rolled back
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/S3Kept" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /s3/attention:
+    get:
+      operationId: getS3Attention
+      summary: "What S3 storage's reconcile left for an administrator (cached from the last pass, checkedAt): accounts and keys RustFS has that HardlineOS has no records of (turned off), and, while waiting with no S3 records, what can be restored from the storage's record (planDigest, worked out at most every 30 seconds)"
+      tags: [s3]
+      responses:
+        "200":
+          description: Attention
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/S3Attention" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /s3/accounts/cleanup:
+    post:
+      operationId: cleanUpS3Accounts
+      summary: "Delete RustFS's accounts and access keys HardlineOS has no records of (\"clean up S3 accounts\" typed; job s3.accounts.cleanup)"
+      tags: [s3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmRequest" }
+      responses:
+        "200":
+          description: Cleaned up
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/S3ReconcileResult" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /s3/accounts/restore:
+    post:
+      operationId: restoreS3Accounts
+      summary: "Restore S3 accounts and access keys from the storage's record onto a server with no S3 records (\"restore S3 accounts and keys from this storage\" typed; job s3.accounts.restore)"
+      tags: [s3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/S3RestoreAccountsRequest" }
+      responses:
+        "200":
+          description: Restored
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restored]
+                properties:
+                  restored:
+                    type: array
+                    items: { $ref: "#/components/schemas/S3RestorableAccount" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /s3/buckets:
+    get:
+      operationId: listS3Buckets
+      summary: "Buckets this person may use (administrators with all=1: every bucket)"
+      tags: [s3]
+      parameters:
+        - { name: all, in: query, schema: { type: string, enum: ["1"] } }
+      responses:
+        "200":
+          description: Buckets
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/S3Bucket" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      operationId: createS3Bucket
+      summary: "Create a bucket owned by this person (job s3.bucket.create)"
+      tags: [s3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/S3BucketRequest" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/S3BucketName" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /s3/buckets/{bucket}/delete:
+    post:
+      operationId: deleteS3Bucket
+      summary: "Delete a bucket: its name typed, force for one with objects (owner or administrator; job s3.bucket.delete)"
+      tags: [s3]
+      parameters:
+        - { name: bucket, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/S3DeleteBucketRequest" }
+      responses:
+        "204":
+          description: Deleted
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /s3/buckets/{bucket}/shares:
+    put:
+      operationId: setS3BucketShares
+      summary: "Replace who else may use the bucket (owner or administrator; job s3.bucket.shares)"
+      tags: [s3]
+      parameters:
+        - { name: bucket, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/S3SharesRequest" }
+      responses:
+        "204":
+          description: Shared
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /s3/buckets/{bucket}/owner:
+    put:
+      operationId: setS3BucketOwner
+      summary: "Give a bucket to another account (administrators; job s3.bucket.owner)"
+      tags: [s3]
+      parameters:
+        - { name: bucket, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/S3OwnerRequest" }
+      responses:
+        "204":
+          description: Given
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /s3/buckets/{bucket}/versioning:
+    get:
+      operationId: getS3Versioning
+      summary: "A bucket's versioning"
+      tags: [s3]
+      parameters:
+        - { name: bucket, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Versioning
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/S3Versioning" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      operationId: setS3Versioning
+      summary: "Turn versioning on or suspend it (owner or administrator; job s3.bucket.versioning)"
+      tags: [s3]
+      parameters:
+        - { name: bucket, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/S3VersioningRequest" }
+      responses:
+        "204":
+          description: Set
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /s3/buckets/{bucket}/objects:
+    get:
+      operationId: listS3Objects
+      summary: "One page of a folder of a bucket, as this person (their own IAM user)"
+      tags: [s3]
+      parameters:
+        - { name: bucket, in: path, required: true, schema: { type: string } }
+        - { name: prefix, in: query, schema: { type: string } }
+        - { name: token, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Listing
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/S3Listing" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /s3/buckets/{bucket}/download:
+    get:
+      operationId: downloadS3Object
+      summary: "Download one object (always as an attachment)"
+      tags: [s3]
+      parameters:
+        - { name: bucket, in: path, required: true, schema: { type: string } }
+        - { name: key, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The object
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /s3/buckets/{bucket}/objects/delete:
+    post:
+      operationId: deleteS3Objects
+      summary: "Delete objects (write access; job s3.objects.delete)"
+      tags: [s3]
+      parameters:
+        - { name: bucket, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/S3KeysRequest" }
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/S3Deleted" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /s3/buckets/{bucket}/folder:
+    post:
+      operationId: createS3Folder
+      summary: "Make a folder (an empty object ending in /)"
+      tags: [s3]
+      parameters:
+        - { name: bucket, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/S3KeyRequest" }
+      responses:
+        "204":
+          description: Made
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /s3/buckets/{bucket}/link:
+    post:
+      operationId: createS3Link
+      summary: "A presigned download link to one object, signed as this person (at most 7 days)"
+      tags: [s3]
+      parameters:
+        - { name: bucket, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/S3LinkRequest" }
+      responses:
+        "200":
+          description: Link
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/S3Link" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /s3/buckets/{bucket}/uploads:
+    post:
+      operationId: startS3Upload
+      summary: "Start an upload (multipart through hardyd)"
+      tags: [s3]
+      parameters:
+        - { name: bucket, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/S3UploadStart" }
+      responses:
+        "201":
+          description: Started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/S3UploadStarted" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /s3/uploads/{id}/parts/{n}:
+    put:
+      operationId: putS3UploadPart
+      summary: "Send one part (every part but the last is partSize bytes)"
+      tags: [s3]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: n, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "204":
+          description: Stored
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /s3/uploads/{id}/complete:
+    post:
+      operationId: completeS3Upload
+      summary: "Finish an upload"
+      tags: [s3]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204":
+          description: Stored
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /s3/uploads/{id}:
+    delete:
+      operationId: cancelS3Upload
+      summary: "Cancel an upload"
+      tags: [s3]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204":
+          description: Cancelled
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /s3/links/revoke:
+    post:
+      operationId: revokeS3Links
+      summary: "Stop every share link this person made (a new secret for their own IAM user; job s3.links.revoke)"
+      tags: [s3]
+      responses:
+        "204":
+          description: Revoked
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /s3/keys:
+    get:
+      operationId: listS3Keys
+      summary: "This person's access keys (administrators with all=1: everyone's); never secrets"
+      tags: [s3]
+      parameters:
+        - { name: all, in: query, schema: { type: string, enum: ["1"] } }
+      responses:
+        "200":
+          description: Keys
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/S3Key" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      operationId: createS3Key
+      summary: "Make an access key; its secret is in this answer only (job s3.key.create)"
+      tags: [s3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/S3CreateKeyRequest" }
+      responses:
+        "201":
+          description: Made
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/S3NewKey" }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /s3/keys/{key}:
+    delete:
+      operationId: revokeS3Key
+      summary: "Revoke an access key at once (own, or any for administrators; job s3.key.revoke)"
+      tags: [s3]
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      responses:
+        "204":
+          description: Revoked
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   securitySchemes:
     session:
@@ -8445,6 +9011,285 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    S3Info:
+      type: object
+      required: [enabled, endpoint, publicEndpoint, region, used, limit, maxBuckets]
+      properties:
+        enabled: { type: boolean }
+        endpoint: { type: string, description: "https://<host>:44700 (home network and NetBird)" }
+        publicEndpoint: { type: string, description: "https://s3.<base> while published, else empty" }
+        region: { type: string }
+        used: { type: integer, format: int64 }
+        limit: { type: integer, format: int64, description: "0: no limit" }
+        maxBuckets: { type: integer }
+    S3Settings:
+      type: object
+      required: [quotaBytes, defaultLimit, published, snapshots, maxBuckets]
+      properties:
+        quotaBytes: { type: integer, format: int64, description: "The dataset's refquota (0: none, else at least 1 GiB)" }
+        defaultLimit: { type: integer, format: int64, description: "Each person's limit unless set for them (0: none)" }
+        published: { type: boolean, description: "s3.<base> through Remote Access (public, signed requests only)" }
+        snapshots: { type: boolean, description: "Daily (keep 14) and weekly (keep 8) snapshots of the dataset" }
+        maxBuckets: { type: integer, description: "Buckets one person may own (1-1000)" }
+    S3Status:
+      type: object
+      required: [on, pool, dataset, active, mounted, used, quota, available, snapshotBytes, held]
+      properties:
+        on: { type: boolean }
+        pool: { type: string }
+        dataset: { type: string }
+        active: { type: string }
+        mounted: { type: boolean }
+        used: { type: integer, format: int64 }
+        quota: { type: integer, format: int64 }
+        available: { type: integer, format: int64 }
+        snapshotBytes: { type: integer, format: int64 }
+        held:
+          type: boolean
+          description: The data was replaced by a restore or rollback; RustFS stays stopped until hardyd starts it and brings it in step.
+        heldReason:
+          type: string
+          description: "Why it's held: replaced, restore-undone (a restore failed and the earlier data was put back) or restore-failed (hardyd doesn't start it on its own)"
+    S3Attention:
+      type: object
+      required: [waiting, reason, unknown, strayKeys, restorable, canRestore, planDigest, checkedAt]
+      properties:
+        waiting: { type: boolean, description: "Accounts or keys were turned off and wait for an administrator; the endpoint stays closed" }
+        reason: { type: string }
+        unknown:
+          type: array
+          items: { type: string }
+          description: RustFS's IAM users HardlineOS has no records of
+        strayKeys: { type: integer }
+        restorable:
+          type: array
+          items: { $ref: "#/components/schemas/S3RestorableAccount" }
+        canRestore: { type: boolean }
+        planDigest: { type: string, description: "Identifies restorable (account ids and access keys); send it back to restore exactly that" }
+        checkedAt: { type: string, format: date-time, description: When the reconcile last looked }
+    S3RestoreAccountsRequest:
+      type: object
+      required: [confirm, planDigest]
+      properties:
+        confirm: { type: string, description: '"restore S3 accounts and keys from this storage"' }
+        planDigest: { type: string, description: "S3Attention.planDigest of the list shown; refused when the plan changed since" }
+    S3RestorableAccount:
+      type: object
+      required: [userId, username, keys]
+      properties:
+        userId: { type: integer, format: int64 }
+        username: { type: string }
+        keys:
+          type: array
+          items: { type: string }
+          description: The access keys' names
+    S3ReconcileResult:
+      type: object
+      required: [removedUsers, removedKeys, droppedKeys, droppedBuckets, adoptedBuckets, owned, disabledUsers, disabledKeys, errors]
+      properties:
+        removedUsers: { type: integer }
+        removedKeys: { type: integer }
+        droppedKeys: { type: integer }
+        droppedBuckets: { type: integer }
+        adoptedBuckets: { type: integer }
+        owned: { type: integer }
+        disabledUsers: { type: integer }
+        disabledKeys: { type: integer }
+        removedNames:
+          type: array
+          items: { type: string }
+          description: The IAM users removed
+        errors:
+          type: array
+          items: { type: string }
+          nullable: true
+    S3SettingsView:
+      allOf:
+        - { $ref: "#/components/schemas/S3Settings" }
+        - type: object
+          required: [enabled, pool, status, version, publicName, port]
+          properties:
+            enabled: { type: boolean }
+            pool: { type: string }
+            status: { allOf: [{ $ref: "#/components/schemas/S3Status" }], nullable: true }
+            version: { type: string }
+            publicName: { type: string }
+            port: { type: integer }
+    S3EnableRequest:
+      type: object
+      required: [pool, quotaBytes, defaultLimit]
+      properties:
+        pool: { type: string }
+        quotaBytes: { type: integer, format: int64 }
+        defaultLimit: { type: integer, format: int64 }
+    S3PersonUsage:
+      type: object
+      required: [userId, username, buckets, keys, used, limit, custom]
+      properties:
+        userId: { type: integer, format: int64 }
+        username: { type: string }
+        buckets: { type: integer }
+        keys: { type: integer }
+        used: { type: integer, format: int64 }
+        limit: { type: integer, format: int64 }
+        custom: { type: boolean }
+    S3LimitRequest:
+      type: object
+      required: [limit]
+      properties:
+        limit: { type: integer, format: int64, description: "-1 the default, 0 none, else bytes (at least 1 MiB)" }
+    S3Snapshot:
+      type: object
+      required: [name, created, used]
+      properties:
+        name: { type: string }
+        created: { type: string, format: date-time }
+        used: { type: integer, format: int64 }
+    S3Kept:
+      type: object
+      required: [kept]
+      properties:
+        kept: { type: string, description: "The dataset the previous state was kept as" }
+    S3Principal:
+      type: object
+      required: [kind, name]
+      properties:
+        kind: { type: string, enum: [user, group] }
+        name: { type: string, description: "username, NETBIOS\\user or NETBIOS\\group" }
+    S3Share:
+      type: object
+      required: [principal, access]
+      properties:
+        principal: { $ref: "#/components/schemas/S3Principal" }
+        access: { type: string, enum: [read, write] }
+    S3Bucket:
+      type: object
+      required: [name, ownerId, owner, created, access, shares, used, quota]
+      properties:
+        name: { type: string }
+        ownerId: { type: integer, format: int64, description: "0: the owner was removed" }
+        owner: { type: string }
+        created: { type: string, format: date-time }
+        access: { type: string, enum: [owner, write, read, admin] }
+        shares: { type: array, items: { $ref: "#/components/schemas/S3Share" } }
+        used: { type: integer, format: int64 }
+        quota: { type: integer, format: int64 }
+    S3BucketRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+    S3BucketName:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+    S3DeleteBucketRequest:
+      type: object
+      required: [confirm, force]
+      properties:
+        confirm: { type: string, description: "The bucket's name" }
+        force: { type: boolean, description: "Delete what's in it too" }
+    S3SharesRequest:
+      type: object
+      required: [shares]
+      properties:
+        shares: { type: array, items: { $ref: "#/components/schemas/S3Share" } }
+    S3OwnerRequest:
+      type: object
+      required: [userId]
+      properties:
+        userId: { type: integer, format: int64 }
+    S3Versioning:
+      type: object
+      required: [enabled, status]
+      properties:
+        enabled: { type: boolean }
+        status: { type: string }
+    S3VersioningRequest:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+    S3Object:
+      type: object
+      required: [key, size, lastModified, etag]
+      properties:
+        key: { type: string }
+        size: { type: integer, format: int64 }
+        lastModified: { type: string, format: date-time }
+        etag: { type: string }
+    S3Listing:
+      type: object
+      required: [objects, prefixes, next, hidden]
+      properties:
+        objects: { type: array, items: { $ref: "#/components/schemas/S3Object" } }
+        prefixes: { type: array, items: { type: string } }
+        next: { type: string, description: "Page token for the rest (empty: no more)" }
+        hidden: { type: integer, description: "Names that aren't plain paths, not shown" }
+    S3KeysRequest:
+      type: object
+      required: [keys]
+      properties:
+        keys: { type: array, items: { type: string } }
+    S3Deleted:
+      type: object
+      required: [deleted]
+      properties:
+        deleted: { type: integer }
+    S3KeyRequest:
+      type: object
+      required: [key]
+      properties:
+        key: { type: string }
+    S3LinkRequest:
+      type: object
+      required: [key, expiresIn, public]
+      properties:
+        key: { type: string }
+        expiresIn: { type: integer, format: int64, description: "Seconds, 60 to 604800" }
+        public: { type: boolean, description: "The published address (else the home network's)" }
+    S3Link:
+      type: object
+      required: [url, expires]
+      properties:
+        url: { type: string }
+        expires: { type: string, format: date-time }
+    S3UploadStart:
+      type: object
+      required: [key, size]
+      properties:
+        key: { type: string }
+        size: { type: integer, format: int64 }
+    S3UploadStarted:
+      type: object
+      required: [id, partSize, parts]
+      properties:
+        id: { type: string }
+        partSize: { type: integer, format: int64 }
+        parts: { type: integer }
+    S3Key:
+      type: object
+      required: [accessKey, userId, name, created]
+      properties:
+        accessKey: { type: string }
+        userId: { type: integer, format: int64 }
+        name: { type: string }
+        created: { type: string, format: date-time }
+        expires: { type: string, format: date-time }
+    S3NewKey:
+      allOf:
+        - { $ref: "#/components/schemas/S3Key" }
+        - type: object
+          required: [secretKey]
+          properties:
+            secretKey: { type: string, description: "Shown once; HardlineOS doesn't keep it" }
+    S3CreateKeyRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        expires: { type: string, format: date-time }
     HostnamesSettings:
       type: object
       required: [enabled, email, staging]
@@ -12494,7 +13339,7 @@ components:
       type: object
       required: [kind]
       properties:
-        kind: { type: string, enum: [share, app, vm, system, mail] }
+        kind: { type: string, enum: [share, app, vm, system, mail, s3] }
         id: { type: string, description: "The shared folder's, app's or VM's id (none for system and mail)" }
     BackupSchedule:
       type: object
@@ -12770,7 +13615,7 @@ components:
     # ---- replication API schemas ----
     ReplicationKind:
       type: string
-      enum: [share, app, vm, mail]
+      enum: [share, app, vm, mail, s3]
     ReplicationItem:
       type: object
       required: [kind, id]
@@ -12902,6 +13747,7 @@ components:
         name: { type: string, description: "Shared folders: the new folder's name" }
         confirm: { type: boolean }
         mail: { $ref: "#/components/schemas/MailRestoreArgs" }
+        confirmName: { type: string, description: "S3 storage (kind s3): type s3; the replica replaces all of S3 storage here, the current dataset is kept aside" }
     ReplicationRun:
       type: object
       required: [id, taskId, jobId, kind, startedAt, finishedAt, state, bytes, message]

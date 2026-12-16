@@ -407,6 +407,12 @@ func run(log *slog.Logger, httpsAddr, httpAddr, tlsDir, dbPath, privSocket, webR
 			go handler.RunRemote(ctx, api.RemoteOptions{
 				TLS: certs.TLSConfig(),
 			})
+			// S3 storage (RustFS): the endpoint on 44700, the reconcile with
+			// RustFS's IAM, quotas, alerts and scheduled snapshots.
+			go handler.RunS3(ctx, api.S3Options{
+				TLS:        certs.TLSConfig(),
+				ListenHost: host,
+			})
 		}
 		serve(&http.Server{
 			Addr:              httpsAddr,

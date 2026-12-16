@@ -38,6 +38,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/ports"
 	"github.com/hardyos/hardyos/daemon/internal/priv"
 	"github.com/hardyos/hardyos/daemon/internal/replica"
+	"github.com/hardyos/hardyos/daemon/internal/s3"
 	"github.com/hardyos/hardyos/daemon/internal/sftp"
 	"github.com/hardyos/hardyos/daemon/internal/shares"
 	"github.com/hardyos/hardyos/daemon/internal/smb"
@@ -265,6 +266,11 @@ func main() {
 		mailRoot := &mail.Root{Runner: sysexec.Exec{}, Log: log}
 		priv.RegisterMail(s, mailRoot)
 		go mailRoot.OnStart(ctx)
+		// S3 storage (RustFS, decisions 580-589): its dataset, settings and
+		// credentials; back after a restart once its pool is mounted.
+		s3Root := &s3.Root{Runner: sysexec.Exec{}, Log: log}
+		priv.RegisterS3(s, s3Root)
+		go s3Root.OnStart(ctx)
 		// Virtual machines: libvirt is driven from here only. Adding or
 		// removing the VM bridge takes the domain controller off the port
 		// first and puts it on the new parent after.
@@ -294,7 +300,7 @@ func main() {
 		// backup" left is taken over now (after the settings restore above).
 		cb := &cloudbackup.Root{
 			Restic: &cloudbackup.Restic{Sandbox: cloudbackup.SystemSandbox()}, Vol: &cloudbackup.ZFS{Runner: sysexec.Exec{}}, DBOwner: hardydUID,
-			Shares: shm, Apps: am, VMs: vmm, System: bk, Mail: mailRoot, Log: log,
+			Shares: shm, Apps: am, VMs: vmm, System: bk, Mail: mailRoot, S3: s3Root, Log: log,
 			Key: func() ([]byte, error) { return priv.RootKeyFor(zfs.KeyDir, "cloud-backup") },
 		}
 		if fw != nil {
@@ -310,7 +316,7 @@ func main() {
 		// Replication between servers: snapshots, zfs send and receive
 		// (into <pool>/replicas/<source>/ only), restores. VMs are frozen
 		// by their guest agent for the snapshot when they can be.
-		replItems := &priv.ReplicationItems{Shares: shm, Apps: am, VMs: vmm, Mail: mailRoot}
+		replItems := &priv.ReplicationItems{Shares: shm, Apps: am, VMs: vmm, Mail: mailRoot, S3: s3Root}
 		priv.RegisterReplication(s, &replica.Manager{Runner: sysexec.Exec{}, Items: replItems, Restore: replItems, Freeze: vmm.Frozen,
 			Prepare: replItems.Prepare, Log: log})
 		priv.RegisterBootRepair(s, priv.StorageEnv{Runner: sysexec.Exec{}, Root: os.DirFS("/")}, "/", boot.ConfigPath)

@@ -403,7 +403,7 @@ gsh trust-key "install -d -m 0755 /etc/hardyos/trusted-keys.d && printf '%s\\n' 
 
 log "Updating to $(basename "$UPDATE")"
 out=$(curl -sk -m 1800 -b "$JAR" -X POST -H 'X-HardyOS-Request: 1' -H 'Content-Type: application/octet-stream' \
-  --data-binary "@$UPDATE" "$API/system/updates/upload") || fail "upload the update"
+  -T "$UPDATE" "$API/system/updates/upload") || fail "upload the update"
 wait_job "$(jq -r .job.id <<<"$out")" 1800 > /dev/null
 NEW_VERSION=$(api GET /system/updates | jq -r .pending.version) || fail "update status"
 if [ -z "$NEW_VERSION" ] || [ "$NEW_VERSION" = null ]; then fail "the update isn't waiting for a restart"; fi

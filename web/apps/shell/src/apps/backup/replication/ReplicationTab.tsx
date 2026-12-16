@@ -621,6 +621,8 @@ function RestoreDialog({ target, item, onClose }: { target: ReplicationTarget; i
   const [newId, setNewId] = useState("");
   const [name, setName] = useState(`${item.name} (restored)`);
   const [sure, setSure] = useState(false);
+  const [typed, setTyped] = useState("");
+  const isS3 = item.kind === "s3";
   const [job, setJob] = useState<string | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const list = snaps.data?.snapshots ?? [];
@@ -635,7 +637,8 @@ function RestoreDialog({ target, item, onClose }: { target: ReplicationTarget; i
           params: { path: { id: target.id, kind: item.kind, item: item.id }, query: { snapshot: chosen, path } },
         }),
       ),
-    enabled: !!chosen,
+    // An S3 replica holds access keys' secrets: never browsed (decision 587).
+    enabled: !!chosen && !isS3,
     retry: false,
   });
   const restore = useMutation({
@@ -647,17 +650,19 @@ function RestoreDialog({ target, item, onClose }: { target: ReplicationTarget; i
             kind: item.kind,
             id: item.id,
             snapshot: chosen,
-            pool: item.kind === "app" ? "" : pool || pools.data?.[0] || "",
+            pool: item.kind === "app" || isS3 ? "" : pool || pools.data?.[0] || "",
             newId: item.kind === "share" ? id : "",
             name: item.kind === "share" ? name.trim() : "",
             confirm: true,
+            ...(isS3 ? { confirmName: typed } : {}),
           },
         }),
       ),
     onSuccess: (r) => setJob((r.job as { id: string }).id),
   });
-  const where =
-    item.kind === "share"
+  const where = isS3
+    ? "S3 storage here, replacing all of it (every bucket, user and access key; the current dataset is kept aside)"
+    : item.kind === "share"
       ? `a new shared folder "${name.trim()}" (only administrators can open it until you share it)`
       : item.kind === "vm"
         ? `the VM ${item.id}, off, on ${pool || "its pool"} — only if no VM called ${item.id} exists here; it won't start with the server, loses host devices, cloud-init and streaming, and gets new MAC addresses and a new UUID`
@@ -678,7 +683,7 @@ function RestoreDialog({ target, item, onClose }: { target: ReplicationTarget; i
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button variant="primary" type="submit" busy={restore.isPending} disabled={!chosen || !sure || (item.kind === "share" && !name.trim())}>
+            <Button variant="primary" type="submit" busy={restore.isPending} disabled={!chosen || !sure || (item.kind === "share" && !name.trim()) || (isS3 && typed !== "s3")}>
               Restore
             </Button>
           </>
@@ -729,7 +734,7 @@ function RestoreDialog({ target, item, onClose }: { target: ReplicationTarget; i
               )}
             </Field>
           )}
-          {chosen && (
+          {chosen && !isS3 && (
             <div className="repl-browse" aria-label="Files in the copy">
               <div className="row small">
                 <button type="button" className="link-button" onClick={() => setPath("")}>
@@ -775,7 +780,10 @@ function RestoreDialog({ target, item, onClose }: { target: ReplicationTarget; i
               <Field label="Id">{(fid) => <TextInput id={fid} className="input mono" value={id} onChange={(e) => setNewId(e.target.value.toLowerCase())} />}</Field>
             </div>
           )}
-          {item.kind !== "app" && (
+          {isS3 && (
+            <Field label="Type s3 to confirm">{(fid) => <TextInput id={fid} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />}</Field>
+          )}
+          {item.kind !== "app" && !isS3 && (
             <Field label="Pool" hint={item.kind === "vm" ? "A VM comes back to the pool its settings name." : undefined}>
               {(fid) => (
                 <Select id={fid} value={pool || pools.data?.[0] || ""} onChange={(e) => setPool(e.target.value)}>
@@ -790,7 +798,9 @@ function RestoreDialog({ target, item, onClose }: { target: ReplicationTarget; i
           )}
           <label className="repl-check">
             <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />
-            <span>Copy it back as {where}. Nothing on this server is overwritten.</span>
+            <span>
+              Copy it back as {where}.{isS3 ? "" : " Nothing on this server is overwritten."}
+            </span>
           </label>
           {restore.isError && <Alert tone="bad">{errorMessage(restore.error)}</Alert>}
         </div>

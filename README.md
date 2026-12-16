@@ -15,6 +15,7 @@ It was called HardyOS before 0.5.0; internal names (`hardyd`, `hardyctl`,
 - Office documents, Photos, Mail, Notes
 - One sign-in: local and domain accounts, two-factor and passkeys, OIDC for apps
 - Clustering, Remote Access through NetBird, app hostnames with certificates
+- **S3 storage** (RustFS): everyone's own buckets and access keys, sharing, limits, the S3 Buckets app ([docs/s3.md](docs/s3.md))
 - **PDF editor and signer** in the File Manager: view, search, mark up, fill forms, merge, split, reorder and turn pages, with undo; sign with your own server certificate and see who signed and whether the file changed ([docs/pdf-tools.md](docs/pdf-tools.md))
 
 ## Repository layout
@@ -59,6 +60,7 @@ make iso          # writes dist/hardyos-<version>-amd64.iso
 
 - [Architecture](docs/architecture.md)
 - [Decisions](docs/decisions.md)
+- [S3 storage](docs/s3.md)
 - [Users and account requests](docs/users.md)
 - [Developer setup (WSL2 + VMware Workstation)](docs/dev-setup.md)
 - [PDF editor and signer](docs/pdf-tools.md)

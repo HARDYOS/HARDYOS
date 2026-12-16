@@ -27,8 +27,8 @@ export function usePoolNames() {
   });
 }
 
-export const KIND_LABEL: Record<ReplicationKind, string> = { share: "Shared folder", app: "App", vm: "VM", mail: "Mail" };
-export const KIND_PLURAL: Record<ReplicationKind, string> = { share: "Shared folders", app: "Apps", vm: "Virtual machines", mail: "Mail server" };
+export const KIND_LABEL: Record<ReplicationKind, string> = { share: "Shared folder", app: "App", vm: "VM", mail: "Mail", s3: "S3 storage" };
+export const KIND_PLURAL: Record<ReplicationKind, string> = { share: "Shared folders", app: "Apps", vm: "Virtual machines", mail: "Mail server", s3: "S3 storage" };
 
 /** "every 15 minutes", "every 6 hours", "every day". */
 export function intervalLabel(minutes: number): string {

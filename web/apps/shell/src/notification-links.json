@@ -15,6 +15,7 @@
     "control/notifications",
     "control/photos",
     "control/remote",
+    "control/s3",
     "control/security",
     "logs",
     "monitor",

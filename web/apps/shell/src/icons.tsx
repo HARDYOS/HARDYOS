@@ -253,3 +253,10 @@ export const CloudUpIcon = svg(
     <path d="M12 11v5M9.5 13.5 12 11l2.5 2.5" />
   </>,
 );
+export const BucketIcon = svg(
+  <>
+    <path d="M4 7h16l-1.6 11.2a2 2 0 0 1-2 1.8H7.6a2 2 0 0 1-2-1.8z" />
+    <ellipse cx="12" cy="7" rx="8" ry="2.5" />
+    <path d="M6.2 12h11.6" />
+  </>,
+);

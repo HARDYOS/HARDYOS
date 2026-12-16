@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -114,7 +115,10 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request, me *au
 		s.proxy.endUser(u.ID)
 		s.endOIDCUser(r.Context(), u.ID)
 		s.office.dropUser(u.ID, "the account was turned off")
+		s.dropS3Uploads(u.ID)
 	}
+	// S3 access keys follow the account's state at once (decision 582).
+	s.s3Sync(r.Context(), u.ID)
 	s.record(r, me, "user.update", u.Username, audit.Success, "")
 	writeJSON(w, http.StatusOK, u)
 }
@@ -137,6 +141,19 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, me *au
 	}
 	s.record(r, me, "user.delete", u.Username, audit.Success, "")
 	s.office.dropUser(id, "the account was deleted")
+	// Its S3 records went with the account (cascade): its IAM user and
+	// access keys go now, its buckets stay without an owner.
+	s.dropS3Uploads(id)
+	s.s3Sync(r.Context(), id)
+	if s.s3 != nil && s.s3.On(r.Context()) {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			if _, err := s.s3.Reconcile(ctx); err != nil {
+				s.log.Warn("s3: reconcile after deleting an account", "err", err)
+			}
+		}()
+	}
 	s.pdfAccountGone(r.Context(), id, u.Username, "the account was deleted")
 	w.WriteHeader(http.StatusNoContent)
 }

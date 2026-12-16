@@ -7414,10 +7414,774 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/s3": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3 storage for this person: on or off, its addresses, their usage and limit */
+        get: operations["getS3"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Control Panel › S3 Storage (administrators) */
+        get: operations["getS3Settings"];
+        /** Change the dataset limit, default per-person limit, publishing, snapshots (job s3.settings, waited for) */
+        put: operations["setS3Settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn S3 storage on: dataset <pool>/s3 and RustFS (job s3.enable, waited for) */
+        post: operations["enableS3"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn S3 storage off; data stays (type s3; job s3.disable) */
+        post: operations["disableS3"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every account's S3 usage and limit (administrators) */
+        get: operations["listS3People"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/people/{id}/limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set an account's storage limit: -1 the default, 0 none, else bytes (job s3.limit) */
+        put: operations["setS3Limit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Snapshots of the whole S3 dataset (administrators) */
+        get: operations["listS3Snapshots"];
+        put?: never;
+        /** Snapshot the whole S3 dataset now (job s3.snapshot) */
+        post: operations["snapshotS3"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/snapshots/{name}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete a snapshot (its name typed; job s3.snapshot.delete) */
+        post: operations["deleteS3Snapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/snapshots/{name}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put all of S3 storage back to a snapshot (its name typed; the current dataset is kept aside; job s3.rollback) */
+        post: operations["rollbackS3"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/attention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What S3 storage's reconcile left for an administrator (cached from the last pass, checkedAt): accounts and keys RustFS has that HardlineOS has no records of (turned off), and, while waiting with no S3 records, what can be restored from the storage's record (planDigest, worked out at most every 30 seconds) */
+        get: operations["getS3Attention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/accounts/cleanup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete RustFS's accounts and access keys HardlineOS has no records of ("clean up S3 accounts" typed; job s3.accounts.cleanup) */
+        post: operations["cleanUpS3Accounts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/accounts/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore S3 accounts and access keys from the storage's record onto a server with no S3 records ("restore S3 accounts and keys from this storage" typed; job s3.accounts.restore) */
+        post: operations["restoreS3Accounts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/buckets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Buckets this person may use (administrators with all=1: every bucket) */
+        get: operations["listS3Buckets"];
+        put?: never;
+        /** Create a bucket owned by this person (job s3.bucket.create) */
+        post: operations["createS3Bucket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/buckets/{bucket}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete a bucket: its name typed, force for one with objects (owner or administrator; job s3.bucket.delete) */
+        post: operations["deleteS3Bucket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/buckets/{bucket}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace who else may use the bucket (owner or administrator; job s3.bucket.shares) */
+        put: operations["setS3BucketShares"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/buckets/{bucket}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Give a bucket to another account (administrators; job s3.bucket.owner) */
+        put: operations["setS3BucketOwner"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/buckets/{bucket}/versioning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A bucket's versioning */
+        get: operations["getS3Versioning"];
+        /** Turn versioning on or suspend it (owner or administrator; job s3.bucket.versioning) */
+        put: operations["setS3Versioning"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/buckets/{bucket}/objects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One page of a folder of a bucket, as this person (their own IAM user) */
+        get: operations["listS3Objects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/buckets/{bucket}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download one object (always as an attachment) */
+        get: operations["downloadS3Object"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/buckets/{bucket}/objects/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete objects (write access; job s3.objects.delete) */
+        post: operations["deleteS3Objects"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/buckets/{bucket}/folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a folder (an empty object ending in /) */
+        post: operations["createS3Folder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/buckets/{bucket}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A presigned download link to one object, signed as this person (at most 7 days) */
+        post: operations["createS3Link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/buckets/{bucket}/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an upload (multipart through hardyd) */
+        post: operations["startS3Upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/uploads/{id}/parts/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Send one part (every part but the last is partSize bytes) */
+        put: operations["putS3UploadPart"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/uploads/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish an upload */
+        post: operations["completeS3Upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/uploads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancel an upload */
+        delete: operations["cancelS3Upload"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/links/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop every share link this person made (a new secret for their own IAM user; job s3.links.revoke) */
+        post: operations["revokeS3Links"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** This person's access keys (administrators with all=1: everyone's); never secrets */
+        get: operations["listS3Keys"];
+        put?: never;
+        /** Make an access key; its secret is in this answer only (job s3.key.create) */
+        post: operations["createS3Key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/s3/keys/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke an access key at once (own, or any for administrators; job s3.key.revoke) */
+        delete: operations["revokeS3Key"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        S3Info: {
+            enabled: boolean;
+            /** @description https://<host>:44700 (home network and NetBird) */
+            endpoint: string;
+            /** @description https://s3.<base> while published, else empty */
+            publicEndpoint: string;
+            region: string;
+            /** Format: int64 */
+            used: number;
+            /**
+             * Format: int64
+             * @description 0: no limit
+             */
+            limit: number;
+            maxBuckets: number;
+        };
+        S3Settings: {
+            /**
+             * Format: int64
+             * @description The dataset's refquota (0: none, else at least 1 GiB)
+             */
+            quotaBytes: number;
+            /**
+             * Format: int64
+             * @description Each person's limit unless set for them (0: none)
+             */
+            defaultLimit: number;
+            /** @description s3.<base> through Remote Access (public, signed requests only) */
+            published: boolean;
+            /** @description Daily (keep 14) and weekly (keep 8) snapshots of the dataset */
+            snapshots: boolean;
+            /** @description Buckets one person may own (1-1000) */
+            maxBuckets: number;
+        };
+        S3Status: {
+            on: boolean;
+            pool: string;
+            dataset: string;
+            active: string;
+            mounted: boolean;
+            /** Format: int64 */
+            used: number;
+            /** Format: int64 */
+            quota: number;
+            /** Format: int64 */
+            available: number;
+            /** Format: int64 */
+            snapshotBytes: number;
+            /** @description The data was replaced by a restore or rollback; RustFS stays stopped until hardyd starts it and brings it in step. */
+            held: boolean;
+            /** @description Why it's held: replaced, restore-undone (a restore failed and the earlier data was put back) or restore-failed (hardyd doesn't start it on its own) */
+            heldReason?: string;
+        };
+        S3Attention: {
+            /** @description Accounts or keys were turned off and wait for an administrator; the endpoint stays closed */
+            waiting: boolean;
+            reason: string;
+            /** @description RustFS's IAM users HardlineOS has no records of */
+            unknown: string[];
+            strayKeys: number;
+            restorable: components["schemas"]["S3RestorableAccount"][];
+            canRestore: boolean;
+            /** @description Identifies restorable (account ids and access keys); send it back to restore exactly that */
+            planDigest: string;
+            /**
+             * Format: date-time
+             * @description When the reconcile last looked
+             */
+            checkedAt: string;
+        };
+        S3RestoreAccountsRequest: {
+            /** @description "restore S3 accounts and keys from this storage" */
+            confirm: string;
+            /** @description S3Attention.planDigest of the list shown; refused when the plan changed since */
+            planDigest: string;
+        };
+        S3RestorableAccount: {
+            /** Format: int64 */
+            userId: number;
+            username: string;
+            /** @description The access keys' names */
+            keys: string[];
+        };
+        S3ReconcileResult: {
+            removedUsers: number;
+            removedKeys: number;
+            droppedKeys: number;
+            droppedBuckets: number;
+            adoptedBuckets: number;
+            owned: number;
+            disabledUsers: number;
+            disabledKeys: number;
+            /** @description The IAM users removed */
+            removedNames?: string[];
+            errors: string[] | null;
+        };
+        S3SettingsView: components["schemas"]["S3Settings"] & {
+            enabled: boolean;
+            pool: string;
+            status: components["schemas"]["S3Status"] | null;
+            version: string;
+            publicName: string;
+            port: number;
+        };
+        S3EnableRequest: {
+            pool: string;
+            /** Format: int64 */
+            quotaBytes: number;
+            /** Format: int64 */
+            defaultLimit: number;
+        };
+        S3PersonUsage: {
+            /** Format: int64 */
+            userId: number;
+            username: string;
+            buckets: number;
+            keys: number;
+            /** Format: int64 */
+            used: number;
+            /** Format: int64 */
+            limit: number;
+            custom: boolean;
+        };
+        S3LimitRequest: {
+            /**
+             * Format: int64
+             * @description -1 the default, 0 none, else bytes (at least 1 MiB)
+             */
+            limit: number;
+        };
+        S3Snapshot: {
+            name: string;
+            /** Format: date-time */
+            created: string;
+            /** Format: int64 */
+            used: number;
+        };
+        S3Kept: {
+            /** @description The dataset the previous state was kept as */
+            kept: string;
+        };
+        S3Principal: {
+            /** @enum {string} */
+            kind: "user" | "group";
+            /** @description username, NETBIOS\user or NETBIOS\group */
+            name: string;
+        };
+        S3Share: {
+            principal: components["schemas"]["S3Principal"];
+            /** @enum {string} */
+            access: "read" | "write";
+        };
+        S3Bucket: {
+            name: string;
+            /**
+             * Format: int64
+             * @description 0: the owner was removed
+             */
+            ownerId: number;
+            owner: string;
+            /** Format: date-time */
+            created: string;
+            /** @enum {string} */
+            access: "owner" | "write" | "read" | "admin";
+            shares: components["schemas"]["S3Share"][];
+            /** Format: int64 */
+            used: number;
+            /** Format: int64 */
+            quota: number;
+        };
+        S3BucketRequest: {
+            name: string;
+        };
+        S3BucketName: {
+            name: string;
+        };
+        S3DeleteBucketRequest: {
+            /** @description The bucket's name */
+            confirm: string;
+            /** @description Delete what's in it too */
+            force: boolean;
+        };
+        S3SharesRequest: {
+            shares: components["schemas"]["S3Share"][];
+        };
+        S3OwnerRequest: {
+            /** Format: int64 */
+            userId: number;
+        };
+        S3Versioning: {
+            enabled: boolean;
+            status: string;
+        };
+        S3VersioningRequest: {
+            enabled: boolean;
+        };
+        S3Object: {
+            key: string;
+            /** Format: int64 */
+            size: number;
+            /** Format: date-time */
+            lastModified: string;
+            etag: string;
+        };
+        S3Listing: {
+            objects: components["schemas"]["S3Object"][];
+            prefixes: string[];
+            /** @description Page token for the rest (empty: no more) */
+            next: string;
+            /** @description Names that aren't plain paths, not shown */
+            hidden: number;
+        };
+        S3KeysRequest: {
+            keys: string[];
+        };
+        S3Deleted: {
+            deleted: number;
+        };
+        S3KeyRequest: {
+            key: string;
+        };
+        S3LinkRequest: {
+            key: string;
+            /**
+             * Format: int64
+             * @description Seconds, 60 to 604800
+             */
+            expiresIn: number;
+            /** @description The published address (else the home network's) */
+            public: boolean;
+        };
+        S3Link: {
+            url: string;
+            /** Format: date-time */
+            expires: string;
+        };
+        S3UploadStart: {
+            key: string;
+            /** Format: int64 */
+            size: number;
+        };
+        S3UploadStarted: {
+            id: string;
+            /** Format: int64 */
+            partSize: number;
+            parts: number;
+        };
+        S3Key: {
+            accessKey: string;
+            /** Format: int64 */
+            userId: number;
+            name: string;
+            /** Format: date-time */
+            created: string;
+            /** Format: date-time */
+            expires?: string;
+        };
+        S3NewKey: components["schemas"]["S3Key"] & {
+            /** @description Shown once; HardlineOS doesn't keep it */
+            secretKey: string;
+        };
+        S3CreateKeyRequest: {
+            name: string;
+            /** Format: date-time */
+            expires?: string;
+        };
         HostnamesSettings: {
             /** @description Serve apps at their hostnames once the certificate is there (and keep it renewed) */
             enabled: boolean;
@@ -11459,7 +12223,7 @@ export interface components {
         };
         BackupItem: {
             /** @enum {string} */
-            kind: "share" | "app" | "vm" | "system" | "mail";
+            kind: "share" | "app" | "vm" | "system" | "mail" | "s3";
             /** @description The shared folder's, app's or VM's id (none for system and mail) */
             id?: string;
         };
@@ -11741,7 +12505,7 @@ export interface components {
             freeBytes?: number;
         };
         /** @enum {string} */
-        ReplicationKind: "share" | "app" | "vm" | "mail";
+        ReplicationKind: "share" | "app" | "vm" | "mail" | "s3";
         ReplicationItem: {
             kind: components["schemas"]["ReplicationKind"];
             id: string;
@@ -11879,6 +12643,8 @@ export interface components {
             name?: string;
             confirm: boolean;
             mail?: components["schemas"]["MailRestoreArgs"];
+            /** @description S3 storage (kind s3): type s3; the replica replaces all of S3 storage here, the current dataset is kept aside */
+            confirmName?: string;
         };
         ReplicationRun: {
             /** Format: int64 */
@@ -24814,6 +25580,875 @@ export interface operations {
             400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getS3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description S3 storage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3Info"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getS3Settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Settings and status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3SettingsView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setS3Settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["S3Settings"];
+            };
+        };
+        responses: {
+            /** @description Applied */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            202: components["responses"]["JobAccepted"];
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    enableS3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["S3EnableRequest"];
+            };
+        };
+        responses: {
+            /** @description On */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3Status"];
+                };
+            };
+            202: components["responses"]["JobAccepted"];
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    disableS3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Off */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listS3People: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description People */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3PersonUsage"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setS3Limit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["S3LimitRequest"];
+            };
+        };
+        responses: {
+            /** @description Set */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listS3Snapshots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Snapshots */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3Snapshot"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    snapshotS3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Taken */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3Snapshot"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    deleteS3Snapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    rollbackS3: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Rolled back */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3Kept"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getS3Attention: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Attention */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3Attention"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    cleanUpS3Accounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Cleaned up */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3ReconcileResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    restoreS3Accounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["S3RestoreAccountsRequest"];
+            };
+        };
+        responses: {
+            /** @description Restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        restored: components["schemas"]["S3RestorableAccount"][];
+                    };
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listS3Buckets: {
+        parameters: {
+            query?: {
+                all?: "1";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Buckets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3Bucket"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createS3Bucket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["S3BucketRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3BucketName"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteS3Bucket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bucket: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["S3DeleteBucketRequest"];
+            };
+        };
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setS3BucketShares: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bucket: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["S3SharesRequest"];
+            };
+        };
+        responses: {
+            /** @description Shared */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setS3BucketOwner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bucket: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["S3OwnerRequest"];
+            };
+        };
+        responses: {
+            /** @description Given */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getS3Versioning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bucket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Versioning */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3Versioning"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setS3Versioning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bucket: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["S3VersioningRequest"];
+            };
+        };
+        responses: {
+            /** @description Set */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listS3Objects: {
+        parameters: {
+            query?: {
+                prefix?: string;
+                token?: string;
+            };
+            header?: never;
+            path: {
+                bucket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Listing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3Listing"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    downloadS3Object: {
+        parameters: {
+            query: {
+                key: string;
+            };
+            header?: never;
+            path: {
+                bucket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The object */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteS3Objects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bucket: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["S3KeysRequest"];
+            };
+        };
+        responses: {
+            /** @description Deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3Deleted"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createS3Folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bucket: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["S3KeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Made */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createS3Link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bucket: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["S3LinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Link */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3Link"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    startS3Upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bucket: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["S3UploadStart"];
+            };
+        };
+        responses: {
+            /** @description Started */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3UploadStarted"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    putS3UploadPart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Stored */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    completeS3Upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stored */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    cancelS3Upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cancelled */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    revokeS3Links: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    listS3Keys: {
+        parameters: {
+            query?: {
+                all?: "1";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Keys */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3Key"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createS3Key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["S3CreateKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Made */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3NewKey"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    revokeS3Key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
         };
     };

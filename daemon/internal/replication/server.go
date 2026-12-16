@@ -827,6 +827,10 @@ func (s *Service) handleBrowse(w http.ResponseWriter, r *http.Request, src *Sour
 		replyErr(w, err)
 		return
 	}
+	if t.Kind == replica.KindS3 {
+		replyError(w, http.StatusForbidden, "browse_off", "S3 replicas hold access keys and can't be browsed; restore S3 storage to look inside")
+		return
+	}
 	if t.Kind == replica.KindMail {
 		// Mail replicas hold DKIM and TLS keys: never mounted here
 		// (decision 465).
