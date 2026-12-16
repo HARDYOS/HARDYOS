@@ -57,6 +57,8 @@ HardlineOS and the apps that sign in through it.
 If you set the account's password in Domain › Users before they first sign
 in, or someone changes it elsewhere, the password they asked for no longer
 works; turn the account on yourself and give them the new password.
+Resetting the password of a turned-off account leaves it off (its flags
+stay exactly as they were); turn it on separately.
 
 To stop an approved account before its first sign-in, delete it or turn it
 off in Domain › Users; turning it off with samba-tool has no effect at that

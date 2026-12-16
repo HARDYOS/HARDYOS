@@ -154,6 +154,11 @@ function SettingsCard({ view }: { view: SignupSettingsView }) {
   return (
     <Card title="Settings">
       <div className="stack">
+        {view.domainError && (
+          <Alert tone="warn" title="The domain can't be read right now">
+            Approvals wait until it can, so nobody gets a local account instead of a domain one. {view.domainError}
+          </Alert>
+        )}
         <Toggle
           label="Let people request an account"
           description='Shows "Request an account" on the sign-in page. Off by default.'

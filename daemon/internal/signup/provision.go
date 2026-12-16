@@ -103,6 +103,10 @@ type Provisioner struct {
 	Progress func(pct float64, msg string)
 	// RandomPassword replaces the domain account's first password (tests).
 	RandomPassword func() string
+	// ClaimLock locks an account's claim (hardyd's per-account lock, the
+	// one administrators' changes in Domain › Users hold): recording the
+	// claim runs under it. nil: no lock.
+	ClaimLock func(account string) (unlock func())
 }
 
 func (p *Provisioner) progress(pct float64, msg string) {
@@ -418,7 +422,17 @@ func (p *Provisioner) domainAccount(ctx context.Context, req *Request, _ Step) S
 		if err != nil || !a.Exists || !strings.EqualFold(a.GUID, ref) {
 			return failed(StepAccount, errors.New("the domain account changed while it was being set up; reject the request"))
 		}
-		if err := p.Store.claimDomain(ctx, req.ID, name, ref, a.PwdLastSet); err != nil {
+		// Under the claim lock: an administrator's change in Domain ›
+		// Users meanwhile has cleared the hash (AdminOverride), so no
+		// claim is recorded after it.
+		if p.ClaimLock != nil {
+			unlock := p.ClaimLock(name)
+			err = p.Store.claimDomain(ctx, req.ID, name, ref, a.PwdLastSet)
+			unlock()
+		} else {
+			err = p.Store.claimDomain(ctx, req.ID, name, ref, a.PwdLastSet)
+		}
+		if err != nil {
 			return failed(StepAccount, err)
 		}
 	}

@@ -56,12 +56,23 @@ func (s *Store) MatchClaim(ctx context.Context, account, pw string) (*Claim, boo
 	return &c, true
 }
 
-// HasClaim reports whether a claim waits for account.
+// HasClaim reports whether a claim waits for account; false when the
+// database can't say (for callers where that fails closed: a sign-in
+// left to Kerberos). Callers that must act on a claim use HasClaimErr.
 func (s *Store) HasClaim(ctx context.Context, account string) bool {
+	ok, err := s.HasClaimErr(ctx, account)
+	return err == nil && ok
+}
+
+// HasClaimErr is HasClaim with the database's error.
+func (s *Store) HasClaimErr(ctx context.Context, account string) (bool, error) {
 	var n int
 	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM signup_claims WHERE account = ? AND expires_at > ?`,
 		strings.ToLower(strings.TrimSpace(account)), store.FormatTime(s.now())).Scan(&n)
-	return err == nil && n > 0
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }
 
 // GetClaim returns account's claim without checking a password (for
@@ -88,9 +99,43 @@ func (s *Store) ClaimPasswordSet(ctx context.Context, account string, pwdLastSet
 
 // DropClaim removes account's claim (used, or the account went).
 func (s *Store) DropClaim(ctx context.Context, account string) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM signup_claims WHERE account = ?`, strings.ToLower(strings.TrimSpace(account)))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
+	_, err := s.EndClaim(ctx, account)
 	return err
+}
+
+// EndClaim removes account's claim and reports whether there was one.
+// It is idempotent: no claim is no error.
+func (s *Store) EndClaim(ctx context.Context, account string) (bool, error) {
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM signup_claims WHERE account = ?`, strings.ToLower(strings.TrimSpace(account)))
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// AdminOverride ends a waiting claim on account because an administrator
+// changed the account in Domain › Users (password, on/off, delete): an
+// approved request whose domain account is made but not yet claimed
+// forgets its password hash first, so a set-up job running at the same
+// time can't record a claim after the administrator's choice
+// (claimDomain does nothing without the hash), then the claim goes.
+// ended reports whether either was there.
+func (s *Store) AdminOverride(ctx context.Context, account string) (ended bool, err error) {
+	acct := strings.ToLower(strings.TrimSpace(account))
+	res, err := s.DB.ExecContext(ctx, `UPDATE signup_requests SET password_hash = '', updated_at = ?
+		WHERE state = 'approved' AND account_source = 'domain' AND account_ref != '' AND password_hash != '' AND lower(final_username) = ?`,
+		store.Now(), acct)
+	if err != nil {
+		return false, err
+	}
+	forgot, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	dropped, err := s.EndClaim(ctx, acct)
+	return dropped || forgot > 0, err
 }

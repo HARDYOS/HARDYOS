@@ -36,6 +36,7 @@ func TestDocsignStateAcksInChunks(t *testing.T) {
 	st.RejectedCAs = append(st.RejectedCAs, st.RestoredCAs[0]+" (twice)")
 	var mu sync.Mutex
 	var chunks [][]string
+	failFirst := true
 	ps := &priv.Server{AllowedUIDs: []uint32{uint32(os.Getuid())}}
 	ps.Handle(priv.OpDocSignList, func(context.Context, json.RawMessage) (any, error) { return st, nil })
 	ps.Handle(priv.OpDocSignAck, func(_ context.Context, raw json.RawMessage) (any, error) {
@@ -50,8 +51,12 @@ func TestDocsignStateAcksInChunks(t *testing.T) {
 			}
 		}
 		mu.Lock()
+		defer mu.Unlock()
+		if failFirst {
+			failFirst = false
+			return nil, priv.Errorf(priv.CodeBadArgs, "busy")
+		}
 		chunks = append(chunks, a.Fingerprints)
-		mu.Unlock()
 		return struct{}{}, nil
 	})
 	sock := filepath.Join(t.TempDir(), "priv.sock")
@@ -61,8 +66,27 @@ func TestDocsignStateAcksInChunks(t *testing.T) {
 	}
 	go func() { _ = ps.Serve(ctx, ln) }()
 	s := New(Config{DB: db, Priv: priv.NewClient(sock), Insecure: true})
+	audited := func() int {
+		var n int
+		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE action = 'pdf.ca.restore'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// The first ack fails: only that chunk was audited, not the rest.
 	if _, err := s.docsignState(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if n := audited(); n != docsign.MaxAck || len(chunks) != 0 {
+		t.Fatalf("after a failed ack: %d audited, %d chunks acked", n, len(chunks))
+	}
+	if _, err := s.docsignState(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// 100 again (that chunk wasn't acked) plus the other 60; the
+	// duplicate entry never.
+	if n := audited(); n != docsign.MaxAck+160 {
+		t.Fatalf("%d audit entries", n)
 	}
 	seen := map[string]bool{}
 	for _, c := range chunks {

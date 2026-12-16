@@ -505,7 +505,11 @@ func (s *Server) signupMachineNames(ctx context.Context) []string {
 // domainNames are the domain's account and group names (cached for the
 // public form; fresh when fresh is set).
 func (s *Server) domainNames(ctx context.Context, fresh bool) ([]string, error) {
-	if _, on := s.signupDomain(ctx); !on {
+	_, on, err := s.signupDomain(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !on {
 		return nil, nil
 	}
 	st := s.signup
@@ -539,43 +543,48 @@ func (s *Server) domainNames(ctx context.Context, fresh bool) ([]string, error) 
 }
 
 // signupDomain reports whether approvals make domain accounts: this server
-// runs a domain controller itself (the same check as domain sign-in).
-func (s *Server) signupDomain(ctx context.Context) (string, bool) {
-	netbios, _, on, _ := s.signupDomainInfo(ctx)
-	return netbios, on
+// runs a domain controller itself (the same check as domain sign-in). Only
+// "no domain" (nothing provisioned, or no local KDC) is on == false with no
+// error; when the domain's information can't be read err is set, and
+// callers fail closed: a server that runs a DC never falls back to local
+// accounts because Samba was busy (decision 593).
+func (s *Server) signupDomain(ctx context.Context) (netbios string, on bool, err error) {
+	netbios, _, on, err = s.signupDomainInfo(ctx)
+	return netbios, on, err
 }
 
 // signupDomainInfo is signupDomain with the recorded HardyOS Admins SID
-// from the same reading of the domain. adminsKnown is false when the
-// domain is on but its information couldn't be read for the SID (only
-// with DomainOn replaced in tests): approvals then fail closed.
-func (s *Server) signupDomainInfo(ctx context.Context) (netbios, adminsSID string, on, adminsKnown bool) {
+// from the same reading of the domain.
+func (s *Server) signupDomainInfo(ctx context.Context) (netbios, adminsSID string, on bool, err error) {
 	if s.signup.deps != nil && s.signup.deps.DomainOn != nil {
 		netbios, on = s.signup.deps.DomainOn(ctx)
-		if !on {
-			return netbios, "", false, true
-		}
-		if s.signin == nil || s.signin.Domain == nil {
-			return netbios, "", true, true
+		if !on || s.signin == nil || s.signin.Domain == nil {
+			return netbios, "", on, nil
 		}
 		ictx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		info, err := s.signin.Domain.Info(ictx)
-		if err != nil || info == nil {
-			return netbios, "", true, false
+		if err != nil {
+			return netbios, "", true, err
 		}
-		return netbios, info.AdminsGroupSID, true, true
+		if info == nil {
+			return netbios, "", true, errors.New("no domain information")
+		}
+		return netbios, info.AdminsGroupSID, true, nil
 	}
 	if s.signin == nil || s.signin.Domain == nil {
-		return "", "", false, true
+		return "", "", false, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	info, err := s.signin.Domain.Info(ctx)
-	if err != nil || info == nil || info.LocalKDC == "" {
-		return "", "", false, true
+	if err != nil {
+		return "", "", false, fmt.Errorf("the domain's information couldn't be read: %w", err)
 	}
-	return info.NetBIOS, info.AdminsGroupSID, true, true
+	if info == nil || info.LocalKDC == "" {
+		return "", "", false, nil
+	}
+	return info.NetBIOS, info.AdminsGroupSID, true, nil
 }
 
 // signupAlert tells administrators (Notifications: the desktop and the
@@ -705,7 +714,14 @@ func (s *Server) signupFactorConfirmed(ctx context.Context, uid int64) {
 		return
 	}
 	sam := u.Username[strings.LastIndexByte(u.Username, '\\')+1:]
-	if !s.signup.store.HasClaim(ctx, sam) {
+	has, err := s.signup.store.HasClaimErr(ctx, sam)
+	if err != nil {
+		// Fail closed: nothing is turned on when the claim can't be read.
+		s.log.Warn("account request: reading a claim after a first second factor", "account", sam, "err", err)
+		s.recordSystemOutcome(ctx, "signup.enable", strings.ToLower(sam), audit.Failure, "the account request's claim couldn't be read; the account wasn't turned on: "+err.Error())
+		return
+	}
+	if !has {
 		return // nearly every account: no lock is taken
 	}
 	defer s.signup.claimLock(sam)()
@@ -745,7 +761,10 @@ func (s *Server) signupFactorConfirmed(ctx context.Context, uid int64) {
 	}
 	s.recordSystemOutcome(ctx, "signup.enable", c.Account, audit.Success,
 		fmt.Sprintf("request %d: turned on in the domain (objectGUID %s) now that two-factor sign-in is set up", c.RequestID, c.GUID))
-	s.dropSignupClaimFor(ctx, c.Account, fmt.Sprintf("request %d: two-factor sign-in is set up; the account is on", c.RequestID))
+	if err := s.dropSignupClaimFor(ctx, c.Account, fmt.Sprintf("request %d: two-factor sign-in is set up; the account is on", c.RequestID)); err != nil {
+		s.signupNotify(ctx, "An approved account's request couldn't be closed",
+			fmt.Sprintf("%s is on now that two-factor sign-in is set up, but its account request couldn't be closed (%v). Set its password in Control Panel › Domain › Users to end it.", c.Account, err))
+	}
 }
 
 // endSignupClaimFirst ends a waiting account request's claim on a domain
@@ -755,25 +774,28 @@ func (s *Server) signupFactorConfirmed(ctx context.Context, uid int64) {
 // turn the account on over the administrator's choice (decision 593). If
 // the claim can't be ended the change isn't made: the answer is written
 // and ok is false.
-func (s *Server) endSignupClaimFirst(w http.ResponseWriter, r *http.Request, u *auth.User, action, name string) (unlock func(), ok bool) {
-	if s.signup == nil || !s.signup.store.HasClaim(r.Context(), name) {
-		return func() {}, true
+func (s *Server) endSignupClaimFirst(w http.ResponseWriter, r *http.Request, u *auth.User, action, name string) (unlock func(), failNote string, ok bool) {
+	if s.signup == nil {
+		return func() {}, "", true
 	}
+	// Always under the lock and always asked (ending is idempotent): a
+	// database that can't say whether a claim waits fails closed.
 	unlock = s.signup.claimLock(name)
-	if !s.signup.store.HasClaim(r.Context(), name) {
-		return unlock, true
-	}
-	if err := s.signup.store.DropClaim(r.Context(), name); err != nil {
+	ended, err := s.signup.store.AdminOverride(r.Context(), name)
+	if err != nil {
 		unlock()
 		s.log.Warn("account request: ending a claim before an administrator's change", "account", name, "err", err)
 		s.record(r, u, action, name, audit.Failure, "ending the account request's claim failed: "+err.Error())
 		writeError(w, http.StatusInternalServerError, "claim_end_failed",
 			"the account's waiting account request couldn't be ended, so nothing was changed; try again")
-		return nil, false
+		return nil, "", false
+	}
+	if !ended {
+		return unlock, "", true
 	}
 	s.recordSystem(r.Context(), "signup.claim.end", strings.ToLower(name),
 		"an administrator is changing it in Domain › Users (password, on/off or delete); ended before the change")
-	return unlock, true
+	return unlock, "The account's waiting account request was ended before this change, and stays ended: the password they asked for no longer signs in.", true
 }
 
 // recordSystemOutcome is recordSystem with an outcome.
@@ -787,23 +809,23 @@ func (s *Server) recordSystemOutcome(ctx context.Context, action, target string,
 }
 
 // dropSignupClaimFor ends a claim, audited with why.
-func (s *Server) dropSignupClaimFor(ctx context.Context, account, why string) {
-	if s.signup == nil || !s.signup.store.HasClaim(ctx, account) {
-		return
+// It is idempotent and doesn't ask first (a database error then can't
+// pass for "no claim"); a failure is logged and audited, and the callers
+// never let anything through on the claim afterwards.
+func (s *Server) dropSignupClaimFor(ctx context.Context, account, why string) error {
+	if s.signup == nil {
+		return nil
 	}
-	if err := s.signup.store.DropClaim(ctx, account); err != nil {
+	ended, err := s.signup.store.EndClaim(ctx, account)
+	if err != nil {
 		s.log.Warn("account request: dropping a claim", "account", account, "err", err)
-		return
+		s.recordSystemOutcome(ctx, "signup.claim.end", strings.ToLower(account), audit.Failure, why+"; ending the claim failed: "+err.Error())
+		return err
 	}
-	s.recordSystem(ctx, "signup.claim.end", strings.ToLower(account), why)
-}
-
-// dropSignupClaim ends the claim of a domain account an administrator set
-// a password for, turned on or off, or deleted (after the change worked):
-// the administrator's choice wins, so a first second factor later never
-// turns the account on (decision 593).
-func (s *Server) dropSignupClaim(ctx context.Context, account string) {
-	s.dropSignupClaimFor(ctx, account, "an administrator changed it in Domain › Users (password, on/off or deleted)")
+	if ended {
+		s.recordSystem(ctx, "signup.claim.end", strings.ToLower(account), why)
+	}
+	return nil
 }
 
 // ---- administrators ----------------------------------------------------------------
@@ -815,6 +837,9 @@ type SignupSettingsView struct {
 	// controller); otherwise local accounts.
 	Domain  bool   `json:"domain"`
 	NetBIOS string `json:"netbios"`
+	// DomainError: why the domain couldn't be read just now ("" when it
+	// could); approvals answer 503 domain_unavailable meanwhile.
+	DomainError string `json:"domainError,omitempty"`
 	// Homes is "" when approved domain accounts get a home folder, else
 	// why not; DefaultQuotaBytes is File Services' default.
 	Homes             string `json:"homes"`
@@ -836,7 +861,12 @@ func (s *Server) handleSignupSettings(w http.ResponseWriter, r *http.Request, _ 
 		return
 	}
 	v := SignupSettingsView{Settings: st, MaxPending: signup.MaxPending, MaxPendingPerAddr: signup.MaxPendingPerAddr}
-	v.NetBIOS, v.Domain = s.signupDomain(r.Context())
+	var derr error
+	v.NetBIOS, v.Domain, derr = s.signupDomain(r.Context())
+	if derr != nil {
+		s.log.Warn("account requests: the domain couldn't be read", "err", derr)
+		v.DomainError = derr.Error()
+	}
 	d := s.signupBackends(nil)
 	v.Homes, v.Mail, v.Email = "local accounts have no home folder", "local accounts have no mailbox", "e-mail isn't set up"
 	if v.Domain {
@@ -996,14 +1026,13 @@ func (s *Server) signupApproval(ctx context.Context, id int64, req *signup.Reque
 		return signup.Decision{}, http.StatusConflict, "name_unavailable", errors.New("an account or another request already has that name (or one that looks like it); choose another")
 	}
 	d := signup.Decision{Username: name, Source: signup.SourceLocal, Principal: name, QuotaBytes: a.QuotaBytes, Groups: []string{}}
-	netbios, adminsSID, on, adminsKnown := s.signupDomainInfo(ctx)
+	// Never a local account on a server whose domain couldn't be read,
+	// and the recorded HardyOS Admins group comes from the same reading.
+	netbios, adminsSID, on, err := s.signupDomainInfo(ctx)
+	if err != nil {
+		return d, http.StatusServiceUnavailable, "domain_unavailable", fmt.Errorf("%w; try again", err)
+	}
 	if on {
-		// The recorded HardyOS Admins group must be known to be flagged:
-		// it comes from the same reading of the domain that said approvals
-		// make domain accounts; without it, fail closed.
-		if !adminsKnown {
-			return d, http.StatusServiceUnavailable, "domain_unavailable", errors.New("the domain's information couldn't be read; try again")
-		}
 		d.Source, d.Principal = signup.SourceDomain, strings.ToUpper(netbios)+`\`+name
 		groups, err := s.domainGroups(ctx)
 		if err != nil {
@@ -1338,7 +1367,7 @@ func (s *Server) signupProvisioner(jc *jobs.Context) *signup.Provisioner {
 		host, _ = os.Hostname()
 	}
 	p := &signup.Provisioner{Store: s.signup.store, Users: s.users, Domain: d.Directory, Homes: d.Homes, Mail: d.Mail,
-		Apps: d.Apps, Mailer: d.Mailer, ServerName: host, Log: s.log}
+		Apps: d.Apps, Mailer: d.Mailer, ServerName: host, Log: s.log, ClaimLock: s.signup.claimLock}
 	if s.cfg.Alerts != nil {
 		p.SignInURL = s.cfg.Alerts.Settings(context.Background()).ServerURL
 	}
@@ -1354,7 +1383,10 @@ func (s *Server) signupBackends(jc *jobs.Context) signupDeps {
 	}
 	d := signupDeps{}
 	if s.cfg.Priv != nil {
-		if _, on := s.signupDomain(context.Background()); on {
+		// A domain that can't be read now still gets the directory: the
+		// account step then fails (and can be run again) instead of the
+		// job going without one.
+		if _, on, err := s.signupDomain(context.Background()); on || err != nil {
 			d.Directory = &privDirectoryWriter{pc: s.cfg.Priv}
 		}
 		d.Homes = &privHomes{pc: s.cfg.Priv}
