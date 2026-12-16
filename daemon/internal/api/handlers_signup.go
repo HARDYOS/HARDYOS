@@ -104,9 +104,12 @@ type claimLockEntry struct {
 	users int
 }
 
-// claimLock locks one account's claim; the returned func unlocks it.
-// Callers check HasClaim first, so accounts without a claim never take
-// one, and the entry is removed again when the last holder lets go.
+// claimLock locks one account's claim; the returned func unlocks it. An
+// entry exists only while someone holds or waits for it (it is removed
+// when the last holder lets go), so the map never grows with accounts.
+// Sign-in and the first factor check HasClaim first and take no lock for
+// accounts without a claim; administrators' changes and set-up jobs
+// always lock.
 func (st *signupState) claimLock(account string) func() {
 	key := strings.ToLower(strings.TrimSpace(account))
 	st.claimMu.Lock()
@@ -672,6 +675,14 @@ func (s *Server) claimSignup(ctx context.Context, name, pw string) (string, bool
 		s.dropSignupClaimFor(ctx, c.Account, "the account's password was set outside this sign-in (Domain › Users or another tool)")
 		return "", false
 	}
+	if a.Enabled {
+		// A claim is only for an account that is still off. One that is on
+		// (turned on elsewhere, or a claim that outlived its turn-on) is
+		// the domain's to check: Kerberos decides, so a disable, lockout
+		// or expiry in the directory always counts.
+		s.dropSignupClaimFor(ctx, c.Account, "the account is on in the domain; its sign-in goes through Kerberos")
+		return "", false
+	}
 	if c.PasswordSet {
 		return c.GUID, true
 	}
@@ -709,6 +720,10 @@ func (s *Server) signupFactorConfirmed(ctx context.Context, uid int64) {
 	if s.signup == nil || s.cfg.Priv == nil || s.signin == nil || s.signin.Domain == nil {
 		return
 	}
+	// Not the request's context: a tab closed while the account is turned
+	// on must not lose its audit entry, the claim's end or the notice.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
 	u, err := s.users.Get(ctx, uid)
 	if err != nil || u.Source != auth.SourceDomain {
 		return

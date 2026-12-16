@@ -20,6 +20,7 @@ from samba.dsdb import (
     UF_ACCOUNTDISABLE,
     UF_DONT_EXPIRE_PASSWD,
     UF_LOCKOUT,
+    UF_PASSWD_NOTREQD,
 )
 from samba.ndr import ndr_pack, ndr_unpack
 from samba.dcerpc import misc, security
@@ -323,11 +324,15 @@ class Directory:
         def write(m, target):
             # SamDB.setpassword also changes userAccountControl (it turns
             # the account on and clears "password not required"). The
-            # account's flags are put back exactly as they were: a
+            # account's flags are put back as they were, except "password
+            # not required", which stays cleared now that it has one: a
             # turned-off account stays off (an account request's until its
             # first second factor, decision 593; an administrator's choice
             # in Domain › Users). Same transaction: never seen changed.
             orig = first(m, "userAccountControl", "")
+            if not orig:
+                raise Fail("%s has no userAccountControl to keep" % a["username"])
+            orig = str(int(orig) & ~UF_PASSWD_NOTREQD)
             try:
                 self.db.setpassword(
                     target, a["password"],
@@ -336,8 +341,7 @@ class Directory:
                 )
             except ldb.LdbError as e:
                 raise Fail(password_error(e))
-            if orig:
-                self._restore_uac(target, orig, a)
+            self._restore_uac(target, orig, a)
             # A new password also clears a lockout.
             self._unlock(m)
         self._run_guarded(a, write)

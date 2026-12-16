@@ -104,3 +104,47 @@ func TestDocsignStateAcksInChunks(t *testing.T) {
 		t.Fatalf("%d chunks, %d fingerprints", len(chunks), len(seen))
 	}
 }
+
+// An audit entry that can't be written stops the acknowledgement there:
+// hardyd-priv forgets only fingerprints that are in the audit log.
+func TestDocsignStateAcksOnlyAudited(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	st := docsign.State{}
+	for i := range 10 {
+		st.RestoredCAs = append(st.RestoredCAs, fmt.Sprintf("%064x", i))
+	}
+	var mu sync.Mutex
+	var acked []string
+	ps := &priv.Server{AllowedUIDs: []uint32{uint32(os.Getuid())}}
+	ps.Handle(priv.OpDocSignList, func(context.Context, json.RawMessage) (any, error) { return st, nil })
+	ps.Handle(priv.OpDocSignAck, func(_ context.Context, raw json.RawMessage) (any, error) {
+		var a priv.DocSignAckArgs
+		_ = json.Unmarshal(raw, &a)
+		mu.Lock()
+		acked = append(acked, a.Fingerprints...)
+		mu.Unlock()
+		return struct{}{}, nil
+	})
+	sock := filepath.Join(t.TempDir(), "priv.sock")
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: sock, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = ps.Serve(ctx, ln) }()
+	s := New(Config{DB: db, Priv: priv.NewClient(sock), Insecure: true})
+	if _, err := db.ExecContext(ctx, fmt.Sprintf(`CREATE TRIGGER no_audit BEFORE INSERT ON audit_log WHEN NEW.target = '%064x' BEGIN SELECT RAISE(FAIL, 'disk full'); END`, 4)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.docsignState(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(acked) != 4 {
+		t.Fatalf("acknowledged %d (%v), want the 4 audited before the failure", len(acked), acked)
+	}
+}

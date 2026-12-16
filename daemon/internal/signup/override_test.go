@@ -61,3 +61,28 @@ func TestAdminOverrideBeatsProvisioning(t *testing.T) {
 		t.Fatal("AdminOverride without the table")
 	}
 }
+
+// An administrator's change right after the account is made (before the
+// request records it): the hash is cleared anyway, so the job neither
+// turns the account off over the administrator's choice nor records a
+// claim.
+func TestAdminOverrideRightAfterCreate(t *testing.T) {
+	s, _ := newStore(t)
+	ctx := context.Background()
+	dir := &fakeDir{accounts: map[string]*DomainAccount{}, pw: map[string]string{}, groups: map[string][]string{}}
+	r, _ := s.Create(ctx, newReq("olga", "a"))
+	if _, err := s.Approve(ctx, r.ID, Decision{Username: "olga", Source: SourceDomain, Principal: `HOME\olga`, By: "cade"}); err != nil {
+		t.Fatal(err)
+	}
+	dir.onCreate = func(u string) {
+		if ended, err := s.AdminOverride(ctx, u); err != nil || !ended {
+			t.Errorf("override = %t %v", ended, err)
+		}
+	}
+	p := &Provisioner{Store: s, Users: &auth.Users{DB: s.DB}, Domain: dir, RandomPassword: func() string { return "Rand0m-Very-Long-Password!" },
+		ClaimLock: func(string) func() { return func() {} }}
+	_, _ = p.Run(ctx, r.ID)
+	if s.HasClaim(ctx, "olga") || dir.setEnabled != 0 {
+		t.Fatalf("claim %t, turned on/off %d times after the administrator's change", s.HasClaim(ctx, "olga"), dir.setEnabled)
+	}
+}

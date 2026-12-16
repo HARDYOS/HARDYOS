@@ -130,3 +130,65 @@ func TestSignupFailedChangeSaysClaimEnded(t *testing.T) {
 		t.Fatalf("second failed change = %d %v", code, out)
 	}
 }
+
+// The first factor's turn-on doesn't depend on the request: a tab closed
+// meanwhile (a cancelled context) still turns the account on, audits it
+// and ends the claim.
+func TestSignupFactorConfirmedOutlivesTheRequest(t *testing.T) {
+	e := newSignupEnv(t, true)
+	e.settings(t, true, false)
+	e.approveDomain(t, "pia")
+	if code := e.client(t).do("POST", "/api/v1/auth/login", map[string]string{"username": "pia", "password": signupPW}, nil); code != 202 {
+		t.Fatalf("first sign-in = %d", code)
+	}
+	u, err := e.server.users.GetByName(context.Background(), `HOME\pia`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	e.server.signupFactorConfirmed(ctx, u.ID)
+	e.dc.mu.Lock()
+	on := e.dc.accounts["pia"].Enabled
+	e.dc.mu.Unlock()
+	if !on || e.server.signup.store.HasClaim(context.Background(), "pia") {
+		t.Fatalf("on %t, claim %t", on, e.server.signup.store.HasClaim(context.Background(), "pia"))
+	}
+	audited := false
+	for _, x := range e.auditActions(t, "signup.enable") {
+		if x["target"] == "pia" && x["outcome"] == "success" {
+			audited = true
+		}
+	}
+	if !audited {
+		t.Fatal("turn-on not audited")
+	}
+}
+
+// A claim never signs in an account that is on in the domain: the claim
+// ends and Kerberos decides, so a later disable in the directory counts.
+func TestSignupClaimNotForAnAccountThatIsOn(t *testing.T) {
+	e := newSignupEnv(t, true)
+	e.settings(t, true, false)
+	e.approveDomain(t, "rosa")
+	if code := e.client(t).do("POST", "/api/v1/auth/login", map[string]string{"username": "rosa", "password": signupPW}, nil); code != 202 {
+		t.Fatalf("first sign-in = %d", code)
+	}
+	// Turned on outside HardlineOS (samba-tool), the claim still there.
+	e.dc.mu.Lock()
+	e.dc.accounts["rosa"].Enabled = true
+	e.dc.mu.Unlock()
+	if code := e.client(t).do("POST", "/api/v1/auth/login", map[string]string{"username": "rosa", "password": signupPW}, nil); code != 202 {
+		t.Fatalf("sign-in through Kerberos = %d", code)
+	}
+	if e.server.signup.store.HasClaim(context.Background(), "rosa") {
+		t.Fatal("the claim outlived the account being on")
+	}
+	// Turned off in the directory: no way in on the old claim.
+	e.dc.mu.Lock()
+	e.dc.accounts["rosa"].Enabled = false
+	e.dc.mu.Unlock()
+	if code := e.client(t).do("POST", "/api/v1/auth/login", map[string]string{"username": "rosa", "password": signupPW}, nil); code != 401 && code != 403 {
+		t.Fatalf("sign-in of a disabled account = %d", code)
+	}
+}

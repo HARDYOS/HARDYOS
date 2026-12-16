@@ -119,15 +119,17 @@ func (s *Store) EndClaim(ctx context.Context, account string) (bool, error) {
 
 // AdminOverride ends a waiting claim on account because an administrator
 // changed the account in Domain › Users (password, on/off, delete): an
-// approved request whose domain account is made but not yet claimed
-// forgets its password hash first, so a set-up job running at the same
+// approved domain request under that name that hasn't handed its password
+// hash on yet forgets it first (also one whose account was just made but
+// not recorded yet; a request whose account wasn't made then fails its
+// account step clearly), so a set-up job running at the same
 // time can't record a claim after the administrator's choice
 // (claimDomain does nothing without the hash), then the claim goes.
 // ended reports whether either was there.
 func (s *Store) AdminOverride(ctx context.Context, account string) (ended bool, err error) {
 	acct := strings.ToLower(strings.TrimSpace(account))
 	res, err := s.DB.ExecContext(ctx, `UPDATE signup_requests SET password_hash = '', updated_at = ?
-		WHERE state = 'approved' AND account_source = 'domain' AND account_ref != '' AND password_hash != '' AND lower(final_username) = ?`,
+		WHERE state = 'approved' AND account_source = 'domain' AND password_hash != '' AND lower(final_username) = ?`,
 		store.Now(), acct)
 	if err != nil {
 		return false, err
