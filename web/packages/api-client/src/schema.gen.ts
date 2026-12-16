@@ -7072,6 +7072,200 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/pdf/reauth": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm it's you before signing PDFs (password, or an authenticator or recovery code)
+         * @description Lets this desktop session's person sign for 5 minutes (decision 597).
+         *     With an authenticator app a code is required (401 `code_required`
+         *     for a password alone). Wrong passwords count toward the account's
+         *     re-auth limit, codes toward the two-factor limits, and from outside
+         *     both also toward the public buckets. Audited (`pdf.reauth`).
+         */
+        post: operations["pdfReauth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pdf/signatures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your saved signatures (only ever yours) */
+        get: operations["listPdfSignatures"];
+        put?: never;
+        /** Save a signature (a PNG up to 512 KB and 2000×2000; at most 20 each) */
+        post: operations["addPdfSignature"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pdf/signatures/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of your saved signatures, as a PNG */
+        get: operations["getPdfSignatureImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pdf/signatures/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove one of your saved signatures */
+        delete: operations["deletePdfSignature"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pdf/sign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign a PDF you can read with your server certificate, with an optional visible stamp
+         * @description Needs a re-authentication within the last 5 minutes (`/pdf/reauth`;
+         *     401 `reauth_required` otherwise). The visible stamp (your saved
+         *     signature or an image, with who signed, when and on which server)
+         *     and the detached PKCS#7 signature are made in one incremental
+         *     update, so the stamp is covered. The PDF is parsed in a short-lived
+         *     worker process with memory, CPU and time limits (429 `busy` when too
+         *     many run). hardyd-priv signs with your key,
+         *     which never leaves it (decision 596). Saved as a new file beside the
+         *     original ("name (signed).pdf") unless `saveAs` is `overwrite`, which
+         *     needs write access (snapshots keep the old copy). PDFs up to 64 MB.
+         *     Audited with the file's SHA-256 before and after.
+         */
+        post: operations["signPdf"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pdf/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check a PDF's signatures against this server's document signing CA */
+        get: operations["verifyPdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pdf/certificate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your document signing certificate (made when you first sign) and the server's CA */
+        get: operations["myPdfCertificate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pdf/certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Everyone's document signing certificates (admin) */
+        get: operations["listPdfCertificates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pdf/certificates/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke an account's signing certificate (admin; username typed to confirm)
+         * @description A job (audited): the key is deleted; files it signed show the revocation. The next signing issues a new certificate. Works for a deleted account's certificates too (the confirmation is their username).
+         */
+        post: operations["revokePdfCertificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pdf/certificates/{id}/reissue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke an account's signing certificate and issue a new one now (admin; username typed to confirm) */
+        post: operations["reissuePdfCertificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -12650,6 +12844,151 @@ export interface components {
             state: string;
             /** @description a cluster app (it opens wherever it runs) */
             cluster: boolean;
+        };
+        PdfReauthRequest: {
+            password?: string;
+            /** @description an authenticator or recovery code (two-factor sign-in on) */
+            code?: string;
+        };
+        PdfReauthResult: {
+            /** Format: date-time */
+            until: string;
+        };
+        PdfSavedSignature: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @enum {string} */
+            kind: "drawn" | "typed" | "image";
+            width: number;
+            height: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        PdfSavedSignatureList: {
+            signatures: components["schemas"]["PdfSavedSignature"][];
+        };
+        PdfSignatureAddRequest: {
+            name: string;
+            /** @enum {string} */
+            kind: "drawn" | "typed" | "image";
+            /** @description PNG, base64 (a data: URL prefix is allowed) */
+            image: string;
+        };
+        /** @description In PDF points on a 1-based page, origin bottom left */
+        PdfPlacement: {
+            page: number;
+            x: number;
+            y: number;
+            width: number;
+            height: number;
+        };
+        PdfSignRequest: {
+            share: string;
+            path: string;
+            placement?: components["schemas"]["PdfPlacement"];
+            /**
+             * Format: int64
+             * @description one of your saved signatures
+             */
+            signatureId?: number;
+            /** @description a PNG (base64) for this signing only */
+            image?: string;
+            reason?: string;
+            location?: string;
+            /**
+             * @description new (default): beside the original
+             * @enum {string}
+             */
+            saveAs?: "new" | "overwrite";
+            /** @description the new file's name (saveAs new), a single name ending in .pdf */
+            name?: string;
+        };
+        PdfSignResult: {
+            share: string;
+            path: string;
+            entry?: components["schemas"]["FileEntry"];
+            sha256: string;
+            serial: string;
+            /** Format: date-time */
+            signedAt: string;
+        };
+        PdfSignatureInfo: {
+            /** @description the name the certificate claims (chosen by whoever made it unless trust is this_server or revoked) */
+            name: string;
+            username?: string;
+            server?: string;
+            issuer: string;
+            serial: string;
+            /** Format: date-time */
+            signedAt?: string;
+            reason?: string;
+            location?: string;
+            /** @description the signature matches the bytes it covers */
+            intact: boolean;
+            /** @description it covers the file to its end */
+            wholeFile: boolean;
+            /**
+             * @description revoked: this server's certificate, revoked since (whatever time the signature claims; there's no CRL or OCSP)
+             * @enum {string}
+             */
+            trust: "this_server" | "revoked" | "other" | "invalid";
+            /** Format: date-time */
+            revokedAt?: string;
+            problem?: string;
+            /**
+             * Format: int64
+             * @description how much of the file it covers (the end of its byte range)
+             */
+            coveredBytes?: number;
+        };
+        PdfVerification: {
+            signed: boolean;
+            /** @description oldest first */
+            signatures: components["schemas"]["PdfSignatureInfo"][];
+            /** @description the newest signature is intact and covers the whole file */
+            unchanged: boolean;
+            /** @description every signature is intact and this server's (not revoked), and the newest covers the whole file: the only case shown as fully valid */
+            trusted: boolean;
+            server: string;
+        };
+        PdfCertificate: {
+            /** Format: int64 */
+            userId: number;
+            username: string;
+            displayName: string;
+            serial: string;
+            /** Format: date-time */
+            notBefore: string;
+            /** Format: date-time */
+            notAfter: string;
+            /** Format: date-time */
+            revokedAt?: string;
+            revokedBy?: string;
+            /** @enum {string} */
+            state: "active" | "revoked" | "expired" | "replaced";
+        };
+        PdfCA: {
+            subject: string;
+            sha256: string;
+            /** Format: date-time */
+            notAfter: string;
+            /** @description PEM */
+            certificate: string;
+        };
+        PdfMyCertificate: {
+            certificate?: components["schemas"]["PdfCertificate"];
+            ca?: components["schemas"]["PdfCA"];
+        };
+        PdfCertificateList: {
+            ca?: components["schemas"]["PdfCA"];
+            /** @description CA certificates from before a restore whose signatures still count as this server's */
+            previousCas?: number;
+            certificates: components["schemas"]["PdfCertificate"][];
+        };
+        PdfCertConfirm: {
+            /** @description the account's username */
+            confirm: string;
         };
     };
     responses: {
@@ -23726,6 +24065,277 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    pdfReauth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PdfReauthRequest"];
+            };
+        };
+        responses: {
+            /** @description Signing allowed until */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfReauthResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["Invalid"];
+        };
+    };
+    listPdfSignatures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Saved signatures */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfSavedSignatureList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    addPdfSignature: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PdfSignatureAddRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfSavedSignature"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getPdfSignatureImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deletePdfSignature: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    signPdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PdfSignRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfSignResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["Invalid"];
+            422: components["responses"]["Failed"];
+            429: components["responses"]["Invalid"];
+        };
+    };
+    verifyPdf: {
+        parameters: {
+            query: {
+                share: string;
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the signatures say */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfVerification"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["Invalid"];
+            422: components["responses"]["Failed"];
+            429: components["responses"]["Invalid"];
+        };
+    };
+    myPdfCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Your certificate, if you have one */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfMyCertificate"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    listPdfCertificates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The newest certificate of each person */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfCertificateList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    revokePdfCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the account's id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PdfCertConfirm"];
+            };
+        };
+        responses: {
+            202: components["responses"]["JobAccepted"];
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    reissuePdfCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description the account's id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PdfCertConfirm"];
+            };
+        };
+        responses: {
+            202: components["responses"]["JobAccepted"];
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
 }

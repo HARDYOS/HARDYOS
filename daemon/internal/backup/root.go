@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/hardyos/hardyos/daemon/internal/rootfile"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/hardyos/hardyos/daemon/internal/network"
+	"github.com/hardyos/hardyos/daemon/internal/rootfile"
 	"github.com/hardyos/hardyos/daemon/internal/sysexec"
 )
 
@@ -104,6 +104,23 @@ func (r *Root) Collect(ctx context.Context, secrets bool) ([]File, error) {
 		}
 	}
 	if secrets {
+		srcs := make([]string, 0, len(docSignBackup))
+		for src := range docSignBackup {
+			srcs = append(srcs, src)
+		}
+		sort.Strings(srcs)
+		for _, src := range srcs {
+			// Read through rootfile: root's own folder, no links followed.
+			b, err := rootfile.ReadFileInRootDir(r.p(src))
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			dst := docSignBackup[src]
+			out = append(out, File{Path: dst, Mode: 0o600, Data: b, Secret: IsSecret(dst)})
+		}
 		for _, glob := range []string{"var/lib/hardyos/keys/*.key", "etc/ssh/ssh_host_*"} {
 			matches, _ := filepath.Glob(r.p(glob))
 			sort.Strings(matches)
@@ -502,7 +519,17 @@ func (r *Root) ApplyPending(ctx context.Context) *Result {
 		if fi != nil {
 			mode = fi.Mode().Perm()
 		}
-		if err := writeAtomic(r.p(rel), b, mode); err != nil {
+		write := writeAtomic
+		if strings.HasPrefix(rel, DocSignDir+"/") {
+			// Root's own 0700 folders, as the authority makes them.
+			write = func(path string, b []byte, _ os.FileMode) error {
+				if err := rootfile.EnsureRootDir(r.p(DocSignDir), 0o700); err != nil {
+					return err
+				}
+				return rootfile.WriteInRootDir(path, b, 0o600, 0o700)
+			}
+		}
+		if err := write(r.p(rel), b, mode); err != nil {
 			res.Notes = append(res.Notes, fmt.Sprintf("%s: %v", rel, err))
 			return nil
 		}
