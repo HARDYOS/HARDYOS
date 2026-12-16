@@ -7,12 +7,49 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 VERSION=${VERSION:-$("$ROOT/scripts/version.sh")}
-IMAGE=${IMAGE:-debian:trixie}
+# The build image: debian:trixie from Docker Hub by default. Docker Hub
+# sometimes refuses anonymous pulls for a while; the default is then
+# retried with backoff and, failing that, taken from the official images'
+# public mirror on Amazon ECR (the same Docker official image). An IMAGE
+# given explicitly is only retried, never replaced.
+DEFAULT_IMAGE=debian:trixie
+MIRROR_IMAGE=public.ecr.aws/docker/library/debian:trixie
+IMAGE=${IMAGE:-$DEFAULT_IMAGE}
 
 if ! command -v docker >/dev/null; then
   echo "Docker is required. In WSL2, install Docker Desktop with WSL integration or Docker Engine." >&2
   exit 1
 fi
+
+# pull_image IMAGE: pulls it (or finds it locally), trying a few times.
+pull_image() {
+  local img=$1 delay=5 i
+  if docker image inspect "$img" >/dev/null 2>&1; then
+    return 0
+  fi
+  for i in 1 2 3 4; do
+    if docker pull -q "$img" >/dev/null; then
+      return 0
+    fi
+    if [ "$i" -lt 4 ]; then
+      echo "Pulling $img failed (attempt $i); trying again in ${delay}s..." >&2
+      sleep "$delay"
+      delay=$((delay * 2))
+    fi
+  done
+  return 1
+}
+
+if ! pull_image "$IMAGE"; then
+  if [ "$IMAGE" = "$DEFAULT_IMAGE" ] && pull_image "$MIRROR_IMAGE"; then
+    echo "Docker Hub refused $DEFAULT_IMAGE; using the same official image from $MIRROR_IMAGE." >&2
+    IMAGE=$MIRROR_IMAGE
+  else
+    echo "Couldn't pull the build image $IMAGE." >&2
+    exit 1
+  fi
+fi
+echo "Build image: $IMAGE ($(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE" 2>/dev/null || echo 'local'))"
 
 mkdir -p "$ROOT/dist"
 echo "Building HardlineOS $VERSION ISO in $IMAGE (this takes 15-40 minutes)..."

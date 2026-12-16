@@ -824,7 +824,9 @@ func TestSignupClaimBoundToAccount(t *testing.T) {
 	if !e.server.signup.store.HasClaim(context.Background(), "piaa") {
 		t.Fatal("no claim")
 	}
-	e.server.dropSignupClaim(context.Background(), "PIAA")
+	if code := e.admin.do("POST", "/api/v1/domain/users/PIAA/password", map[string]any{"password": "An0ther-Passw0rd!"}, nil); code != 200 {
+		t.Fatalf("admin reset = %d", code)
+	}
 	if e.server.signup.store.HasClaim(context.Background(), "piaa") {
 		t.Fatal("claim kept after an administrator's reset")
 	}

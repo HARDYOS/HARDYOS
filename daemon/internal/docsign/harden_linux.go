@@ -12,7 +12,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// hardenSelf drops every capability (hardyd keeps CAP_NET_BIND_SERVICE for
+// hardenSelf drops every capability (effective, permitted, inheritable and
+// ambient; the bounding set stays, moot under no_new_privs. hardyd keeps CAP_NET_BIND_SERVICE for
 // its ports; the worker needs none) and the right to gain privileges, on
 // every thread, and checks the result: it fails closed. The single-thread
 // fallback is taken only where the runtime can't reach all threads
