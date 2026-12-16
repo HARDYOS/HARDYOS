@@ -429,11 +429,17 @@ func (s *Server) handleDomainUserPassword(w http.ResponseWriter, r *http.Request
 		return
 	}
 	name := r.PathValue("username")
+	// An administrator's password wins over a waiting account request's
+	// (decision 591): the claim ends first, under its lock.
+	unlock, ok := s.endSignupClaimFirst(w, r, u, "domain.user.password", name)
+	if !ok {
+		return
+	}
+	defer unlock()
 	var out domain.User
 	if s.domainCall(w, r, u, priv.OpDomainUserPassword, "domain.user.password", name,
 		domain.PasswordReset{Username: name, Password: req.Password, MustChangePassword: req.MustChangePassword}, &out, http.StatusOK) {
-		// An administrator's password wins over a waiting account
-		// request's (decision 591), once it is set.
+		// A claim recorded while the change ran ends too.
 		s.dropSignupClaim(r.Context(), name)
 	}
 }
@@ -448,6 +454,13 @@ func (s *Server) handleDomainUserEnable(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	name := r.PathValue("username")
+	// The administrator's on or off wins (decision 593): the claim ends
+	// before the change, so a first second factor can't turn it back on.
+	unlock, ok := s.endSignupClaimFirst(w, r, u, "domain.user.enabled", name)
+	if !ok {
+		return
+	}
+	defer unlock()
 	var out domain.User
 	if s.domainCall(w, r, u, priv.OpDomainUserEnable, "domain.user.enabled", name,
 		priv.DomainUserEnableArgs{Username: name, Enabled: req.Enabled}, &out, http.StatusOK) {
@@ -457,6 +470,11 @@ func (s *Server) handleDomainUserEnable(w http.ResponseWriter, r *http.Request, 
 
 func (s *Server) handleDomainUserDelete(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	name := r.PathValue("username")
+	unlock, ok := s.endSignupClaimFirst(w, r, u, "domain.user.delete", name)
+	if !ok {
+		return
+	}
+	defer unlock()
 	if s.domainCall(w, r, u, priv.OpDomainUserDelete, "domain.user.delete", name, priv.DomainUserRef{Username: name}, nil, 0) {
 		s.dropSignupClaim(r.Context(), name)
 	}

@@ -58,6 +58,12 @@ If you set the account's password in Domain › Users before they first sign
 in, or someone changes it elsewhere, the password they asked for no longer
 works; turn the account on yourself and give them the new password.
 
+To stop an approved account before its first sign-in, delete it or turn it
+off in Domain › Users; turning it off with samba-tool has no effect at that
+point. (The account is already off, so Domain › Users shows **Keep off** for
+it.) Setting its password, turning it on or off, or deleting it there ends
+the waiting request before the change is made.
+
 If a step fails (for example the mail server was busy), the request shows
 which and why. **Run again** finishes what's left; nothing done is done
 twice. If the username was taken in the meantime, run it again with

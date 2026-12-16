@@ -103,6 +103,15 @@ func signupIntegration(t *testing.T, m *Manager, c *Config) {
 	if _, err := m.ResetPassword(ctx, PasswordReset{Username: claim.Account, Password: pw, ObjectGUID: claim.GUID}); err != nil {
 		t.Fatal(err)
 	}
+	// Turning on is bound the same way: another GUID is refused and the
+	// account stays off (the helper's write is filtered by the DN and the
+	// objectGUID, in one transaction with the check).
+	if _, err := m.SetUserEnabledGUID(ctx, claim.Account, true, "00000000-0000-0000-0000-000000000001"); err == nil {
+		t.Fatal("turned on a name held by another object")
+	}
+	if g2, err := m.UserGroups(ctx, claim.Account); err != nil || g2.Enabled {
+		t.Fatalf("after a refused turn-on: %+v %v", g2, err)
+	}
 	if _, err := m.SetUserEnabledGUID(ctx, claim.Account, true, claim.GUID); err != nil {
 		t.Fatal(err)
 	}

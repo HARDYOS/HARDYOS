@@ -36,7 +36,8 @@ export function DomainUsers() {
   const [deleting, setDeleting] = useState<DomainUser | null>(null);
   const [showBuiltin, setShowBuiltin] = useState(false);
   const toggle = useMutation({
-    mutationFn: (u: DomainUser) => unwrap(api.PUT("/domain/users/{username}/enabled", { params: { path: { username: u.username } }, body: { enabled: !u.enabled } })),
+    mutationFn: ({ u, enabled }: { u: DomainUser; enabled: boolean }) =>
+      unwrap(api.PUT("/domain/users/{username}/enabled", { params: { path: { username: u.username } }, body: { enabled } })),
     onSuccess: (u) => {
       refresh();
       toast("success", u.enabled ? `${u.username} can sign in again` : `${u.username} is turned off`);
@@ -133,7 +134,8 @@ export function DomainUsers() {
       {editing && (
         <EditUserDialog
           user={editing}
-          onToggle={() => toggle.mutate(editing)}
+          onToggle={() => toggle.mutate({ u: editing, enabled: !editing.enabled })}
+          onKeepOff={() => toggle.mutate({ u: editing, enabled: false })}
           toggleBusy={toggle.isPending}
           onClose={() => setEditing(null)}
         />
@@ -246,7 +248,19 @@ function NewUserDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function EditUserDialog({ user, onToggle, toggleBusy, onClose }: { user: DomainUser; onToggle: () => void; toggleBusy: boolean; onClose: () => void }) {
+function EditUserDialog({
+  user,
+  onToggle,
+  onKeepOff,
+  toggleBusy,
+  onClose,
+}: {
+  user: DomainUser;
+  onToggle: () => void;
+  onKeepOff: () => void;
+  toggleBusy: boolean;
+  onClose: () => void;
+}) {
   const refresh = useRefreshDirectory();
   const groups = useDomainGroups();
   const [givenName, setGivenName] = useState(user.givenName);
@@ -304,10 +318,24 @@ function EditUserDialog({ user, onToggle, toggleBusy, onClose }: { user: DomainU
             <span className="small muted">
               {user.enabled ? "Turned-off accounts keep everything but can't sign in." : "This account is turned off and can't sign in."}
             </span>
-            <Button size="sm" onClick={onToggle} busy={toggleBusy}>
-              {user.enabled ? "Turn off" : "Turn on"}
-            </Button>
+            <div className="row" style={{ gap: 8 }}>
+              {!user.enabled && (
+                <Button size="sm" onClick={onKeepOff} busy={toggleBusy}>
+                  Keep off
+                </Button>
+              )}
+              <Button size="sm" onClick={onToggle} busy={toggleBusy}>
+                {user.enabled ? "Turn off" : "Turn on"}
+              </Button>
+            </div>
           </div>
+        )}
+        {user.username !== "Administrator" && !user.enabled && (
+          <p className="small muted" style={{ margin: 0 }}>
+            An approved account request's account stays off until its first sign-in sets up two-factor sign-in, which turns it on. To stop an
+            approved account before its first sign-in, delete it or turn it off in Domain › Users (Keep off); turning it off with samba-tool has
+            no effect at that point.
+          </p>
         )}
         {save.error && <Alert tone="bad">{errorMessage(save.error)}</Alert>}
       </div>
