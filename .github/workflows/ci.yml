@@ -368,6 +368,44 @@ jobs:
       - name: make a streaming disc with xorriso
         run: HARDYOS_XORRISO_TEST=1 "$RUNNER_TEMP/vms.test" -test.run TestStreamingDiscXorriso -test.v
 
+  s3:
+    name: S3 storage (RustFS)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache: false
+      - name: install ZFS
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zfsutils-linux unzip
+          sudo modprobe zfs
+          sudo zfs version
+      - name: RustFS (the version HardlineOS ships, checked against its pinned SHA-256)
+        run: sudo scripts/install-rustfs.sh /usr/lib/hardyos/rustfs
+      - name: RustFS's account and sandboxed unit, as packaged
+        run: |
+          sudo addgroup --system hardyos-s3
+          sudo adduser --system --ingroup hardyos-s3 --home /nonexistent --no-create-home --shell /usr/sbin/nologin hardyos-s3
+          sudo install -m 0644 packaging/systemd/hardyos-rustfs.service /etc/systemd/system/hardyos-rustfs.service
+          sudo systemctl daemon-reload
+      - name: a pool on a file-backed vdev
+        run: |
+          truncate -s 3G "$RUNNER_TEMP/s3-vdev"
+          sudo zpool create -m /mnt/s3ci s3ci "$RUNNER_TEMP/s3-vdev"
+      - name: aws CLI
+        run: aws --version
+      - name: build test binary
+        working-directory: daemon
+        run: go test -c -o "$RUNNER_TEMP/s3manage.test" ./internal/s3/manage
+      - name: users, buckets, keys, cross-user denial, sharing, revocation, presigned links, quotas, restore of the whole dataset
+        run: sudo env HARDYOS_S3_INTEGRATION=zfs HARDYOS_S3_POOL=s3ci PATH="$PATH" "$RUNNER_TEMP/s3manage.test" -test.run TestRustFSIntegration -test.v -test.timeout 20m
+      - name: RustFS's log
+        if: failure()
+        run: sudo journalctl -u hardyos-rustfs.service --no-pager | tail -200
+
   vms:
     name: Virtual machines (KVM)
     runs-on: ubuntu-24.04

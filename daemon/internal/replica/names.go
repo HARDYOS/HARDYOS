@@ -27,13 +27,19 @@ const (
 	// KindMail is the mail server's dataset <pool>/mail (decision 460);
 	// its one item id is MailItem.
 	KindMail = "mail"
+	// KindS3 is S3 storage's dataset <pool>/s3 (decision 587); its one
+	// item id is S3Item.
+	KindS3 = "s3"
 )
 
 // MailItem is the mail item's id.
 const MailItem = "mail"
 
+// S3Item is the S3 item's id.
+const S3Item = "s3"
+
 // Kinds lists the item kinds in a fixed order.
-var Kinds = []string{KindShare, KindApp, KindVM, KindMail}
+var Kinds = []string{KindShare, KindApp, KindVM, KindMail, KindS3}
 
 // SnapPrefix starts every replication snapshot's label:
 // hardyos-repl-<task>-<YYYYMMDD>T<HHMMSS>Z (UTC). Only labels that parse
@@ -89,10 +95,10 @@ func ValidSource(id string) error {
 // ValidKind checks an item kind.
 func ValidKind(k string) error {
 	switch k {
-	case KindShare, KindApp, KindVM, KindMail:
+	case KindShare, KindApp, KindVM, KindMail, KindS3:
 		return nil
 	}
-	return invalid("kind %q: share, app, vm or mail", k)
+	return invalid("kind %q: share, app, vm, mail or s3", k)
 }
 
 // ValidItem checks an item id (a shared folder, app or VM id; each
@@ -187,6 +193,9 @@ func (t Target) Validate() error {
 	if t.Kind == KindMail && (t.Item != MailItem || t.Child != "") {
 		return invalid("the mail item is %s, one dataset", MailItem)
 	}
+	if t.Kind == KindS3 && (t.Item != S3Item || t.Child != "") {
+		return invalid("the S3 item is %s, one dataset", S3Item)
+	}
 	return zfs.ValidDatasetName(t.Dataset())
 }
 
@@ -242,6 +251,9 @@ func (i Item) Validate() error {
 	}
 	if i.Kind == KindMail && i.ID != MailItem {
 		return invalid("the mail item's id is %s", MailItem)
+	}
+	if i.Kind == KindS3 && i.ID != S3Item {
+		return invalid("the S3 item's id is %s", S3Item)
 	}
 	return ValidItem(i.ID)
 }

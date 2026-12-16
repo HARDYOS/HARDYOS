@@ -462,6 +462,9 @@ func (s *Service) restore(jc *jobs.Context, a RestoreParams) (any, error) {
 		if a.Kind == replica.KindMail {
 			msg = "the mail was restored (" + a.Mail.Scope + ")"
 		}
+		if a.Kind == replica.KindS3 {
+			msg = "S3 storage was put back; the previous one is kept as " + res.Dataset
+		}
 		if len(res.Notes) > 0 {
 			msg += ". Changed: " + strings.Join(res.Notes, "; ")
 			jc.Progress(100, "Restored. Changed: "+strings.Join(res.Notes, "; "))
@@ -503,6 +506,14 @@ func (s *Service) restoreItem(jc *jobs.Context, p *peer, tgt *Target, a RestoreP
 		a.NewID, a.Pool, a.Name = "m"+newID(6), "", ""
 	} else if a.Mail != nil {
 		return nil, errors.New("only the mail item restores a mailbox, domain or calendars")
+	}
+	if a.Kind == replica.KindS3 {
+		// The copy comes back under a new id and becomes S3 storage's
+		// dataset; the current one is kept aside (decision 587).
+		if a.Confirm != "s3" {
+			return nil, errors.New("type s3 to confirm replacing all of S3 storage")
+		}
+		a.NewID, a.Pool, a.Name = "s"+newID(6), "", ""
 	}
 	jc.Progress(3, "Looking at the replica on "+tgt.Name)
 	kids, err := p.children(jc, a.Kind, a.ID, a.Snapshot)

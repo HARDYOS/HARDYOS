@@ -530,6 +530,23 @@ func (s *SignIn) Refresh(ctx context.Context, u *User) (*User, error) {
 	return s.unverified(ctx, u), nil
 }
 
+// CheckNow asks the directory about a domain account straight away (not
+// through GroupRefreshInterval's cache; S3 storage's access keys work
+// without a session, security review of #63, H1). confirmed: the directory
+// answered that the account is usable. ErrAccountGone: it answered that it
+// isn't. Neither: it couldn't be asked (unreachable, or asked a moment
+// ago). Local accounts are confirmed.
+func (s *SignIn) CheckNow(ctx context.Context, u *User) (confirmed bool, err error) {
+	if u.Source != SourceDomain {
+		return true, nil
+	}
+	_, asked, err := s.refresh(ctx, u)
+	if err != nil {
+		return false, err
+	}
+	return asked, nil
+}
+
 // refresh asks the domain about u. asked is false when the domain couldn't
 // be asked (or another request is asking, or it's too soon to ask again).
 func (s *SignIn) refresh(ctx context.Context, u *User) (nu *User, asked bool, err error) {
@@ -571,11 +588,19 @@ func (s *SignIn) refresh(ctx context.Context, u *User) (nu *User, asked bool, er
 	if err := s.checkDirectory(ctx, u, a, false); errors.Is(err, ErrAccountGone) {
 		return nil, true, err
 	} else if err != nil {
+		// The identity couldn't be checked (a purge that failed, a database
+		// error): nothing is confirmed and nothing is written; asked again
+		// a minute later (fail closed; S3 storage's CheckNow relies on it).
+		st.nextTry = time.Now().Add(refreshRetry)
 		s.log().Warn("domain groups refresh: checking the account's identity", "user", u.Username, "err", err)
+		return u, false, nil
 	}
 	nu, err = s.Users.UpsertDomain(ctx, domainUpdate(info, a))
 	if err != nil {
-		return nil, true, err
+		// Not confirmed: the record couldn't be brought up to date.
+		st.nextTry = time.Now().Add(refreshRetry)
+		s.log().Warn("domain groups refresh: saving the account", "user", u.Username, "err", err)
+		return u, false, nil
 	}
 	s.refreshing.Delete(u.ID)
 	return nu, true, nil

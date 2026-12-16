@@ -45,7 +45,17 @@ type Restorer interface {
 	// MailRestore puts what args (mail.RestoreArgs) says into the mail
 	// server from dir, the copy mounted read-only; it returns what it did.
 	MailRestore(ctx context.Context, dir string, args json.RawMessage) (result json.RawMessage, notes []string, err error)
+	// S3Pool is the pool of this server's S3 storage (a copy comes back
+	// next to it).
+	S3Pool(ctx context.Context) (string, error)
+	// S3Replace makes S3 storage's dataset from snapshot (the copy's),
+	// keeping the current one aside; it returns the kept dataset's name.
+	S3Replace(ctx context.Context, snapshot string) (string, error)
 }
+
+// S3RestoresDataset holds S3 copies while they come back:
+// <pool>/s3-restores/<id>, never mounted.
+const S3RestoresDataset = "s3-restores"
 
 // MailRestoresDataset holds mail copies while they come back:
 // <pool>/mail-restores/<id>, never mounted but in MailRestoreDir.
@@ -121,6 +131,19 @@ func (m *Manager) restoreDataset(ctx context.Context, a *RestoreArgs) (string, e
 		}
 		a.Pool = pool
 		return pool + "/" + MailRestoresDataset + "/" + a.NewID, nil
+	case KindS3:
+		pool, err := m.Restore.S3Pool(ctx)
+		if err != nil {
+			return "", err
+		}
+		if err := ValidItem(a.NewID); err != nil {
+			return "", err
+		}
+		if a.Child != "" {
+			return "", invalid("S3 storage is one dataset")
+		}
+		a.Pool = pool
+		return pool + "/" + S3RestoresDataset + "/" + a.NewID, nil
 	default:
 		pool, err := m.Restore.AppsPool(ctx)
 		if err != nil {
@@ -165,10 +188,14 @@ func (m *Manager) RestoreRecv(ctx context.Context, a RestoreArgs) (*RecvStart, *
 			// may open, never at the pool's mountpoint.
 			props = []string{"canmount=noauto", "readonly=on", "devices=off", "setuid=off", "exec=off",
 				"mountpoint=" + m.mailRestoreDir() + "/" + a.NewID}
+		case KindS3:
+			// Never mounted: it only becomes S3 storage's dataset again
+			// (RestoreFinish), with its IAM state as it was.
+			props = []string{"canmount=off", "mountpoint=none", "readonly=on", "devices=off", "setuid=off", "exec=off"}
 		}
 		if parent := top[:strings.LastIndex(top, "/")]; !m.existsDS(ctx, parent) {
 			create := []string{"create", parent}
-			if a.Kind == KindMail {
+			if a.Kind == KindMail || a.Kind == KindS3 {
 				create = []string{"create", "-o", "canmount=off", "-o", "mountpoint=none", parent}
 			}
 			if _, err := m.zfs(ctx, create...); err != nil {
@@ -303,6 +330,9 @@ func (m *Manager) RestoreFinish(ctx context.Context, a RestoreFinishArgs) (*Rest
 	if err != nil {
 		return nil, err
 	}
+	if a.Kind == KindS3 {
+		return m.finishS3(ctx, top, kids, a)
+	}
 	if a.Snapshot != "" {
 		if err := ValidSnap(a.Snapshot, ""); err != nil {
 			return nil, err
@@ -362,6 +392,31 @@ func (m *Manager) RestoreFinish(ctx context.Context, a RestoreFinishArgs) (*Rest
 	}
 	m.log().Info("replication: restored", "kind", a.Kind, "dataset", top)
 	return &RestoreFinishResult{Dataset: top, ID: id, Notes: notes}, nil
+}
+
+// finishS3 makes S3 storage's dataset again from the copy's snapshot
+// (the current one is kept aside), then removes the copy.
+func (m *Manager) finishS3(ctx context.Context, top string, kids []Child, a RestoreFinishArgs) (*RestoreFinishResult, error) {
+	if len(kids) != 1 || kids[0].Child != "" || kids[0].Type != "filesystem" {
+		return nil, invalid("the S3 copy must be one file system")
+	}
+	if err := ValidSnap(a.Snapshot, ""); err != nil {
+		return nil, err
+	}
+	snap := top + "@" + a.Snapshot
+	if _, ok := m.exists(ctx, snap); !ok {
+		return nil, fmt.Errorf("%s: %w", snap, ErrNotFound)
+	}
+	kept, err := m.Restore.S3Replace(ctx, snap)
+	if err != nil {
+		// Still marked as being restored: RestoreAbort removes it.
+		return nil, err
+	}
+	// The copy is a clone of the new dataset now: it goes.
+	if _, derr := m.zfs(ctx, "destroy", top); derr != nil {
+		m.log().Warn("replication: removing the S3 copy after restoring it", "dataset", top, "err", derr)
+	}
+	return &RestoreFinishResult{Dataset: kept, ID: S3Item, Notes: []string{"the previous S3 storage is kept as " + kept}}, nil
 }
 
 // finishMail puts the mounted mail copy into the mail server, then
@@ -469,6 +524,10 @@ func (m *Manager) Browse(ctx context.Context, a BrowseArgs) (*BrowseResult, erro
 		// DKIM and TLS keys: a mail replica is never mounted here
 		// (decision 465).
 		return nil, invalid("mail replicas can't be browsed")
+	}
+	if a.Kind == KindS3 {
+		// RustFS's IAM state (access keys' secrets) is in it (decision 587).
+		return nil, invalid("S3 replicas can't be browsed")
 	}
 	rel, err := cleanBrowsePath(a.Path)
 	if err != nil {

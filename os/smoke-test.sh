@@ -298,7 +298,7 @@ api GET /domain/users | jq -e '.users | map(select(.username=="alice" and (.grou
 if [ -n "$UPDATE" ]; then
   log "Installing $(basename "$UPDATE")"
   out=$(curl -sk -m 1800 -b "$JAR" -X POST -H 'X-HardyOS-Request: 1' -H 'Content-Type: application/octet-stream' \
-    --data-binary "@$UPDATE" "$API/system/updates/upload") || fail "upload update"
+    -T "$UPDATE" "$API/system/updates/upload") || fail "upload update"
   wait_job "$(jq -r .job.id <<<"$out")" 1800 > /dev/null
   want=$(api GET /system/updates | jq -r .pending.version) || fail "update status"
   if [ -z "$want" ] || [ "$want" = null ]; then fail "the update isn't waiting for a restart"; fi

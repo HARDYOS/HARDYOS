@@ -39,6 +39,16 @@ if ! getent passwd hardyos-restic >/dev/null; then
     --shell /usr/sbin/nologin --gecos "HardyOS cloud backups (restic)" hardyos-restic
 fi
 
+# S3 storage: RustFS runs as this user (never root) and owns only its
+# volume, <pool>/s3/data (decision 580).
+if ! getent group hardyos-s3 >/dev/null; then
+  addgroup --system hardyos-s3
+fi
+if ! getent passwd hardyos-s3 >/dev/null; then
+  adduser --system --ingroup hardyos-s3 --home /nonexistent --no-create-home \
+    --shell /usr/sbin/nologin --gecos "HardlineOS S3 storage (RustFS)" hardyos-s3
+fi
+
 # Mailboxes on disk belong to this user; Dovecot's mail processes run as
 # it (never root). Rspamd reads its Redis instance's socket.
 if ! getent group hardyos-vmail >/dev/null; then

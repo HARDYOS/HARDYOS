@@ -10,6 +10,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/apps"
 	"github.com/hardyos/hardyos/daemon/internal/mail"
 	"github.com/hardyos/hardyos/daemon/internal/replica"
+	"github.com/hardyos/hardyos/daemon/internal/s3"
 	"github.com/hardyos/hardyos/daemon/internal/shares"
 	"github.com/hardyos/hardyos/daemon/internal/vms"
 )
@@ -198,6 +199,45 @@ type ReplicationItems struct {
 	Apps   *apps.Manager
 	VMs    *vms.Manager
 	Mail   ReplicationMail // nil: mail isn't replicated
+	S3     ReplicationS3   // nil: S3 storage isn't replicated
+}
+
+// ReplicationS3 is what replication needs of S3 storage (s3.Root).
+type ReplicationS3 interface {
+	BackupSource(ctx context.Context) (dataset, pool string, err error)
+	ReplaceFrom(ctx context.Context, snapshot string) (string, error)
+}
+
+// s3Item is S3 storage's dataset when it's on here.
+func (r *ReplicationItems) s3Item(ctx context.Context) (*replica.LocalItem, error) {
+	if r.S3 == nil {
+		return nil, replica.ErrNotFound
+	}
+	ds, pool, err := r.S3.BackupSource(ctx)
+	if errors.Is(err, s3.ErrNotSetUp) {
+		return nil, fmt.Errorf("S3 storage isn't on: %w", replica.ErrNotFound)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &replica.LocalItem{Kind: replica.KindS3, ID: replica.S3Item, Name: "S3 storage", Pool: pool, Dataset: ds}, nil
+}
+
+// S3Pool implements replica.Restorer.
+func (r *ReplicationItems) S3Pool(ctx context.Context) (string, error) {
+	li, err := r.s3Item(ctx)
+	if err != nil {
+		return "", errors.New("turn S3 storage on first (Control Panel › S3 Storage), then restore into it")
+	}
+	return li.Pool, nil
+}
+
+// S3Replace implements replica.Restorer.
+func (r *ReplicationItems) S3Replace(ctx context.Context, snapshot string) (string, error) {
+	if r.S3 == nil {
+		return "", errors.New("S3 storage isn't available")
+	}
+	return r.S3.ReplaceFrom(ctx, snapshot)
 }
 
 // ReplicationMail is what replication needs of the mail server (mail.Root).
@@ -310,6 +350,9 @@ func (r *ReplicationItems) List(ctx context.Context) ([]replica.LocalItem, error
 	if li, err := r.mailItem(ctx); err == nil {
 		out = append(out, *li)
 	}
+	if li, err := r.s3Item(ctx); err == nil {
+		out = append(out, *li)
+	}
 	return out, nil
 }
 
@@ -355,6 +398,12 @@ func (r *ReplicationItems) Resolve(ctx context.Context, kind, id string) (string
 			}
 		}
 		return "", fmt.Errorf("app %s: %w", id, replica.ErrNotFound)
+	case replica.KindS3:
+		li, err := r.s3Item(ctx)
+		if err != nil || id != replica.S3Item {
+			return "", fmt.Errorf("s3: %w", replica.ErrNotFound)
+		}
+		return li.Dataset, nil
 	case replica.KindMail:
 		li, err := r.mailItem(ctx)
 		if err != nil || id != replica.MailItem {

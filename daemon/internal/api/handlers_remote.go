@@ -44,6 +44,7 @@ func remoteInputs(ctx context.Context, pc *priv.Client, db *store.DB) (publish.I
 	var in publish.Inputs
 	in.ShareLinks = activeShareLinks(ctx, db)
 	in.MailHost = mailPublishHost(ctx, db)
+	in.S3 = s3Published(ctx, db)
 	st := &netbird.ClientStatus{State: "unknown"}
 	if pc == nil {
 		return in, st, nil

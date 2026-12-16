@@ -62,6 +62,9 @@ contents:
     dst: /lib/systemd/system/hardyos-setup-code.service
   - src: ./systemd/hardyos-dc.service
     dst: /lib/systemd/system/hardyos-dc.service
+  # S3 storage (RustFS): started by hardyd-priv only (decision 580).
+  - src: ./systemd/hardyos-rustfs.service
+    dst: /lib/systemd/system/hardyos-rustfs.service
   # Cluster storage: the saved storage firewall loads at boot before the
   # NFS server (security review L1), and iSCSI disks (cluster LUNs) are
   # never probed or offered by the host (M5).

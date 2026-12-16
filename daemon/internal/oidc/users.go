@@ -227,6 +227,15 @@ func (p *Provider) purgePredecessor(ctx context.Context, q auth.TxConn, u *auth.
 		`DELETE FROM user_recovery_codes WHERE user_id = ?`,
 		`DELETE FROM user_totp_failures WHERE user_id = ?`,
 		`DELETE FROM user_totp WHERE user_id = ?`,
+		// S3 storage (decision 582, as s3/manage.PurgeSQL): the previous
+		// owner's access keys and IAM user go (hardyd's reconcile removes
+		// them from RustFS), shares made to the name go, and buckets it
+		// owned stay without an owner for an administrator to decide.
+		`DELETE FROM s3_keys WHERE user_id = ?`,
+		`DELETE FROM s3_shares WHERE kind = 'user' AND lower(principal) = 'user:' || lower((SELECT username FROM users WHERE id = ?))`,
+		`UPDATE s3_buckets SET owner_id = NULL WHERE owner_id = ?`,
+		`DELETE FROM s3_users WHERE user_id = ?`,
+		`DELETE FROM s3_suspended WHERE user_id = ?`,
 		`DELETE FROM pdf_signatures WHERE user_id = ?`,
 	} {
 		if _, err := q.ExecContext(ctx, stmt, u.ID); err != nil {
@@ -251,7 +260,7 @@ func (p *Provider) predecessorEnded(ctx context.Context, u *auth.User) {
 	delete(p.anchorOK, u.ID)
 	p.mu.Unlock()
 	p.audit(ctx, "", u, "oidc.subject.change", u.Username, audit.Success,
-		"the domain account was replaced by another with the same name; the previous one's sessions, app sign-ins and app passwords were ended, and its passkeys and second factors (authenticator app, recovery codes, setup code) were removed, as were its saved signatures, and its document signing certificates are revoked")
+		"the domain account was replaced by another with the same name; the previous one's sessions, app sign-ins, app passwords and S3 access keys were ended, its buckets were left without an owner, and its passkeys and second factors (authenticator app, recovery codes, setup code) were removed, as were its saved signatures, and its document signing certificates are revoked")
 }
 
 // anchorFresh is how long a confirmed anchor isn't looked up again.

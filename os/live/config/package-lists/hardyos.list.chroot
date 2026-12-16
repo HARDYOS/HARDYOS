@@ -6,6 +6,8 @@ ca-certificates
 curl
 # Unpacking the pinned restic release (0160-restic hook)
 bzip2
+# Unpacking the pinned RustFS release (0170-rustfs hook)
+unzip
 jq
 less
 nano

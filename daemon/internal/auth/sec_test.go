@@ -116,3 +116,45 @@ func TestAnchorAndPasswordChecksAtSignInAndRefresh(t *testing.T) {
 		t.Fatalf("SID anchor %q", got)
 	}
 }
+
+type failingAnchor struct{ err error }
+
+func (a failingAnchor) RecordedAnchor(context.Context, int64) (string, error) { return "", nil }
+func (a failingAnchor) CheckAnchor(context.Context, *User, string, bool) error {
+	return a.err
+}
+
+// CheckNow confirms only after a positive identity check (security review
+// of #63, M-1): a replaced account is gone, and an identity check that
+// failed (a purge that couldn't run, a database error) confirms nothing
+// and writes nothing.
+func TestCheckNowFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	s, f := newSignIn(t)
+	a := f.add("alice", "Al1ce-Passw0rd!")
+	a.ObjectGUID = "11111111-2222-3333-4444-555555555555"
+	u, err := s.Authenticate(ctx, `HOME\alice`, "Al1ce-Passw0rd!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.CheckNow(ctx, u); !ok || err != nil {
+		t.Fatalf("usable account: %v %v", ok, err)
+	}
+	// A purge that failed while checking the identity.
+	setGroupsCheckedAt(t, s, u.ID, time.Now().Add(-time.Hour))
+	before, _ := s.Users.Get(ctx, u.ID)
+	purge := &SignIn{Users: s.Users, Domain: f, Kerberos: f, Anchor: failingAnchor{errors.New("removing the previous owner's passkeys from the cluster: unreachable")}}
+	if ok, err := purge.CheckNow(ctx, before); ok || err != nil {
+		t.Fatalf("confirmed after a failed identity check: %v %v", ok, err)
+	}
+	after, _ := s.Users.Get(ctx, u.ID)
+	if !after.groupsCheckedAt.Equal(before.groupsCheckedAt) {
+		t.Fatal("the account was written after a failed identity check")
+	}
+	// Another directory object behind the name.
+	anch := &fakeAnchor{known: map[int64]string{u.ID: "someone-else"}}
+	repl := &SignIn{Users: s.Users, Domain: f, Kerberos: f, Anchor: anch}
+	if ok, err := repl.CheckNow(ctx, after); ok || !errors.Is(err, ErrAccountGone) {
+		t.Fatalf("replaced account: %v %v", ok, err)
+	}
+}

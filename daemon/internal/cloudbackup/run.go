@@ -204,6 +204,8 @@ func (r *Root) runBackup(ctx context.Context, tc taskCtx, repo *Repo, a BackupAr
 			err = r.backupVM(ctx, repo, it, snap, tags, &ir, &m, step)
 		case ItemSystem:
 			err = r.backupSystem(ctx, repo, a, tags(it), &ir, step)
+		case ItemS3:
+			err = r.backupS3(ctx, repo, it, snap, tags(it), &ir, step)
 		case ItemMail:
 			err = r.backupMail(ctx, repo, snap, func(extra ...string) []string { return tags(it, extra...) }, &ir, &m, step)
 		}

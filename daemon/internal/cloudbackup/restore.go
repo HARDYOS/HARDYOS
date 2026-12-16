@@ -143,6 +143,9 @@ func (r *Root) StartRestore(ctx context.Context, a RestoreArgs) (*Task, error) {
 		if strings.TrimSpace(a.Confirm) == "" {
 			return nil, problemf("type the name to confirm")
 		}
+		if it.Kind == ItemS3 && strings.TrimSpace(a.Confirm) != "s3" {
+			return nil, problemf("type s3 to confirm replacing all of S3 storage")
+		}
 		if it.Kind == ItemSystem && !strings.EqualFold(strings.TrimSpace(a.Confirm), "settings") {
 			return nil, problemf("type settings to confirm replacing this server's settings")
 		}
@@ -183,6 +186,8 @@ func (r *Root) restore(ctx context.Context, tc taskCtx, repo *Repo, snap *Snapsh
 		return r.restoreSettings(ctx, tc, repo, snap, a.MaxSchema)
 	case ItemMail:
 		return r.restoreMail(ctx, tc, repo, snap, *a.Mail)
+	case ItemS3:
+		return r.restoreS3(ctx, tc, repo, snap, a)
 	}
 	return nil, problemf("that can't be restored")
 }

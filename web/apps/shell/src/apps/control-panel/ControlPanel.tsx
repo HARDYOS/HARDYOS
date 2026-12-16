@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { initials } from "../../format";
-import { BellIcon, CalendarIcon, CpuIcon, DocumentIcon, DomainIcon, FolderIcon, GlobeIcon, GpuIcon, GridIcon, KeyIcon, LayersIcon, LockIcon, MailIcon, NetworkIcon, PhotoIcon, PowerIcon, RefreshIcon, ShareIcon, ShieldIcon, UsersIcon } from "../../icons";
+import { BellIcon, BucketIcon, CalendarIcon, CpuIcon, DocumentIcon, DomainIcon, FolderIcon, GlobeIcon, GpuIcon, GridIcon, KeyIcon, LayersIcon, LockIcon, MailIcon, NetworkIcon, PhotoIcon, PowerIcon, RefreshIcon, ShareIcon, ShieldIcon, UsersIcon } from "../../icons";
 import { type AppProps, useShell } from "../../shell";
 import { AppLayout, PageHeader, SideNav } from "../../ui";
 import { AuditLog } from "../shared";
@@ -25,6 +25,7 @@ import { SignIn } from "./SignIn";
 import { TerminalSwitch } from "./TerminalSwitch";
 import { Overview } from "./Overview";
 import { Photos } from "./Photos";
+import { S3Storage } from "./S3Storage";
 import { RemoteAccess } from "./RemoteAccess";
 import { Updates } from "./Updates";
 import { TwoFactorPolicyCard, Users } from "./Users";
@@ -45,6 +46,7 @@ export const SECTIONS = [
   { id: "netbird-standby", label: "NetBird Standby", icon: <LayersIcon size={16} /> },
   { id: "mail", label: "Mail", icon: <MailIcon size={16} /> },
   { id: "photos", label: "Photos", icon: <PhotoIcon size={16} /> },
+  { id: "s3", label: "S3 Storage", icon: <BucketIcon size={16} /> },
   { id: "time", label: "Date & Time", icon: <CalendarIcon size={16} /> },
   { id: "hardware", label: "Hardware", icon: <CpuIcon size={16} /> },
   { id: "devices", label: "Devices & GPUs", icon: <GpuIcon size={16} /> },
@@ -96,6 +98,7 @@ export default function ControlPanel({ args }: AppProps) {
       {section === "netbird-standby" && <NetBirdStandby />}
       {section === "mail" && <Mail />}
       {section === "photos" && <Photos />}
+      {section === "s3" && <S3Storage />}
       {section === "time" && <DateTime />}
       {section === "hardware" && <Hardware />}
       {section === "devices" && <DevicesView />}

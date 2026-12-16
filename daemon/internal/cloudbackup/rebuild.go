@@ -289,6 +289,11 @@ func (r *Root) rebuild(ctx context.Context, tc taskCtx, repo *Repo, a RebuildArg
 			_, ierr = r.restoreVM(ctx, sub, repo, snap, it, "", a.Pool)
 		case ItemMail:
 			ierr = r.rebuildMail(ctx, sub, repo, snap, a.Pool, res)
+		case ItemS3:
+			// S3 storage comes back after it's turned on again: Backup ›
+			// Restore puts its whole dataset back (decision 587).
+			res.Skipped = append(res.Skipped, vi.Item+": turn S3 storage on (Control Panel › S3 Storage), then restore it from Backup › Restore")
+			continue
 		}
 		var p *Problem
 		switch {

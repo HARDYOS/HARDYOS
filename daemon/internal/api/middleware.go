@@ -144,6 +144,7 @@ func (s *Server) sessionUser(r *http.Request, token string, userID int64) (*auth
 	if u.Source == auth.SourceDomain {
 		nu, err := s.signin.Refresh(ctx, u)
 		if errors.Is(err, auth.ErrAccountGone) {
+			s.s3MarkGone(ctx, u.ID)
 			s.endUserEverywhere(ctx, u.ID)
 			why := "the domain account was deleted, turned off or expired"
 			if errors.Is(err, auth.ErrAccountReplaced) {
@@ -200,6 +201,10 @@ func (s *Server) endUserEverywhere(ctx context.Context, id int64) {
 	s.proxy.endUser(id)
 	s.endOIDCUser(ctx, id)
 	s.office.dropUser(id, "the account's sessions were ended")
+	// S3 access follows the account's state (turned off, gone from the
+	// domain, replaced): bring it in step now (decision 582).
+	s.dropS3Uploads(id)
+	s.s3Sync(ctx, id)
 	// And its SFTP sessions (decision 519).
 	if s.users != nil {
 		if u, err := s.users.Get(ctx, id); err == nil {

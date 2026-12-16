@@ -314,6 +314,15 @@ export function TaskWizard({ task, targets, onClose }: { task: BackupTask | null
                     </span>
                   </label>
                 )}
+                {(sources.s3 || items.includes("s3")) && (
+                  <label className={`bk-pick__item ${items.includes("s3") ? "is-on" : ""}`}>
+                    <input type="checkbox" checked={items.includes("s3")} onChange={(e) => toggleItem("s3", e.target.checked)} />
+                    <span>
+                      S3 storage{" "}
+                      <span className="small muted">(every bucket with its objects, users and access keys, and who owns and shares each bucket)</span>
+                    </span>
+                  </label>
+                )}
               </fieldset>
             </div>
           ))}
