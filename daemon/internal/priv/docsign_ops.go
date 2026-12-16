@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"time"
 
 	"github.com/hardyos/hardyos/daemon/internal/docsign"
 )
@@ -21,7 +22,15 @@ const (
 	OpDocSignSign   = "docsign.sign"
 	OpDocSignList   = "docsign.list"
 	OpDocSignRevoke = "docsign.revoke"
+	// OpDocSignAck: hardyd audited these restored (or refused) CA
+	// fingerprints; they leave the state.
+	OpDocSignAck = "docsign.ack"
 )
+
+// DocSignAckArgs lists the fingerprints hardyd audited.
+type DocSignAckArgs struct {
+	Fingerprints []string `json:"fingerprints"`
+}
 
 // DocSignCertArgs asks for a person's current certificate; Issue makes one
 // when there's none (or it's due for renewal, or the name changed).
@@ -63,6 +72,8 @@ type DocSignRevokeArgs struct {
 	UserID int64  `json:"userId,omitempty"`
 	Serial string `json:"serial,omitempty"`
 	By     string `json:"by"`
+	// IssuedBefore: only certificates issued at or before it (with UserID).
+	IssuedBefore *time.Time `json:"issuedBefore,omitempty"`
 }
 
 // DocSignRevokeResult lists what was revoked.
@@ -94,6 +105,19 @@ func RegisterDocSign(s *Server, a *docsign.Authority) {
 	if journal == nil {
 		journal = slog.Default()
 	}
+	if a.Log == nil {
+		a.Log = journal
+	}
+	s.Handle(OpDocSignAck, func(ctx context.Context, raw json.RawMessage) (any, error) {
+		var args DocSignAckArgs
+		if err := json.Unmarshal(raw, &args); err != nil || len(args.Fingerprints) > 100 {
+			return nil, Errorf(CodeBadArgs, "bad arguments")
+		}
+		if err := a.Ack(args.Fingerprints); err != nil {
+			return nil, docsignError(err)
+		}
+		return struct{}{}, nil
+	})
 	s.Handle(OpDocSignCert, func(ctx context.Context, raw json.RawMessage) (any, error) {
 		var args DocSignCertArgs
 		if err := json.Unmarshal(raw, &args); err != nil {
@@ -131,12 +155,6 @@ func RegisterDocSign(s *Server, a *docsign.Authority) {
 		if err != nil {
 			return nil, docsignError(err)
 		}
-		for _, fp := range st.RestoredCAs {
-			journal.Warn("AUDIT document signing: earlier CA certificate restored from a backup", "sha256", fp)
-		}
-		for _, fp := range st.RejectedCAs {
-			journal.Warn("AUDIT document signing: CA certificate in a restored backup refused", "sha256 and reason", fp)
-		}
 		return st, nil
 	})
 	s.Handle(OpDocSignRevoke, func(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -144,7 +162,13 @@ func RegisterDocSign(s *Server, a *docsign.Authority) {
 		if err := json.Unmarshal(raw, &args); err != nil {
 			return nil, Errorf(CodeBadArgs, "bad arguments")
 		}
-		out, err := a.Revoke(args.UserID, args.Serial, clip(args.By, 128))
+		var out []docsign.CertInfo
+		var err error
+		if args.IssuedBefore != nil {
+			out, err = a.RevokeIssuedBefore(args.UserID, clip(args.By, 128), *args.IssuedBefore)
+		} else {
+			out, err = a.Revoke(args.UserID, args.Serial, clip(args.By, 128))
+		}
 		if err != nil {
 			return nil, docsignError(err)
 		}

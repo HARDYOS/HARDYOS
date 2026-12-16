@@ -3,23 +3,60 @@
 package docsign
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"syscall"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
 
-// hardenSelf drops what the worker could inherit: ambient capabilities,
-// gaining privileges through exec (on every thread when the runtime can,
-// else this one), and makes it the kernel's first choice when memory runs
-// out. Denying network and file access with seccomp or Landlock is a
-// follow-up: both apply per thread, and Go's other threads would stay open.
-func hardenSelf() {
-	if _, _, e := syscall.AllThreadsSyscall(syscall.SYS_PRCTL, unix.PR_CAP_AMBIENT, unix.PR_CAP_AMBIENT_CLEAR_ALL, 0); e != 0 {
-		_ = unix.Prctl(unix.PR_CAP_AMBIENT, unix.PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0)
+// hardenSelf drops every capability (hardyd keeps CAP_NET_BIND_SERVICE for
+// its ports; the worker needs none) and the right to gain privileges, on
+// every thread, and checks the result: it fails closed. The single-thread
+// fallback is taken only where the runtime can't reach all threads
+// (ENOTSUP: a cgo build, such as the race detector's); the worker locks its
+// main goroutine to the main thread for that. A failed oom_score_adj write
+// is a warning (returned separately): raising one's own score is always
+// allowed, so it only fails where /proc is unusual, and the limits above
+// still hold.
+func hardenSelf() (warning string, err error) {
+	hdr := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	var empty [2]unix.CapUserData
+	if _, _, e := syscall.AllThreadsSyscall(syscall.SYS_CAPSET, uintptr(unsafe.Pointer(&hdr)), uintptr(unsafe.Pointer(&empty[0])), 0); e != 0 {
+		if e != syscall.ENOTSUP {
+			return "", fmt.Errorf("dropping capabilities: %w", e)
+		}
+		if err := unix.Capset(&hdr, &empty[0]); err != nil {
+			return "", fmt.Errorf("dropping capabilities: %w", err)
+		}
+	}
+	if err := unix.Prctl(unix.PR_CAP_AMBIENT, unix.PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0); err != nil && !errors.Is(err, unix.EINVAL) {
+		return "", fmt.Errorf("clearing ambient capabilities: %w", err)
+	}
+	var got [2]unix.CapUserData
+	if err := unix.Capget(&hdr, &got[0]); err != nil {
+		return "", fmt.Errorf("reading capabilities: %w", err)
+	}
+	for _, d := range got {
+		if d.Effective != 0 || d.Permitted != 0 || d.Inheritable != 0 {
+			return "", errors.New("capabilities are still there after dropping them")
+		}
 	}
 	if _, _, e := syscall.AllThreadsSyscall(syscall.SYS_PRCTL, unix.PR_SET_NO_NEW_PRIVS, 1, 0); e != 0 {
-		_ = unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
+		if e != syscall.ENOTSUP {
+			return "", fmt.Errorf("no_new_privs: %w", e)
+		}
+		if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
+			return "", fmt.Errorf("no_new_privs: %w", err)
+		}
 	}
-	_ = os.WriteFile("/proc/self/oom_score_adj", []byte("1000"), 0)
+	if v, err := unix.PrctlRetInt(unix.PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0); err != nil || v != 1 {
+		return "", errors.New("no_new_privs isn't set")
+	}
+	if err := os.WriteFile("/proc/self/oom_score_adj", []byte("1000"), 0); err != nil {
+		return "setting oom_score_adj: " + err.Error(), nil
+	}
+	return "", nil
 }

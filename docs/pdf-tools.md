@@ -67,13 +67,19 @@ same way as Home.
   and always in a **short-lived worker process**: hardyd's own running
   binary (`/proc/self/exe`) started with `__hardlineos-pdf-worker`, which
   limits its own address space (2 GiB), CPU time (20 s, a hard limit),
-  stack (64 MB) and open files, clears ambient capabilities, sets
-  no-new-privileges and the highest out-of-memory score before reading
-  anything, and is killed after 30 seconds. It answers on a private pipe
+  stack (64 MB) and open files, drops every capability (hardyd keeps
+  CAP_NET_BIND_SERVICE for its ports) and sets no-new-privileges on every
+  thread, checks that both took and refuses to parse anything otherwise,
+  and asks for the highest out-of-memory score (if that fails it's a
+  logged warning: the other limits still hold); then it reads the PDF. It's
+  killed after 30 seconds. It answers on a private pipe
   (fd 3); its stdout and stderr go nowhere, so nothing a PDF library prints
   can pass for an answer. When signing, hardyd takes exactly one 32-byte
-  digest from it and only a result that starts with the original bytes and
-  adds at most 8 MB. Denying the worker network and file access with
+  digest from it, requires it for a signed result, and takes only a result
+  that starts with the original bytes and adds at most 8 MB, whose one new
+  byte range and CMS signature (by the person's certificate) it checks
+  again itself, parsing only the CMS. CI checks the worker's capabilities,
+  no_new_privs and OOM score in a build without the race detector. Denying the worker network and file access with
   seccomp or Landlock is a follow-up. A crafted file that
   overflows the parser's stack (which Go can't recover from), loops or eats
   memory only ends that worker; the answer is "this file can't be read as a
@@ -141,7 +147,9 @@ Download certificate) to their trusted certificates.
   deleted account's certificates are revoked (and can still be found and
   revoked by its id), and so are those of a domain account that's given to
   another person with the same name, whose saved signatures are removed
-  too.
+  too. The job names the certificates by serial when it's submitted, so a
+  certificate the account's next owner gets is never touched; if they
+  can't be listed then, it revokes the ones issued up to that moment.
 - There's no CRL or OCSP: revocations are this server's own list, and a
   signature made with a certificate revoked since is flagged whatever
   signing time it claims (the time comes from the signer, without a
@@ -159,9 +167,12 @@ next time it's used:
   issued still show as "signed with a certificate from this server". Only
   certificates with the document signing CA profile are taken
   (self-signed, certificate signing, document signing, path length zero,
-  every name excluded); each one taken or refused is audited
-  (`pdf.ca.restore`) and journalled with its SHA-256, and the ones taken
-  are listed with their fingerprints in Control Panel › Document signing;
+  every name excluded); each one taken or refused is journalled by
+  hardyd-priv with its SHA-256 when it's merged and kept in its state until
+  hardyd has audited it (`pdf.ca.restore`), so a restart in between can't
+  lose it. The ones taken are listed with their fingerprints in Control
+  Panel › Document signing, and earlier CAs are checked against the
+  profile again whenever they're read;
 - a fresh CA key is made by root at the next signing (or reissue);
 - the certificate lists are joined, revocations kept as the union (a
   restore never undoes a later revocation), and restored certificates

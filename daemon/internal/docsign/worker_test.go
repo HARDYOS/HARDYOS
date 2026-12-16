@@ -198,3 +198,26 @@ func TestWorkerLimits(t *testing.T) {
 		t.Fatalf("oversized = %v", err)
 	}
 }
+
+// The worker runs with no capabilities at all (hardyd has
+// CAP_NET_BIND_SERVICE), no_new_privs and the highest OOM score. CI runs
+// this in the Go job's PDF step too, built without the race detector: the
+// production path, where hardening reaches every thread.
+func TestWorkerProbe(t *testing.T) {
+	p, err := (&Worker{}).Probe(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("worker: %v (race detector: %v)", p, raceEnabled)
+	for _, k := range []string{"CapInh", "CapPrm", "CapEff", "CapAmb"} {
+		if p[k] != "0000000000000000" {
+			t.Errorf("%s = %q", k, p[k])
+		}
+	}
+	if p["NoNewPrivs"] != "1" {
+		t.Errorf("NoNewPrivs = %q", p["NoNewPrivs"])
+	}
+	if p["oom_score_adj"] != "1000" {
+		t.Errorf("oom_score_adj = %q", p["oom_score_adj"])
+	}
+}

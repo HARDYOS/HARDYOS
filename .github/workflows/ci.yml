@@ -46,7 +46,7 @@ jobs:
         working-directory: daemon
         run: |
           sudo apt-get install -y -qq poppler-utils qpdf openssl libnss3-tools
-          HARDYOS_PDF_TOOLS=1 go test ./internal/docsign -run TestExternalTools -v -count 1
+          HARDYOS_PDF_TOOLS=1 go test ./internal/docsign -run 'TestExternalTools|TestWorkerProbe' -v -count 1
       - name: build
         run: make build-daemon
 

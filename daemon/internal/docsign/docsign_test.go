@@ -301,8 +301,22 @@ func TestRestoredFilesMerge(t *testing.T) {
 	if len(st.RestoredCAs) != 1 || st.RestoredCAs[0] != Fingerprint(oldCA) || len(st.RejectedCAs) != 1 {
 		t.Fatalf("restored %v, rejected %v", st.RestoredCAs, st.RejectedCAs)
 	}
-	if again, _ := a.List(); len(again.RestoredCAs) != 0 {
-		t.Fatal("restored CAs reported twice")
+	// Kept until hardyd has audited them.
+	if again, _ := a.List(); len(again.RestoredCAs) != 1 || len(again.RejectedCAs) != 1 {
+		t.Fatal("restored CAs lost before they were acknowledged")
+	}
+	if err := a.Ack(append(st.RestoredCAs, st.RejectedCAs...)); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := a.List(); len(again.RestoredCAs) != 0 || len(again.RejectedCAs) != 0 || len(again.Roots()) != 2 {
+		t.Fatalf("after ack = %v %v", again.RestoredCAs, again.RejectedCAs)
+	}
+	// An earlier CA that isn't of the profile (merged before the check
+	// existed) is ignored when read.
+	prev, _ := os.ReadFile(filepath.Join(a.Dir, previousCAsFile))
+	_ = os.WriteFile(filepath.Join(a.Dir, previousCAsFile), append(prev, []byte(certPEM(evilDER))...), 0o600)
+	if again, _ := a.List(); len(again.Roots()) != 2 {
+		t.Fatalf("roots with an old unchecked CA = %d", len(again.Roots()))
 	}
 	v, _ := Verify(signed, st.Roots(), st.Revoked())
 	if !v.Trusted || v.Signatures[0].Trust != TrustThisServer {
@@ -564,5 +578,20 @@ func TestOnlySigningProfileCounts(t *testing.T) {
 	v, _ := Verify(out, []*x509.Certificate{ca}, nil)
 	if v.Signatures[0].Trust != TrustOther || !v.Signatures[0].Intact || v.Trusted {
 		t.Fatalf("non-profile certificate = %+v", v.Signatures[0])
+	}
+}
+
+func TestRevokeIssuedBefore(t *testing.T) {
+	a := testAuthority(t)
+	r, _ := a.Cert(cade, true)
+	if _, err := a.RevokeIssuedBefore(cade.UserID, "gone", time.Now().Add(-time.Hour)); !errors.Is(err, ErrNoCert) {
+		t.Fatalf("a certificate issued after the cutoff was revoked: %v", err)
+	}
+	out, err := a.RevokeIssuedBefore(cade.UserID, "gone", time.Now().Add(time.Minute))
+	if err != nil || len(out) != 1 || out[0].Serial != r.Cert.Serial {
+		t.Fatalf("revoke = %+v %v", out, err)
+	}
+	if _, err := a.RevokeIssuedBefore(cade.UserID, "gone", time.Time{}); !errors.Is(err, ErrBadArgs) {
+		t.Fatal("no cutoff accepted")
 	}
 }

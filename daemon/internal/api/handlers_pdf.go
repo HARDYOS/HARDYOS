@@ -428,6 +428,13 @@ func (s *Server) docsignState(ctx context.Context) (*docsign.State, error) {
 	for _, fp := range st.RejectedCAs {
 		s.auditSystem(ctx, "pdf.ca.restore", fp, audit.Denied, "a CA certificate in a restored backup isn't a document signing CA and was ignored: "+fp)
 	}
+	// Audited: hardyd-priv may forget them (they stay in its state until
+	// then, so a restart in between doesn't lose them).
+	if done := append(append([]string{}, st.RestoredCAs...), st.RejectedCAs...); len(done) > 0 {
+		if err := s.cfg.Priv.Call(ctx, priv.OpDocSignAck, priv.DocSignAckArgs{Fingerprints: done}, nil); err != nil {
+			s.log.Warn("acknowledging restored signing CAs", "err", err)
+		}
+	}
 	return &st, nil
 }
 
@@ -934,9 +941,11 @@ type pdfCertJob struct {
 	// Serials: exactly these certificates (an account deleted or given to
 	// someone else: captured when the job was submitted, so a certificate
 	// the new owner gets meanwhile is never touched).
-	Serials  []string          `json:"serials,omitempty"`
-	Identity *docsign.Identity `json:"identity,omitempty"`
-	By       string            `json:"by"`
+	Serials []string `json:"serials,omitempty"`
+	// IssuedBefore: with UserID, only certificates issued up to then.
+	IssuedBefore *time.Time        `json:"issuedBefore,omitempty"`
+	Identity     *docsign.Identity `json:"identity,omitempty"`
+	By           string            `json:"by"`
 	// Quiet: nothing to revoke is fine (an account deleted or replaced).
 	Quiet bool `json:"quiet,omitempty"`
 }
@@ -971,7 +980,7 @@ func (s *Server) registerDocSignJobs(m *jobs.Manager) {
 			}
 			return out, nil
 		}
-		return out, call(priv.DocSignRevokeArgs{UserID: p.UserID, Serial: p.Serial, By: p.By})
+		return out, call(priv.DocSignRevokeArgs{UserID: p.UserID, Serial: p.Serial, By: p.By, IssuedBefore: p.IssuedBefore})
 	}
 	m.Register(jobs.Kind{Name: JobKindPDFCertRevoke, AdminOnly: true, Run: func(jc *jobs.Context) (any, error) {
 		if pc == nil {
@@ -1111,24 +1120,31 @@ func (s *Server) pdfAccountGone(ctx context.Context, uid int64, username, why st
 		return
 	}
 	// The certificates are named now, by serial: the job never touches
-	// one the account's next owner gets in the meantime.
+	// one the account's next owner gets in the meantime. If they can't be
+	// listed, the job revokes what was issued up to now instead.
+	now := time.Now().UTC()
+	params := pdfCertJob{By: why, Quiet: true}
+	serials := []string{}
 	st, err := s.docsignState(ctx)
 	if err != nil {
-		s.log.Error("revoking signing certificates: listing them", "user", username, "err", err)
-		s.auditSystem(ctx, "pdf.certificate.revoke", username, audit.Failure, why+"; couldn't list the certificates: "+err.Error())
-		return
-	}
-	serials := []string{}
-	for _, c := range st.Certs {
-		if c.UserID == uid && c.RevokedAt == nil {
-			serials = append(serials, c.Serial)
+		s.log.Warn("revoking signing certificates: listing them; revoking by issue time instead", "user", username, "err", err)
+		params.UserID, params.IssuedBefore = uid, &now
+	} else {
+		for _, c := range st.Certs {
+			if c.UserID == uid && c.RevokedAt == nil {
+				serials = append(serials, c.Serial)
+			}
 		}
+		if len(serials) == 0 {
+			return
+		}
+		params.Serials = serials
 	}
-	if len(serials) == 0 {
-		return
-	}
-	j, err := s.cfg.Jobs.Submit(ctx, JobKindPDFCertRevoke, "Revoke "+username+"'s signing certificate", pdfCertJob{Serials: serials, By: why, Quiet: true}, nil)
+	j, err := s.cfg.Jobs.Submit(ctx, JobKindPDFCertRevoke, "Revoke "+username+"'s signing certificate", params, nil)
 	detail := why + "; serials " + strings.Join(serials, ", ")
+	if params.IssuedBefore != nil {
+		detail = why + "; every certificate issued up to " + now.Format(time.RFC3339)
+	}
 	if err != nil {
 		detail += "; couldn't start: " + err.Error()
 		s.log.Error("revoking signing certificates", "user", username, "err", err)

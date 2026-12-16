@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"math/big"
 	"net"
 	"os"
@@ -126,8 +127,9 @@ type State struct {
 	PreviousCAs []string   `json:"previousCas,omitempty"`
 	Certs       []CertInfo `json:"certs"`
 	// RestoredCAs and RejectedCAs: SHA-256 fingerprints of CA certificates
-	// a restore just added, or refused (not the signing CA profile).
-	// Reported once, by the List after the merge.
+	// a restore added, or refused (not the signing CA profile), kept in the
+	// state until hardyd has audited them (Ack), so a restart can't lose
+	// them. Journalled when the merge happens.
 	RestoredCAs []string `json:"restoredCas,omitempty"`
 	RejectedCAs []string `json:"rejectedCas,omitempty"`
 }
@@ -143,10 +145,16 @@ type Authority struct {
 	Now    func() time.Time
 
 	mu sync.Mutex
-	// restoredCAs / restoredRejected: fingerprints of CA certificates a
-	// restore added or refused since the last List (audited by hardyd).
-	restoredCAs      []string
-	restoredRejected []string
+	// Log is the journal (hardyd-priv's): restored CA certificates are
+	// written there when they're merged.
+	Log *slog.Logger
+}
+
+func (a *Authority) log() *slog.Logger {
+	if a.Log != nil {
+		return a.Log
+	}
+	return slog.Default()
 }
 
 // Files in Dir. Backups take ca.crt, previous-cas.pem and state.json (never
@@ -392,7 +400,17 @@ func (a *Authority) load() (*State, error) {
 	}
 	st.CAPEM = ""
 	if pb, err := a.read(previousCAsFile); err == nil {
-		st.PreviousCAs = []string{string(pb)}
+		// Every earlier CA passes the profile check each time it's read,
+		// including ones merged before the check existed.
+		var keep bytes.Buffer
+		for _, c := range ParseCertsPEM(string(pb)) {
+			if IsSigningCAProfile(c) == nil {
+				keep.WriteString(certPEM(c.Raw))
+			}
+		}
+		if keep.Len() > 0 {
+			st.PreviousCAs = []string{keep.String()}
+		}
 	}
 	return &st, nil
 }
@@ -458,13 +476,17 @@ func (a *Authority) mergeRestored() error {
 		// Only a document signing CA of HardlineOS's own profile: a
 		// crafted backup can't add a CA that vouches for anything else.
 		if err := IsSigningCAProfile(c); err != nil {
-			a.restoredRejected = append(a.restoredRejected, Fingerprint(c)+" ("+err.Error()+")")
+			fp := Fingerprint(c)
+			a.log().Warn("AUDIT document signing: CA certificate in a restored backup refused", "sha256", fp, "reason", err.Error())
+			st.RejectedCAs = append(st.RejectedCAs, fp+" ("+err.Error()+")")
 			continue
 		}
 		have[k] = true
 		bundle.WriteString(certPEM(c.Raw))
 		if !known[k] {
-			a.restoredCAs = append(a.restoredCAs, Fingerprint(c))
+			fp := Fingerprint(c)
+			a.log().Warn("AUDIT document signing: earlier CA certificate restored from a backup", "sha256", fp, "subject", c.Subject.CommonName)
+			st.RestoredCAs = append(st.RestoredCAs, fp)
 		}
 	}
 	var restored State
@@ -544,9 +566,32 @@ func (a *Authority) List() (*State, error) {
 	if c != nil {
 		st.CAPEM = certPEM(c.Raw)
 	}
-	st.RestoredCAs, st.RejectedCAs = a.restoredCAs, a.restoredRejected
-	a.restoredCAs, a.restoredRejected = nil, nil
 	return st, nil
+}
+
+// Ack drops restored and refused CA fingerprints hardyd has audited.
+func (a *Authority) Ack(fps []string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	st, err := a.prepare()
+	if err != nil {
+		return err
+	}
+	done := map[string]bool{}
+	for _, f := range fps {
+		done[f] = true
+	}
+	keep := func(l []string) []string {
+		var out []string
+		for _, x := range l {
+			if !done[x] {
+				out = append(out, x)
+			}
+		}
+		return out
+	}
+	st.RestoredCAs, st.RejectedCAs = keep(st.RestoredCAs), keep(st.RejectedCAs)
+	return a.save(st)
 }
 
 // Fingerprint is a certificate's SHA-256, hex.
@@ -777,6 +822,23 @@ func (a *Authority) SignDigest(uid int64, serial string, digest []byte) ([]byte,
 // with serial, and deletes their keys; the next signing issues a new one.
 // It returns what was revoked.
 func (a *Authority) Revoke(uid int64, serial, by string) ([]CertInfo, error) {
+	return a.revoke(uid, serial, by, time.Time{})
+}
+
+// RevokeIssuedBefore revokes the person's certificates issued at or before
+// cutoff, never one issued after it (an account's next owner's).
+func (a *Authority) RevokeIssuedBefore(uid int64, by string, cutoff time.Time) ([]CertInfo, error) {
+	if cutoff.IsZero() {
+		return nil, fmt.Errorf("%w: cutoff", ErrBadArgs)
+	}
+	return a.revoke(uid, "", by, cutoff)
+}
+
+// issuedAt is when a certificate was made (its NotBefore is set 5
+// minutes earlier).
+func issuedAt(c CertInfo) time.Time { return c.NotBefore.Add(5 * time.Minute) }
+
+func (a *Authority) revoke(uid int64, serial, by string, cutoff time.Time) ([]CertInfo, error) {
 	if (uid <= 0 && serial == "") || (serial != "" && !serialRE.MatchString(serial)) || len(by) > 128 {
 		return nil, fmt.Errorf("%w: user or serial", ErrBadArgs)
 	}
@@ -791,6 +853,9 @@ func (a *Authority) Revoke(uid int64, serial, by string) ([]CertInfo, error) {
 	for i := range st.Certs {
 		c := &st.Certs[i]
 		if c.RevokedAt != nil || (serial != "" && c.Serial != serial) || (uid > 0 && c.UserID != uid) {
+			continue
+		}
+		if !cutoff.IsZero() && issuedAt(*c).After(cutoff) {
 			continue
 		}
 		if serial == "" && c.Superseded {

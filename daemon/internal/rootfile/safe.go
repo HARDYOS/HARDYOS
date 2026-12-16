@@ -354,8 +354,9 @@ func CreateExclusive(path string, data []byte, mode, dirMode os.FileMode) error 
 	if err := unix.Linkat(dfd, tmp, dfd, name, 0); err != nil {
 		return &os.PathError{Op: "create", Path: path, Err: err}
 	}
-	// The file is whole and in place: a failed folder sync only risks
-	// losing the name in a crash, which the next start reports.
+	// The file is whole and in place. A failed folder sync only means a
+	// crash before the next sync could lose the new name; callers then find
+	// no file and make it again, so it's a warning, not a failure.
 	if err := unix.Fsync(dfd); err != nil {
 		slog.Warn("syncing the folder after creating a file", "path", path, "err", err)
 	}
