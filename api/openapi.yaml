@@ -8573,6 +8573,30 @@ paths:
               schema: { $ref: "#/components/schemas/S3Attention" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /s3/attention/dismiss:
+    post:
+      operationId: dismissS3Attention
+      summary: "End S3 storage's wait for an administrator when nothing unknown is left (\"dismiss the S3 wait\" typed; job s3.attention.dismiss). Never removes anything; 409 while RustFS still has accounts or keys HardlineOS has no records of, or doesn't look like the right storage"
+      tags: [s3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmRequest" }
+      responses:
+        "200":
+          description: Dismissed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [dismissed]
+                properties:
+                  dismissed: { type: boolean }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /s3/accounts/cleanup:
     post:
       operationId: cleanUpS3Accounts

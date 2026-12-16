@@ -126,6 +126,10 @@ type Account struct {
 	// Active: the account exists, isn't turned off and (domain accounts)
 	// is still in the domain.
 	Active bool
+	// Domain: a domain account; Anchor is the directory object it's
+	// recorded to (GUID, else SID; "" when none yet).
+	Domain bool
+	Anchor string
 }
 
 // Accounts lists accounts (hardyd's users).
@@ -1382,12 +1386,13 @@ func (s *Service) reconcileLocked(ctx context.Context) (*ReconcileResult, bool, 
 		if unknown == nil {
 			unknown = []string{}
 		}
-		// A wait is latched only when RustFS has accounts while hardyd
-		// has no records (what a first record would otherwise let the
-		// next pass delete), or it was already waiting; a guard refusal
-		// alone (RustFS not active yet, a status call that failed) turns
-		// unknowns off but doesn't latch (final check of #63).
-		att := &Attention{Waiting: waiting || (len(rows) == 0 && u.any()), Reason: reason, Unknown: unknown, StrayKeys: countKeys(u.strays), CheckedAt: s.now().UTC(),
+		// A wait is latched whenever unknown accounts or keys are seen
+		// while hardyd has no records or the guard refuses (otherwise a
+		// first record, or the guard passing again, would let the next
+		// pass delete them), or it was already waiting. Only a refusal
+		// with nothing unknown seen (RustFS not active yet, a status call
+		// that failed) doesn't latch (review of #69, M2).
+		att := &Attention{Waiting: waiting || (u.any() && (len(rows) == 0 || guard != nil)), Reason: reason, Unknown: unknown, StrayKeys: countKeys(u.strays), CheckedAt: s.now().UTC(),
 			Restorable: []RestorableAccount{}}
 		if err := s.setAttentionLocked(ctx, att); err != nil {
 			res.Errors = append(res.Errors, "keeping the administrator's decision pending: "+err.Error())
@@ -1655,8 +1660,14 @@ func (s *Service) Attention(ctx context.Context) (*Attention, error) {
 		return &out, nil
 	}
 	out.planAt = s.now()
-	if empty, err := s.recordsEmptyLocked(ctx); err == nil && empty && len(att.Unknown) > 0 {
+	if empty, err := s.recordsEmptyLocked(ctx); err == nil {
 		plan, err := s.planLocked(ctx)
+		if err == nil && !empty {
+			// Only what an interrupted restore of this plan left.
+			if ok, werr := s.recordsWithinPlanLocked(ctx, plan); werr != nil || !ok {
+				plan = nil
+			}
+		}
 		if err == nil {
 			for _, p := range plan {
 				out.Restorable = append(out.Restorable, p.view)
@@ -1713,11 +1724,18 @@ func (s *Service) restorePlanLocked(ctx context.Context, root *s3.Client, users 
 	if err != nil {
 		return nil, err
 	}
+	purged, err := s.Store.Purged(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var out []restorePlan
 	for _, mu := range m.Users {
 		a, ok := accts[mu.ID]
 		name := s3.IAMUser(mu.ID)
 		if _, inRustFS := users[name]; !ok || !inRustFS || mu.Principal == "" || !strings.EqualFold(principalOf(a), mu.Principal) {
+			continue
+		}
+		if !sameIdentity(a, mu, purged[mu.ID]) {
 			continue
 		}
 		// Only keys RustFS really has under this account are offered (a
@@ -1741,6 +1759,44 @@ func (s *Service) restorePlanLocked(ctx context.Context, root *s3.Client, users 
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].view.UserID < out[j].view.UserID })
 	return out, nil
+}
+
+// sameIdentity reports whether manifest entry mu is account a's own (final
+// check of #63, M1): a domain account needs the same directory anchor
+// (manifests written before anchors were kept don't match one), and an
+// account row that passed to another person (purged, s3_purged) matches
+// only an entry with its current anchor. Local accounts match on id and
+// name.
+func sameIdentity(a Account, mu s3.ManifestUser, purged bool) bool {
+	anchored := mu.Anchor != "" && a.Anchor != "" && strings.EqualFold(mu.Anchor, a.Anchor)
+	if a.Domain || mu.Domain || purged {
+		return anchored
+	}
+	return true
+}
+
+// Purge removes, now, the IAM user and every access key of account uid,
+// whose row passed to another person (the domain purge path; its records
+// went in that transaction, with a tombstone so the predecessor's keys are
+// never offered for restore). Unlike Sync it never only turns it off,
+// whatever waits (final check of #63, M1).
+func (s *Service) Purge(ctx context.Context, uid int64) error {
+	if !s.On(ctx) {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	root, err := s.root(ctx)
+	if err != nil {
+		return err
+	}
+	if err := root.RemoveUser(ctx, s3.IAMUser(uid)); err != nil && !notFound(err) {
+		return err
+	}
+	_ = root.RemovePolicy(ctx, s3.PolicyName(uid))
+	delete(s.applied, uid)
+	s.attView.Store(nil)
+	return nil
 }
 
 // RestoreAccounts makes hardyd's S3 records again from the dataset's
@@ -1767,7 +1823,11 @@ func (s *Service) RestoreAccounts(ctx context.Context, confirm, digest string) (
 	if err != nil {
 		return nil, err
 	}
-	if !empty {
+	waiting, err := s.waitingLocked(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !empty && !waiting {
 		return nil, s3.Invalid("HardlineOS already has S3 records; accounts and keys are only restored from the storage onto a server that has none")
 	}
 	root, err := s.root(ctx)
@@ -1789,6 +1849,16 @@ func (s *Service) RestoreAccounts(ctx context.Context, confirm, digest string) (
 	if len(plan) == 0 {
 		return nil, s3.Invalid("the storage's record names no account that can be restored here")
 	}
+	if !empty {
+		// Records while waiting: only what an interrupted restore of this
+		// same plan left (hardyd stopped half way) may be there; then it's
+		// finished (review of #69, L2).
+		if ok, err := s.recordsWithinPlanLocked(ctx, plan); err != nil {
+			return nil, err
+		} else if !ok {
+			return nil, s3.Invalid("HardlineOS already has S3 records; accounts and keys are only restored from the storage onto a server that has none")
+		}
+	}
 	out := []RestorableAccount{}
 	var errs []error
 	var made []restorePlan
@@ -1808,7 +1878,9 @@ func (s *Service) RestoreAccounts(ctx context.Context, confirm, digest string) (
 			errs = append(errs, err)
 		}
 		for _, k := range p.keys {
-			if err := s.Store.AddKey(ctx, Key{AccessKey: k.AccessKey, UserID: p.view.UserID, Name: k.Name, Expires: k.Expires}); err != nil {
+			if owner, err := s.Store.KeyOwner(ctx, k.AccessKey); err == nil && owner == p.view.UserID {
+				// Left by an interrupted restore of this plan.
+			} else if err := s.Store.AddKey(ctx, Key{AccessKey: k.AccessKey, UserID: p.view.UserID, Name: k.Name, Expires: k.Expires}); err != nil {
 				errs = append(errs, err)
 				continue
 			}
@@ -1833,6 +1905,90 @@ func (s *Service) RestoreAccounts(ctx context.Context, confirm, digest string) (
 		return out, err
 	}
 	return out, nil
+}
+
+// recordsWithinPlanLocked reports whether every S3 record here (accounts
+// and access keys) is one plan would make.
+func (s *Service) recordsWithinPlanLocked(ctx context.Context, plan []restorePlan) (bool, error) {
+	want := map[int64]map[string]bool{}
+	for _, p := range plan {
+		want[p.view.UserID] = map[string]bool{}
+		for _, k := range p.keys {
+			want[p.view.UserID][k.AccessKey] = true
+		}
+	}
+	rows, err := s.Store.Users(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, r := range rows {
+		if want[r.UserID] == nil {
+			return false, nil
+		}
+	}
+	keys, err := s.Store.Keys(ctx, 0)
+	if err != nil {
+		return false, err
+	}
+	for _, k := range keys {
+		if !want[k.UserID][k.AccessKey] {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// ConfirmDismiss ends a wait that has nothing left to decide.
+const ConfirmDismiss = "dismiss the S3 wait"
+
+// ErrStillUnknown: a wait can't be dismissed while RustFS still has
+// accounts or keys hardyd has no records of.
+var ErrStillUnknown = errors.New("RustFS still has accounts or access keys HardlineOS has no records of: restore or remove them instead")
+
+// Dismiss ends a wait when nothing unknown is left (review of #69, L1):
+// on the right storage (the guard passes) RustFS must have no IAM user or
+// access key hardyd has no records of right now. It never removes
+// anything.
+func (s *Service) Dismiss(ctx context.Context, confirm string) error {
+	if strings.TrimSpace(confirm) != ConfirmDismiss {
+		return s3.Invalid("type %q to confirm", ConfirmDismiss)
+	}
+	if !s.On(ctx) {
+		return ErrOff
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if waiting, err := s.waitingLocked(ctx); err != nil {
+		return err
+	} else if !waiting {
+		return nil
+	}
+	root, err := s.root(ctx)
+	if err != nil {
+		return err
+	}
+	users, err := root.ListUsers(ctx)
+	if err != nil {
+		return err
+	}
+	rows, err := s.Store.Users(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.guardLocked(ctx, root, users, rows); err != nil {
+		return err
+	}
+	u, err := s.unknownsLocked(ctx, root, users, rows)
+	if err != nil {
+		return err
+	}
+	if !u.listed {
+		return errors.New("couldn't list every account's access keys; try again")
+	}
+	if u.any() {
+		return ErrStillUnknown
+	}
+	return s.setAttentionLocked(ctx, nil)
 }
 
 // undoRestoreLocked takes back what RestoreAccounts made: the records,
@@ -2034,14 +2190,15 @@ func (s *Service) manifestLocked(ctx context.Context) (*s3.Manifest, error) {
 		m.Buckets = append(m.Buckets, mb)
 	}
 	for _, r := range rows {
-		p := ""
+		mu := s3.ManifestUser{ID: r.UserID, Limit: max(r.Limit, -1)}
 		if a, ok := accts[r.UserID]; ok {
-			p = a.Principal
-			if p == "" {
-				p = a.Username
+			mu.Principal = a.Principal
+			if mu.Principal == "" {
+				mu.Principal = a.Username
 			}
+			mu.Domain, mu.Anchor = a.Domain, a.Anchor
 		}
-		m.Users = append(m.Users, s3.ManifestUser{ID: r.UserID, Principal: p, Limit: max(r.Limit, -1)})
+		m.Users = append(m.Users, mu)
 	}
 	keys, err := s.Store.Keys(ctx, 0)
 	if err != nil {

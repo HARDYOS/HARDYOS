@@ -3,6 +3,7 @@ package s3
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -56,6 +57,11 @@ type ManifestUser struct {
 	// Limit is the account's storage limit in bytes (-1: the default, 0:
 	// none).
 	Limit int64 `json:"limit"`
+	// Domain: a domain account; Anchor is its directory object (GUID,
+	// else SID) when the manifest was written. Restoring a domain
+	// account's keys needs the same anchor here (final check of #63, M1).
+	Domain bool   `json:"domain,omitempty"`
+	Anchor string `json:"anchor,omitempty"`
 }
 
 // MaxBuckets bounds the buckets HardlineOS manages on one server.
@@ -92,7 +98,7 @@ func (m *Manifest) Check() error {
 		}
 	}
 	for _, u := range m.Users {
-		if u.ID <= 0 || u.Limit < -1 || len(u.Principal) > 200 {
+		if u.ID <= 0 || u.Limit < -1 || len(u.Principal) > 200 || len(u.Anchor) > 200 || strings.ContainsAny(u.Anchor, "\x00\n\r") {
 			return invalid("bad user record")
 		}
 	}

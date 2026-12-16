@@ -236,6 +236,10 @@ func (p *Provider) purgePredecessor(ctx context.Context, q auth.TxConn, u *auth.
 		`UPDATE s3_buckets SET owner_id = NULL WHERE owner_id = ?`,
 		`DELETE FROM s3_users WHERE user_id = ?`,
 		`DELETE FROM s3_suspended WHERE user_id = ?`,
+		// A tombstone, so the predecessor's IAM user and keys are never
+		// offered for restore to the new owner (as manage.PurgedSQL).
+		`INSERT INTO s3_purged (user_id, at) VALUES (?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+	ON CONFLICT(user_id) DO UPDATE SET at = excluded.at`,
 		`DELETE FROM pdf_signatures WHERE user_id = ?`,
 	} {
 		if _, err := q.ExecContext(ctx, stmt, u.ID); err != nil {

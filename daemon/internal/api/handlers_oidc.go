@@ -55,6 +55,8 @@ func (s *Server) newOIDC() *oidc.Provider {
 			s.dav.dropUser(id)
 		},
 		AccountReplaced: func(ctx context.Context, id int64, username string) {
+			// The predecessor's IAM user and keys go now (not only off).
+			s.s3Purge(ctx, id)
 			s.pdfAccountGone(ctx, id, username, "the domain account was replaced by another with the same name")
 		},
 		MFA:             s.mfa,

@@ -340,15 +340,16 @@ function AccountsAttention() {
         <ConfirmDialog
           title="Dismiss the wait?"
           confirmLabel="Dismiss"
-          typeToConfirm="clean up S3 accounts"
+          typeToConfirm="dismiss the S3 wait"
           onClose={() => setAsk(null)}
           onConfirm={async () => {
-            await unwrap(api.POST("/s3/accounts/cleanup", { body: { confirm: "clean up S3 accounts" } }));
+            await unwrap(api.POST("/s3/attention/dismiss", { body: { confirm: "dismiss the S3 wait" } }));
             toast("success", "S3 storage is no longer waiting");
             await done();
           }}
         >
-          RustFS has no accounts or access keys left that HardlineOS doesn't know, so nothing is removed. S3 storage opens again after its next check.
+          Nothing is removed. If RustFS has gained accounts or access keys HardlineOS doesn't know since this was shown, the wait stays and you're told
+          so. S3 storage opens again after its next check.
         </ConfirmDialog>
       )}
       {ask === "cleanup" && (

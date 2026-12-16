@@ -442,6 +442,31 @@ var PurgeSQL = []string{
 	`UPDATE s3_buckets SET owner_id = NULL WHERE owner_id = ?`,
 	`DELETE FROM s3_users WHERE user_id = ?`,
 	`DELETE FROM s3_suspended WHERE user_id = ?`,
+	// A tombstone: the predecessor's IAM user and keys are never offered
+	// for restore to the row's new owner (final check of #63, M1).
+	PurgedSQL,
+}
+
+// PurgedSQL records that account row ? passed to another person.
+const PurgedSQL = `INSERT INTO s3_purged (user_id, at) VALUES (?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+	ON CONFLICT(user_id) DO UPDATE SET at = excluded.at`
+
+// Purged lists account rows that passed to another person (s3_purged).
+func (s *Store) Purged(ctx context.Context) (map[int64]bool, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT user_id FROM s3_purged`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 // ---- suspended domain accounts --------------------------------------------

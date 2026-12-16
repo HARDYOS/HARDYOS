@@ -27,6 +27,11 @@ func (r *Root) backupS3(ctx context.Context, repo *Repo, it Item, snap string, t
 	if err != nil {
 		return err
 	}
+	if h, ok := r.S3.(interface{ HalfRestored() bool }); ok && h.HalfRestored() {
+		// What a failed restore left half written is never backed up.
+		ir.Warning = "S3 storage wasn't backed up: a restore stopped half way; roll it back or restore again first"
+		return nil
+	}
 	return r.folderBackup(ctx, repo, it, ds, snap, tags, ir, step, "Backing up S3 storage")
 }
 

@@ -233,6 +233,9 @@ func TestRootRestoreDataFailure(t *testing.T) {
 			if err := r.Stop(context.Background()); err != nil {
 				t.Fatal(err)
 			}
+			if !r.HalfRestored() {
+				t.Fatal("not a backup or replication source to refuse")
+			}
 			if r.heldReason() != HeldRestoreFailed || !r.held() {
 				t.Fatalf("stop ended the hold: %q", r.heldReason())
 			}
