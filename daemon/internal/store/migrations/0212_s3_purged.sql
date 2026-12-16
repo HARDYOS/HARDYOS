@@ -1,10 +1,13 @@
--- S3 storage: final check of #63, M1.
+-- S3 storage: final check of #63, M1, and review of #69.
 
 -- Account rows whose domain account passed to another person (the purge
--- path): their predecessor's IAM user and access keys, if a restored
--- dataset still has them, are never offered for restore to the new owner
--- unless the dataset's record names the new owner's own directory anchor.
+-- path), with the predecessor's directory anchor: the predecessor's IAM
+-- user and access keys, if a restored dataset still has them, are never
+-- offered for restore to the row's new owner, and until the row's anchor
+-- is recorded anew (the new owner signs in) it has no S3 access at all.
 CREATE TABLE s3_purged (
-    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    at      TEXT NOT NULL
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    from_anchor TEXT NOT NULL,
+    at          TEXT NOT NULL,
+    PRIMARY KEY (user_id, from_anchor)
 );

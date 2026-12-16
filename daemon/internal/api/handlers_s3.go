@@ -143,10 +143,18 @@ func (a s3Accounts) List(ctx context.Context) ([]manage.Account, error) {
 	if err != nil {
 		return nil, err
 	}
+	purged, err := a.s.s3.Store.Purged(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]manage.Account, 0, len(list))
 	for _, u := range list {
+		// A row whose recorded anchor is still a predecessor's (replaced
+		// non-interactively, the new owner hasn't signed in) has no S3
+		// access (review of #69).
+		pending := manage.PurgedPending(anchors[u.ID], purged[u.ID])
 		out = append(out, manage.Account{ID: u.ID, Username: u.Username, Principal: u.Principal, Groups: u.Groups,
-			Admin: u.IsAdmin(), Active: !u.Disabled && !gone[u.ID], Domain: u.Source == auth.SourceDomain, Anchor: anchors[u.ID]})
+			Admin: u.IsAdmin(), Active: !u.Disabled && !gone[u.ID] && !pending, Domain: u.Source == auth.SourceDomain, Anchor: anchors[u.ID]})
 	}
 	return out, nil
 }

@@ -442,31 +442,52 @@ var PurgeSQL = []string{
 	`UPDATE s3_buckets SET owner_id = NULL WHERE owner_id = ?`,
 	`DELETE FROM s3_users WHERE user_id = ?`,
 	`DELETE FROM s3_suspended WHERE user_id = ?`,
-	// A tombstone: the predecessor's IAM user and keys are never offered
-	// for restore to the row's new owner (final check of #63, M1).
-	PurgedSQL,
 }
 
-// PurgedSQL records that account row ? passed to another person.
-const PurgedSQL = `INSERT INTO s3_purged (user_id, at) VALUES (?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-	ON CONFLICT(user_id) DO UPDATE SET at = excluded.at`
+// TombstoneSQL records, in the purge transaction, that account row ?
+// passed to another person, with the predecessor's anchor ?: the
+// predecessor's IAM user and keys are never offered for restore to the
+// row's new owner (final check of #63, M1; review of #69).
+const TombstoneSQL = `INSERT INTO s3_purged (user_id, from_anchor, at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+	ON CONFLICT(user_id, from_anchor) DO UPDATE SET at = excluded.at`
 
-// Purged lists account rows that passed to another person (s3_purged).
-func (s *Store) Purged(ctx context.Context) (map[int64]bool, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT user_id FROM s3_purged`)
+// Purged lists account rows that passed to another person, with every
+// predecessor's anchor (s3_purged; "" when none was recorded).
+func (s *Store) Purged(ctx context.Context) (map[int64][]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT user_id, from_anchor FROM s3_purged`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[int64]bool{}
+	out := map[int64][]string{}
 	for rows.Next() {
 		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var from string
+		if err := rows.Scan(&id, &from); err != nil {
 			return nil, err
 		}
-		out[id] = true
+		out[id] = append(out[id], from)
 	}
 	return out, rows.Err()
+}
+
+// PurgedPending reports whether account row a still carries a
+// predecessor's identity: tombstoned and its recorded anchor is none, or
+// one of the predecessors' (a non-interactive replace doesn't record the
+// new owner's until they sign in). It has no S3 access until then.
+func PurgedPending(anchor string, from []string) bool {
+	if len(from) == 0 {
+		return false
+	}
+	if anchor == "" {
+		return true
+	}
+	for _, f := range from {
+		if f != "" && strings.EqualFold(f, anchor) {
+			return true
+		}
+	}
+	return false
 }
 
 // ---- suspended domain accounts --------------------------------------------
