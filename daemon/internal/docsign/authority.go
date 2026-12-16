@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"math/big"
 	"net"
 	"os"
@@ -125,6 +126,12 @@ type State struct {
 	CAPEM       string     `json:"caPem"`
 	PreviousCAs []string   `json:"previousCas,omitempty"`
 	Certs       []CertInfo `json:"certs"`
+	// RestoredCAs and RejectedCAs: SHA-256 fingerprints of CA certificates
+	// a restore added, or refused (not the signing CA profile), kept in the
+	// state until hardyd has audited them (Ack), so a restart can't lose
+	// them. Journalled when the merge happens.
+	RestoredCAs []string `json:"restoredCas,omitempty"`
+	RejectedCAs []string `json:"rejectedCas,omitempty"`
 }
 
 // Authority keeps the CA and the people's keys in Dir (root's own folder,
@@ -138,6 +145,16 @@ type Authority struct {
 	Now    func() time.Time
 
 	mu sync.Mutex
+	// Log is the journal (hardyd-priv's): restored CA certificates are
+	// written there when they're merged.
+	Log *slog.Logger
+}
+
+func (a *Authority) log() *slog.Logger {
+	if a.Log != nil {
+		return a.Log
+	}
+	return slog.Default()
 }
 
 // Files in Dir. Backups take ca.crt, previous-cas.pem and state.json (never
@@ -336,6 +353,11 @@ func (a *Authority) ca() (*x509.Certificate, *rsa.PrivateKey, bool, error) {
 		MaxPathLenZero:        true,
 		SubjectKeyId:          ski[:20],
 		// Only for documents: it can't vouch for web servers or e-mail.
+		// E-mail protection too: NSS (poppler's pdfsig, Evince, Okular)
+		// accepts a document signer only with it in the CA's and the
+		// person's certificate. The name constraints still exclude every
+		// e-mail address, so the CA can't vouch for anyone's mail.
+		ExtKeyUsage:                 []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection},
 		UnknownExtKeyUsage:          []asn1.ObjectIdentifier{OIDDocumentSigning, OIDAdobeAuthenticDocuments},
 		PermittedDNSDomainsCritical: true,
 		ExcludedDNSDomains:          []string{""},
@@ -378,7 +400,17 @@ func (a *Authority) load() (*State, error) {
 	}
 	st.CAPEM = ""
 	if pb, err := a.read(previousCAsFile); err == nil {
-		st.PreviousCAs = []string{string(pb)}
+		// Every earlier CA passes the profile check each time it's read,
+		// including ones merged before the check existed.
+		var keep bytes.Buffer
+		for _, c := range ParseCertsPEM(string(pb)) {
+			if IsSigningCAProfile(c) == nil {
+				keep.WriteString(certPEM(c.Raw))
+			}
+		}
+		if keep.Len() > 0 {
+			st.PreviousCAs = []string{keep.String()}
+		}
 	}
 	return &st, nil
 }
@@ -430,13 +462,32 @@ func (a *Authority) mergeRestored() error {
 	prev = append(prev, ParseCertsPEM(string(read(caCertFile)))...)
 	prev = append(prev, ParseCertsPEM(string(read(previousCAsFile)))...)
 	var bundle bytes.Buffer
+	known := map[string]bool{}
+	for _, p := range st.PreviousCAs {
+		for _, c := range ParseCertsPEM(p) {
+			known[string(c.Raw)] = true
+		}
+	}
 	for _, c := range prev {
 		k := string(c.Raw)
 		if have[k] || (current != nil && bytes.Equal(current.Raw, c.Raw)) {
 			continue
 		}
+		// Only a document signing CA of HardlineOS's own profile: a
+		// crafted backup can't add a CA that vouches for anything else.
+		if err := IsSigningCAProfile(c); err != nil {
+			fp := Fingerprint(c)
+			a.log().Warn("AUDIT document signing: CA certificate in a restored backup refused", "sha256", fp, "reason", err.Error())
+			st.RejectedCAs = append(st.RejectedCAs, fp+" ("+err.Error()+")")
+			continue
+		}
 		have[k] = true
 		bundle.WriteString(certPEM(c.Raw))
+		if !known[k] {
+			fp := Fingerprint(c)
+			a.log().Warn("AUDIT document signing: earlier CA certificate restored from a backup", "sha256", fp, "subject", c.Subject.CommonName)
+			st.RestoredCAs = append(st.RestoredCAs, fp)
+		}
 	}
 	var restored State
 	if b := read(stateFile); b != nil {
@@ -516,6 +567,88 @@ func (a *Authority) List() (*State, error) {
 		st.CAPEM = certPEM(c.Raw)
 	}
 	return st, nil
+}
+
+// Ack drops restored and refused CA fingerprints hardyd has audited.
+func (a *Authority) Ack(fps []string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	st, err := a.prepare()
+	if err != nil {
+		return err
+	}
+	done := map[string]bool{}
+	for _, f := range fps {
+		done[f] = true
+	}
+	keep := func(l []string) []string {
+		var out []string
+		for _, x := range l {
+			if !done[x] {
+				out = append(out, x)
+			}
+		}
+		return out
+	}
+	st.RestoredCAs, st.RejectedCAs = keep(st.RestoredCAs), keep(st.RejectedCAs)
+	return a.save(st)
+}
+
+// Fingerprint is a certificate's SHA-256, hex.
+func Fingerprint(c *x509.Certificate) string {
+	sum := sha256.Sum256(c.Raw)
+	return hex.EncodeToString(sum[:])
+}
+
+// IsSigningCAProfile checks a CA certificate has the profile of a
+// HardlineOS document signing CA: self-signed, a CA for one level, key
+// usage certificate signing, the document signing usage, and critical
+// name constraints that exclude every DNS name, IP range, e-mail address
+// and URI.
+func IsSigningCAProfile(c *x509.Certificate) error {
+	switch {
+	case !c.IsCA || !c.BasicConstraintsValid:
+		return errors.New("not a CA")
+	case !bytes.Equal(c.RawIssuer, c.RawSubject) || c.CheckSignatureFrom(c) != nil:
+		return errors.New("not self-signed")
+	case c.KeyUsage&x509.KeyUsageCertSign == 0:
+		return errors.New("no certificate signing usage")
+	case !hasOID(c.UnknownExtKeyUsage, OIDDocumentSigning):
+		return errors.New("not for document signing")
+	case c.MaxPathLen != 0 || !c.MaxPathLenZero:
+		return errors.New("path length isn't zero")
+	case !c.PermittedDNSDomainsCritical || !excludesAll(c):
+		return errors.New("doesn't exclude every name")
+	}
+	return nil
+}
+
+func hasOID(list []asn1.ObjectIdentifier, oid asn1.ObjectIdentifier) bool {
+	for _, o := range list {
+		if o.Equal(oid) {
+			return true
+		}
+	}
+	return false
+}
+
+func excludesAll(c *x509.Certificate) bool {
+	has := func(l []string) bool {
+		for _, x := range l {
+			if x == "" {
+				return true
+			}
+		}
+		return false
+	}
+	v4, v6 := false, false
+	for _, n := range c.ExcludedIPRanges {
+		if ones, bits := n.Mask.Size(); ones == 0 {
+			v4 = v4 || bits == 32
+			v6 = v6 || bits == 128
+		}
+	}
+	return has(c.ExcludedDNSDomains) && has(c.ExcludedEmailAddresses) && has(c.ExcludedURIDomains) && v4 && v6
 }
 
 // CertResult is what Cert answers.
@@ -602,6 +735,7 @@ func (a *Authority) Cert(id Identity, issue bool) (CertResult, error) {
 		NotBefore:             now.Add(-5 * time.Minute),
 		NotAfter:              now.Add(UserValidity),
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageContentCommitment,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection},
 		UnknownExtKeyUsage:    []asn1.ObjectIdentifier{OIDDocumentSigning, OIDAdobeAuthenticDocuments},
 		BasicConstraintsValid: true,
 		IsCA:                  false,
@@ -688,6 +822,23 @@ func (a *Authority) SignDigest(uid int64, serial string, digest []byte) ([]byte,
 // with serial, and deletes their keys; the next signing issues a new one.
 // It returns what was revoked.
 func (a *Authority) Revoke(uid int64, serial, by string) ([]CertInfo, error) {
+	return a.revoke(uid, serial, by, time.Time{})
+}
+
+// RevokeIssuedBefore revokes the person's certificates issued at or before
+// cutoff, never one issued after it (an account's next owner's).
+func (a *Authority) RevokeIssuedBefore(uid int64, by string, cutoff time.Time) ([]CertInfo, error) {
+	if cutoff.IsZero() {
+		return nil, fmt.Errorf("%w: cutoff", ErrBadArgs)
+	}
+	return a.revoke(uid, "", by, cutoff)
+}
+
+// issuedAt is when a certificate was made (its NotBefore is set 5
+// minutes earlier).
+func issuedAt(c CertInfo) time.Time { return c.NotBefore.Add(5 * time.Minute) }
+
+func (a *Authority) revoke(uid int64, serial, by string, cutoff time.Time) ([]CertInfo, error) {
 	if (uid <= 0 && serial == "") || (serial != "" && !serialRE.MatchString(serial)) || len(by) > 128 {
 		return nil, fmt.Errorf("%w: user or serial", ErrBadArgs)
 	}
@@ -702,6 +853,9 @@ func (a *Authority) Revoke(uid int64, serial, by string) ([]CertInfo, error) {
 	for i := range st.Certs {
 		c := &st.Certs[i]
 		if c.RevokedAt != nil || (serial != "" && c.Serial != serial) || (uid > 0 && c.UserID != uid) {
+			continue
+		}
+		if !cutoff.IsZero() && issuedAt(*c).After(cutoff) {
 			continue
 		}
 		if serial == "" && c.Superseded {

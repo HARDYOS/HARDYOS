@@ -60,11 +60,27 @@ export function DocumentSigning() {
         <p className="small muted">
           Its key never leaves the root helper and is never backed up. Settings backups with keys keep its certificate and the list of issued certificates, so after a
           restore the server still recognises the signatures it made before (a new key signs from then on).
-          {previousCas ? ` ${previousCas} earlier signing ${previousCas === 1 ? "authority" : "authorities"} from before a restore still count${previousCas === 1 ? "s" : ""} as this server's.` : ""}{" "}
+
           It can only vouch for documents, not web sites. To have other PDF readers trust these signatures, add this certificate to them as a trusted certificate.
           Revocations are this server's own list (there's no CRL or OCSP).
         </p>
       </Card>
+      {previousCas && previousCas.length > 0 && (
+        <Card title="Earlier signing authorities (from a restored backup)">
+          <p className="small muted">Signatures they made still count as this server's. Their keys were never kept, so they can't sign anything new.</p>
+          <ul className="pdf-prev-cas">
+            {previousCas.map((p) => (
+              <li key={p.sha256}>
+                <strong>{p.subject}</strong>
+                <span className="mono small" style={{ display: "block", wordBreak: "break-all" }}>
+                  SHA-256 {p.sha256.match(/.{2}/g)?.join(":")}
+                </span>
+                <span className="small muted">valid until {dateTime(p.notAfter)}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       <Card title="Signing certificates">
         {certificates.length === 0 ? (
           <p className="small muted" style={{ margin: 0 }}>

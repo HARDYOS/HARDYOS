@@ -12982,8 +12982,8 @@ export interface components {
         };
         PdfCertificateList: {
             ca?: components["schemas"]["PdfCA"];
-            /** @description CA certificates from before a restore whose signatures still count as this server's */
-            previousCas?: number;
+            /** @description CA certificates from before a restore whose signatures still count as this server's (only ones with the document signing CA profile; their keys were never kept) */
+            previousCas?: components["schemas"]["PdfCA"][];
             certificates: components["schemas"]["PdfCertificate"][];
         };
         PdfCertConfirm: {
