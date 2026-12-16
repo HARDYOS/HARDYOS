@@ -54,6 +54,9 @@ func (s *Server) newOIDC() *oidc.Provider {
 			// that now belongs to someone else keeps none (decision 541).
 			s.dav.dropUser(id)
 		},
+		AccountReplaced: func(ctx context.Context, id int64, username string) {
+			s.pdfAccountGone(ctx, id, username, "the domain account was replaced by another with the same name")
+		},
 		MFA:             s.mfa,
 		Outside:         s.outside,
 		NotHome:         s.notHome,

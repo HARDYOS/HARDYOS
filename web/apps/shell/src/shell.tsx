@@ -199,11 +199,26 @@ const officeEditor: AppDef = {
   hidden: true,
 };
 
+/** A PDF's editor opens in a window with this id prefix plus ":" share ":" path (docs/pdf-tools.md). */
+export const PDF_EDITOR = "os.hardy.pdf";
+
+const pdfEditor: AppDef = {
+  id: PDF_EDITOR,
+  name: "PDF editor",
+  icon: "document",
+  color: "#8B5CFF",
+  glyph: (s) => <DocumentIcon size={s} />,
+  component: lazy(() => import("./apps/pdf/PdfEditor")),
+  defaultSize: { width: 1180, height: 820 },
+  hidden: true,
+};
+
 export function appById(id: string): AppDef | undefined {
   // A window opened for another cluster member is keyed <app>@<node>.
   id = id.split("@")[0] ?? id;
   if (id === APP_WINDOW || id.startsWith(`${APP_WINDOW}:`)) return appWindow;
   if (id === OFFICE_EDITOR || id.startsWith(`${OFFICE_EDITOR}:`)) return officeEditor;
+  if (id === PDF_EDITOR || id.startsWith(`${PDF_EDITOR}:`)) return pdfEditor;
   if (id === VM_CONSOLE || id.startsWith(`${VM_CONSOLE}:`)) return vmConsole;
   return APPS.find((a) => a.id === id);
 }

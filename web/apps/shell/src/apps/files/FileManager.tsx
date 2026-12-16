@@ -5,6 +5,7 @@ import { ApiFailure, errorMessage } from "../../api";
 import { bytes, dateTime, relativeTime } from "../../format";
 import { BucketIcon, DocumentIcon, RefreshIcon, SearchIcon, TrashIcon, UploadIcon, EditIcon, InfoIcon } from "../../icons";
 import { editorWindowId, opensInEditor, useOffice } from "../office/officeApi";
+import { pdfEditorWindowId } from "../pdf/pdfApi";
 import { type AppProps, useShell } from "../../shell";
 import { Alert, Badge, Button, EmptyState, Loading } from "../../ui";
 import { toast } from "../../ui/toasts";
@@ -58,21 +59,26 @@ function store(key: string, v: string) {
 /** Opens a document in its editor window (one window per file). */
 export type OpenDocument = (share: string, path: string, name: string, mode: "edit" | "view") => void;
 
+/** Opens a PDF in the PDF editor (one window per file). */
+export type OpenPdf = (share: string, path: string, name: string) => void;
+
 export default function FileManager({ args }: AppProps) {
   const shell = useShell();
   const openDoc: OpenDocument = (share, path, name, mode) =>
     shell.openApp(editorWindowId(share, path), { share, path, mode, title: mode === "view" ? `${name} (read only)` : name });
+  const openPdf: OpenPdf = (share, path, name) => shell.openApp(pdfEditorWindowId(share, path), { share, path, title: name });
   return (
     <FileManagerView
       isAdmin={shell.user.role === "admin"}
       openDoc={openDoc}
+      openPdf={openPdf}
       initial={args?.share ? { kind: "folder", share: args.share, path: args.path ?? "" } : undefined}
     />
   );
 }
 
 /** The File Manager without the desktop around it (tests render this). */
-export function FileManagerView({ isAdmin, initial, openDoc }: { isAdmin: boolean; initial?: Place; openDoc?: OpenDocument }) {
+export function FileManagerView({ isAdmin, initial, openDoc, openPdf }: { isAdmin: boolean; initial?: Place; openDoc?: OpenDocument; openPdf?: OpenPdf }) {
   const shares = useFileShares();
   // S3 storage's buckets this person may use, as places (decision 586).
   const s3 = useS3Info();
@@ -146,6 +152,7 @@ export function FileManagerView({ isAdmin, initial, openDoc }: { isAdmin: boolea
         onNavigate={(p) => go(current.id, p)}
         uploads={uploads}
         openDoc={openDoc}
+        openPdf={openPdf}
       />
     );
 
@@ -240,6 +247,7 @@ function FolderView({
   onNavigate,
   uploads,
   openDoc,
+  openPdf,
 }: {
   share: FileShare;
   path: string;
@@ -248,6 +256,7 @@ function FolderView({
   onNavigate: (path: string) => void;
   uploads: ReturnType<typeof useUploads>;
   openDoc?: OpenDocument;
+  openPdf?: OpenPdf;
 }) {
   const q = useListing(share.id, path);
   const office = useOffice();
@@ -486,6 +495,8 @@ function FolderView({
       icon: one.dir ? <KindIcon kind="folder" size={16} /> : <EyeIcon size={16} />,
       run: () => open(one),
     });
+  if (one && openPdf && kindOf(one) === "pdf")
+    actions.push({ id: "pdf", label: "Open with PDF editor", icon: <EditIcon size={16} />, run: () => openPdf(share.id, one.path, one.name) });
   if (selected.length > 0)
     actions.push({
       id: "download",

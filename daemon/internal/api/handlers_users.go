@@ -154,6 +154,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, me *au
 			}
 		}()
 	}
+	s.pdfAccountGone(r.Context(), id, u.Username, "the account was deleted")
 	w.WriteHeader(http.StatusNoContent)
 }
 

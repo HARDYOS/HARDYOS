@@ -6,6 +6,7 @@ import { AppLayout, PageHeader, SideNav } from "../../ui";
 import { AuditLog } from "../shared";
 import { Backup } from "./Backup";
 import { DateTime } from "./DateTime";
+import { DocumentSigning } from "./DocumentSigning";
 import { Domain } from "./Domain";
 import { FileServices } from "./FileServices";
 import { DevicesView } from "../vms/devices";
@@ -36,6 +37,7 @@ export const SECTIONS = [
   { id: "shares", label: "Shared Folders", icon: <FolderIcon size={16} /> },
   { id: "files", label: "File Services", icon: <ShareIcon size={16} /> },
   { id: "office", label: "Office", icon: <DocumentIcon size={16} /> },
+  { id: "signing", label: "Document signing", icon: <KeyIcon size={16} /> },
   { id: "network", label: "Network", icon: <NetworkIcon size={16} /> },
   { id: "remote", label: "Remote Access", icon: <GlobeIcon size={16} /> },
   { id: "hostnames", label: "Hostnames", icon: <LockIcon size={16} /> },
@@ -86,6 +88,7 @@ export default function ControlPanel({ args }: AppProps) {
       {section === "shares" && <SharedFolders admin={user.role === "admin"} />}
       {section === "files" && <FileServices admin={user.role === "admin"} />}
       {section === "office" && <Office />}
+      {section === "signing" && <DocumentSigning />}
       {section === "network" && <Network />}
       {section === "remote" && <RemoteAccess />}
       {section === "hostnames" && <Hostnames />}

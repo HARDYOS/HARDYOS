@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -288,23 +289,39 @@ func CreateExclusive(path string, data []byte, mode, dirMode os.FileMode) error 
 		return err
 	}
 	defer unix.Close(dfd)
-	fd, err := unix.Openat(dfd, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, uint32(mode.Perm()))
+	if err := unix.Fstatat(dfd, name, new(unix.Stat_t), unix.AT_SYMLINK_NOFOLLOW); err == nil {
+		return &os.PathError{Op: "create", Path: path, Err: fs.ErrExist}
+	}
+	// Written whole under a temporary name, synced, then linked to its
+	// name (which fails if something is there) and the folder synced: a
+	// crash leaves no file or the whole one, never a truncated key.
+	rnd := make([]byte, 8)
+	if _, err := rand.Read(rnd); err != nil {
+		return err
+	}
+	tmp := "." + name + ".new-" + hex.EncodeToString(rnd)
+	fd, err := unix.Openat(dfd, tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, uint32(mode.Perm()))
 	if err != nil {
 		return &os.PathError{Op: "create", Path: path, Err: err}
 	}
+	defer unix.Unlinkat(dfd, tmp, 0)
 	f := os.NewFile(uintptr(fd), path)
 	_ = unix.Fchmod(fd, uint32(mode.Perm()))
 	if _, err := f.Write(data); err != nil {
 		f.Close()
-		_ = unix.Unlinkat(dfd, name, 0)
 		return err
 	}
 	if err := f.Sync(); err != nil {
 		f.Close()
-		_ = unix.Unlinkat(dfd, name, 0)
 		return err
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := unix.Linkat(dfd, tmp, dfd, name, 0); err != nil {
+		return &os.PathError{Op: "create", Path: path, Err: err}
+	}
+	return unix.Fsync(dfd)
 }
 
 // OpenRegular opens path for reading without following a symlink at its

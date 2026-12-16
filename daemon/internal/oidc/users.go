@@ -235,6 +235,7 @@ func (p *Provider) purgePredecessor(ctx context.Context, q auth.TxConn, u *auth.
 		`DELETE FROM s3_shares WHERE kind = 'user' AND principal = 'user:' || lower((SELECT username FROM users WHERE id = ?))`,
 		`UPDATE s3_buckets SET owner_id = NULL WHERE owner_id = ?`,
 		`DELETE FROM s3_users WHERE user_id = ?`,
+		`DELETE FROM pdf_signatures WHERE user_id = ?`,
 	} {
 		if _, err := q.ExecContext(ctx, stmt, u.ID); err != nil {
 			return err
@@ -251,11 +252,14 @@ func (p *Provider) predecessorEnded(ctx context.Context, u *auth.User) {
 	if p.cfg.EndSessions != nil {
 		p.cfg.EndSessions(ctx, u.ID)
 	}
+	if p.cfg.AccountReplaced != nil {
+		p.cfg.AccountReplaced(ctx, u.ID, u.Username)
+	}
 	p.mu.Lock()
 	delete(p.anchorOK, u.ID)
 	p.mu.Unlock()
 	p.audit(ctx, "", u, "oidc.subject.change", u.Username, audit.Success,
-		"the domain account was replaced by another with the same name; the previous one's sessions, app sign-ins, app passwords and S3 access keys were ended, its buckets were left without an owner, and its passkeys and second factors (authenticator app, recovery codes, setup code) were removed")
+		"the domain account was replaced by another with the same name; the previous one's sessions, app sign-ins, app passwords and S3 access keys were ended, its buckets were left without an owner, and its passkeys and second factors (authenticator app, recovery codes, setup code) were removed, as were its saved signatures, and its document signing certificates are revoked")
 }
 
 // anchorFresh is how long a confirmed anchor isn't looked up again.

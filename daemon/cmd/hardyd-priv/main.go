@@ -23,6 +23,7 @@ import (
 	"github.com/hardyos/hardyos/daemon/internal/boot"
 	"github.com/hardyos/hardyos/daemon/internal/cloudbackup"
 	"github.com/hardyos/hardyos/daemon/internal/devices"
+	"github.com/hardyos/hardyos/daemon/internal/docsign"
 	"github.com/hardyos/hardyos/daemon/internal/domain"
 	"github.com/hardyos/hardyos/daemon/internal/dsnet"
 	"github.com/hardyos/hardyos/daemon/internal/fileworker"
@@ -169,6 +170,9 @@ func main() {
 		priv.RegisterTerminal(s)
 		// Keys hardyd encrypts its own secrets with (sign-in provider keys).
 		priv.RegisterSecrets(s, zfs.KeyDir)
+		// The document signing CA and people's signing keys (decision
+		// 596): root's own folder, used only through named operations.
+		priv.RegisterDocSign(s, &docsign.Authority{Dir: filepath.Join(zfs.KeyDir, "docsign"), Server: func() string { h, _ := os.Hostname(); return h }})
 		// The Cloudflare token for hostnames (decision 451): root's alone,
 		// used only for named DNS operations.
 		nbsDir := filepath.Join(zfs.KeyDir, "netbird-standby")
