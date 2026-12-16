@@ -321,6 +321,11 @@ class Directory:
 
     def user_password(self, a):
         def write(m, target):
+            # SamDB.setpassword also turns the account on; a turned-off
+            # account stays off (an account request's until its first
+            # second factor, decision 593; an administrator's choice in
+            # Domain › Users). Same transaction: never seen on.
+            disabled = int(first(m, "userAccountControl", "0")) & UF_ACCOUNTDISABLE
             try:
                 self.db.setpassword(
                     target, a["password"],
@@ -329,6 +334,8 @@ class Directory:
                 )
             except ldb.LdbError as e:
                 raise Fail(password_error(e))
+            if disabled:
+                self.db.disable_account(target)
             # A new password also clears a lockout.
             self._unlock(m)
         self._run_guarded(a, write)

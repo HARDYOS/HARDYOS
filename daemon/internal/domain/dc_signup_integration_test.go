@@ -103,6 +103,14 @@ func signupIntegration(t *testing.T, m *Manager, c *Config) {
 	if _, err := m.ResetPassword(ctx, PasswordReset{Username: claim.Account, Password: pw, ObjectGUID: claim.GUID}); err != nil {
 		t.Fatal(err)
 	}
+	// Setting the password (Samba's setpassword turns accounts on) leaves
+	// it off: only the first second factor turns it on.
+	if g2, err := m.UserGroups(ctx, claim.Account); err != nil || g2.Enabled {
+		t.Fatalf("after the first password: %+v %v", g2, err)
+	}
+	if err := k.CheckPassword(ctx, info, "emma.s", pw); err == nil {
+		t.Fatal("the account works in the domain before two-factor sign-in")
+	}
 	// Turning on is bound the same way: another GUID is refused and the
 	// account stays off (the helper's write is filtered by the DN and the
 	// objectGUID, in one transaction with the check).
