@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -171,8 +173,39 @@ func EnsureRootDir(dir string, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	unix.Close(fd)
+	defer unix.Close(fd)
+	sweepStrays(fd)
 	return nil
+}
+
+// strayRE matches CreateExclusive's temporary names.
+var strayRE = regexp.MustCompile(`^\..+\.new-[0-9a-f]{16}$`)
+
+// sweepStrays removes CreateExclusive's temporary files left by a crash
+// (older than ten minutes, so one being written now stays).
+func sweepStrays(dfd int) {
+	nfd, err := unix.Dup(dfd)
+	if err != nil {
+		return
+	}
+	d := os.NewFile(uintptr(nfd), "dir")
+	defer d.Close()
+	names, err := d.Readdirnames(-1)
+	if err != nil {
+		return
+	}
+	for _, n := range names {
+		if !strayRE.MatchString(n) {
+			continue
+		}
+		var st unix.Stat_t
+		if unix.Fstatat(dfd, n, &st, unix.AT_SYMLINK_NOFOLLOW) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
+			continue
+		}
+		if time.Since(time.Unix(st.Mtim.Unix())) > 10*time.Minute {
+			_ = unix.Unlinkat(dfd, n, 0)
+		}
+	}
 }
 
 func ensureRootDir(dir string, mode os.FileMode) (int, error) {
@@ -321,7 +354,13 @@ func CreateExclusive(path string, data []byte, mode, dirMode os.FileMode) error 
 	if err := unix.Linkat(dfd, tmp, dfd, name, 0); err != nil {
 		return &os.PathError{Op: "create", Path: path, Err: err}
 	}
-	return unix.Fsync(dfd)
+	// The file is whole and in place. A failed folder sync only means a
+	// crash before the next sync could lose the new name; callers then find
+	// no file and make it again, so it's a warning, not a failure.
+	if err := unix.Fsync(dfd); err != nil {
+		slog.Warn("syncing the folder after creating a file", "path", path, "err", err)
+	}
+	return nil
 }
 
 // OpenRegular opens path for reading without following a symlink at its

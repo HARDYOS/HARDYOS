@@ -109,6 +109,8 @@ type DomainUserRef struct {
 type DomainUserEnableArgs struct {
 	Username string `json:"username"`
 	Enabled  bool   `json:"enabled"`
+	// ObjectGUID, when set, must be the account's (account requests).
+	ObjectGUID string `json:"objectGuid,omitempty"`
 }
 
 // DomainGroupRef names a group.
@@ -190,7 +192,7 @@ func RegisterDomain(s *Server, m *domain.Manager) {
 		return u, domainErr(err)
 	}))
 	s.Handle(OpDomainUserEnable, typed(func(ctx context.Context, a DomainUserEnableArgs) (any, error) {
-		u, err := m.SetUserEnabled(ctx, a.Username, a.Enabled)
+		u, err := m.SetUserEnabledGUID(ctx, a.Username, a.Enabled, a.ObjectGUID)
 		return u, domainErr(err)
 	}))
 	s.Handle(OpDomainUserDelete, typed(func(ctx context.Context, a DomainUserRef) (any, error) {

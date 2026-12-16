@@ -280,6 +280,7 @@ var alertCategories = []AlertCategory{
 	{"vm", "Virtual machines", "VMs that crash or stop unexpectedly"},
 	{"remote", "Remote access", "NetBird connection and published apps"},
 	{"domain", "Domain", "Domain controller replication"},
+	{"account", "Account requests", "Someone asked for an account on the sign-in page"},
 	{"system", "System", "Updates, the root helper, temperatures and other notices"},
 	{"*", "Everything else", "Any other kind of alert"},
 }

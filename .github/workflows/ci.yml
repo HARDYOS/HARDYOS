@@ -42,11 +42,11 @@ jobs:
           sudo apt-get install -y -qq sqlite3 jq
           go test -c -o "$RUNNER_TEMP/nbstandby.test" ./internal/nbstandby
           sudo "$RUNNER_TEMP/nbstandby.test" -test.run TestVPSRootScript -test.v
-      - name: PDF signing checked by independent tools (poppler pdfsig, qpdf, openssl cms)
+      - name: PDF signing checked by independent tools (poppler pdfsig with the CA trusted, qpdf, openssl cms)
         working-directory: daemon
         run: |
-          sudo apt-get install -y -qq poppler-utils qpdf openssl
-          HARDYOS_PDF_TOOLS=1 go test ./internal/docsign -run TestExternalTools -v -count 1
+          sudo apt-get install -y -qq poppler-utils qpdf openssl libnss3-tools
+          HARDYOS_PDF_TOOLS=1 go test ./internal/docsign -run 'TestExternalTools|TestWorkerProbe' -v -count 1
       - name: build
         run: make build-daemon
 
@@ -219,7 +219,7 @@ jobs:
       - name: build test binary
         working-directory: daemon
         run: go test -c -o "$RUNNER_TEMP/domain.test" ./internal/domain
-      - name: two domain controllers - create, join, replicate, leave, back up, restore, take over
+      - name: two domain controllers - create, join, replicate, leave, back up, restore, take over; an approved account request makes a real domain account
         run: |
           sudo HARDYOS_DC_INTEGRATION=1 HARDYOS_DC_TEST_ADDRESS=10.123.0.20/24 HARDYOS_DC_TEST_ADDRESS2=10.123.0.21/24 \
             HARDYOS_DC_TEST_GATEWAY=10.123.0.1 "$RUNNER_TEMP/domain.test" -test.run TestDCIntegration -test.v -test.timeout 30m

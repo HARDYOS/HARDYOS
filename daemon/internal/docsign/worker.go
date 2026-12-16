@@ -7,13 +7,19 @@ import (
 	"crypto"
 	"crypto/x509"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
+	"regexp"
+	"runtime"
 	"runtime/debug"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,13 +60,28 @@ var ErrWorker = fmt.Errorf("%w: reading it took too long or too much memory", Er
 // with WorkerArg (hardyd's main and test binaries call it first).
 func RunWorkerIfAsked() {
 	if len(os.Args) > 1 && os.Args[1] == WorkerArg {
-		os.Exit(workerMain(os.Stdin, os.Stdout))
+		// Requests come on stdin; answers go out on fd 3, a pipe only the
+		// parent reads. stdout and stderr are /dev/null, so nothing the
+		// PDF libraries print can be taken for an answer.
+		// The main goroutine stays on the main thread: where hardening can
+		// only reach one thread (a cgo build), that's the one parsing.
+		runtime.LockOSThread()
+		unix.CloseOnExec(resultFD)
+		os.Exit(workerMain(os.Stdin, os.NewFile(resultFD, "results")))
 	}
 }
 
+// resultFD is the worker's answer channel (cmd.ExtraFiles[0]).
+const resultFD = 3
+
+// MaxSignatureGrowth bounds what signing may add to a PDF (the stamp and
+// the signature).
+const MaxSignatureGrowth = 8 << 20
+
 // Worker starts PDF workers.
 type Worker struct {
-	// Exe is the binary to start (os.Executable() when empty).
+	// Exe is the binary to start (/proc/self/exe when empty: the running
+	// binary, even if an update replaced the file meanwhile).
 	Exe     string
 	Timeout time.Duration
 
@@ -139,12 +160,13 @@ type signParams struct {
 
 // workerMessage is a frame from the child: a digest to sign, or the end.
 type workerMessage struct {
-	Type         string        `json:"type"` // digest, result
-	Digest       []byte        `json:"digest,omitempty"`
-	Error        string        `json:"error,omitempty"`
-	Kind         string        `json:"kind,omitempty"` // notpdf, badargs
-	Verification *Verification `json:"verification,omitempty"`
-	HasPDF       bool          `json:"hasPdf,omitempty"`
+	Type         string            `json:"type"` // digest, result
+	Digest       []byte            `json:"digest,omitempty"`
+	Error        string            `json:"error,omitempty"`
+	Kind         string            `json:"kind,omitempty"` // notpdf, badargs
+	Verification *Verification     `json:"verification,omitempty"`
+	HasPDF       bool              `json:"hasPdf,omitempty"`
+	Probe        map[string]string `json:"probe,omitempty"`
 }
 
 // signReply answers a digest frame.
@@ -186,23 +208,34 @@ func readFrame(r io.Reader, max int) ([]byte, error) {
 }
 
 // limitSelf applies the worker's limits to this process.
-func limitSelf() {
+func limitSelf() (string, error) {
 	debug.SetMaxStack(WorkerStack)
 	debug.SetMemoryLimit(WorkerMemory / 2)
-	_ = unix.Setrlimit(unix.RLIMIT_CPU, &unix.Rlimit{Cur: WorkerCPU, Max: WorkerCPU + 5})
+	// Go ignores SIGXCPU, so the soft limit is the hard one: SIGKILL.
+	_ = unix.Setrlimit(unix.RLIMIT_CPU, &unix.Rlimit{Cur: WorkerCPU, Max: WorkerCPU})
 	if !raceEnabled { // the race detector reserves terabytes of address space
 		_ = unix.Setrlimit(unix.RLIMIT_AS, &unix.Rlimit{Cur: WorkerMemory, Max: WorkerMemory})
 	}
 	_ = unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{})
 	_ = unix.Setrlimit(unix.RLIMIT_NOFILE, &unix.Rlimit{Cur: 16, Max: 16})
+	return hardenSelf()
 }
 
 func workerMain(in io.Reader, out io.Writer) int {
-	limitSelf()
+	warning, herr := limitSelf()
 	r := bufio.NewReader(in)
 	fail := func(kind string, err error) int {
 		_ = writeJSONFrame(out, workerMessage{Type: "result", Kind: kind, Error: err.Error()})
 		return 0
+	}
+	if herr != nil {
+		// Fail closed: nothing is parsed by a worker that couldn't drop
+		// its privileges.
+		_ = fail("harden", herr)
+		return 3
+	}
+	if warning != "" {
+		_ = writeJSONFrame(out, workerMessage{Type: "warning", Error: warning})
 	}
 	hdr, err := readFrame(r, 4<<20)
 	if err != nil {
@@ -217,6 +250,19 @@ func workerMain(in io.Reader, out io.Writer) int {
 		return 2
 	}
 	switch req.Op {
+	case "probe":
+		// What the worker runs with (tests check it in a build without
+		// the race detector, the production path).
+		st, _ := os.ReadFile("/proc/self/status")
+		oom, _ := os.ReadFile("/proc/self/oom_score_adj")
+		p := map[string]string{"oom_score_adj": strings.TrimSpace(string(oom))}
+		for _, line := range strings.Split(string(st), "\n") {
+			k, v, ok := strings.Cut(line, ":")
+			if ok && (k == "NoNewPrivs" || strings.HasPrefix(k, "Cap")) {
+				p[k] = strings.TrimSpace(v)
+			}
+		}
+		return boolExit(writeJSONFrame(out, workerMessage{Type: "result", Probe: p}))
 	case "verify":
 		var roots []*x509.Certificate
 		for _, d := range req.Roots {
@@ -300,11 +346,8 @@ func (w *Worker) run(ctx context.Context, uid int64, req workerRequest, pdf []by
 		defer release()
 	}
 	exe := w.Exe
-	var err error
 	if exe == "" {
-		if exe, err = os.Executable(); err != nil {
-			return nil, nil, err
-		}
+		exe = "/proc/self/exe"
 	}
 	timeout := w.Timeout
 	if timeout <= 0 {
@@ -316,17 +359,20 @@ func (w *Worker) run(ctx context.Context, uid int64, req workerRequest, pdf []by
 	cmd.Env = []string{"GOMAXPROCS=2", "GOTRACEBACK=none"}
 	cmd.Dir = "/"
 	cmd.WaitDelay = 2 * time.Second
-	var stderr bytes.Buffer
-	cmd.Stderr = &limitedBuffer{b: &stderr, max: 4 << 10}
+	// stdout and stderr stay nil: /dev/null. Answers come on fd 3.
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
+	results, resultsW, err := os.Pipe()
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	defer results.Close()
+	cmd.ExtraFiles = []*os.File{resultsW}
+	err = cmd.Start()
+	resultsW.Close() // the child holds its own copy
+	if err != nil {
 		return nil, nil, err
 	}
 	hdr, _ := json.Marshal(req)
@@ -335,7 +381,8 @@ func (w *Worker) run(ctx context.Context, uid int64, req workerRequest, pdf []by
 			_ = stdin.Close()
 		}
 	}()
-	in := bufio.NewReader(stdout)
+	in := bufio.NewReader(results)
+	digests := 0
 	crashed := func() error {
 		_ = stdin.Close()
 		_ = cmd.Wait()
@@ -358,7 +405,11 @@ func (w *Worker) run(ctx context.Context, uid int64, req workerRequest, pdf []by
 		}
 		switch m.Type {
 		case "digest":
-			if sign == nil {
+			// Signing asks for exactly one SHA-256 digest; anything else
+			// is a worker gone wrong.
+			digests++
+			if sign == nil || digests > 1 || len(m.Digest) != 32 {
+				_ = cmd.Process.Kill()
 				return nil, nil, crashed()
 			}
 			s, err := sign(ctx, m.Digest)
@@ -375,7 +426,13 @@ func (w *Worker) run(ctx context.Context, uid int64, req workerRequest, pdf []by
 				_ = cmd.Wait()
 				return nil, nil, err
 			}
+		case "warning":
+			slog.Warn("PDF worker", "warning", m.Error)
 		case "result":
+			if sign != nil && digests != 1 && m.Error == "" {
+				// A signed file comes from exactly one signing.
+				return nil, nil, crashed()
+			}
 			var out []byte
 			if m.HasPDF {
 				if out, err = readFrame(in, maxFrame); err != nil {
@@ -390,6 +447,8 @@ func (w *Worker) run(ctx context.Context, uid int64, req workerRequest, pdf []by
 					return nil, nil, fmt.Errorf("%w: %s", ErrNotPDF, m.Error)
 				case "badargs":
 					return nil, nil, fmt.Errorf("%w: %s", ErrBadArgs, m.Error)
+				case "harden":
+					return nil, nil, fmt.Errorf("the PDF worker couldn't drop its privileges: %s", m.Error)
 				}
 				return nil, nil, errors.New(m.Error)
 			}
@@ -400,20 +459,57 @@ func (w *Worker) run(ctx context.Context, uid int64, req workerRequest, pdf []by
 	}
 }
 
-type limitedBuffer struct {
-	b   *bytes.Buffer
-	max int
+var byteRangeRE = regexp.MustCompile(`/ByteRange\s*\[\s*(\d{1,12})\s+(\d{1,12})\s+(\d{1,12})\s+(\d{1,12})\s*\]`)
+
+// checkSignedUpdate checks the signature signing appended (after orig
+// bytes): one byte range over the whole file but the signature, which
+// itself lies in the appended part, and a CMS signature by cert over it.
+func checkSignedUpdate(out []byte, orig int, cert *x509.Certificate) error {
+	m := byteRangeRE.FindAllSubmatch(out[orig:], -1)
+	if len(m) != 1 {
+		return errors.New("not exactly one new signature")
+	}
+	var r [4]int64
+	for i := range r {
+		v, err := strconv.ParseInt(string(m[0][i+1]), 10, 64)
+		if err != nil {
+			return err
+		}
+		r[i] = v
+	}
+	size := int64(len(out))
+	end := r[2] + r[3]
+	if r[0] != 0 || r[1] <= int64(orig) || r[2] <= r[1]+2 || end > size || len(bytes.TrimSpace(out[end:])) != 0 || out[r[1]] != '<' || out[r[2]-1] != '>' {
+		return errors.New("the byte range doesn't cover the file")
+	}
+	gap := out[r[1]+1 : r[2]-1]
+	der := make([]byte, hex.DecodedLen(len(gap)))
+	if _, err := hex.Decode(der, gap); err != nil {
+		return err
+	}
+	got, _, err := checkCMS(der, func(h crypto.Hash) []byte {
+		d := h.New()
+		d.Write(out[:r[1]])
+		d.Write(out[r[2]:end])
+		return d.Sum(nil)
+	})
+	if err != nil {
+		return err
+	}
+	if !got.Equal(cert) {
+		return errors.New("signed with another certificate")
+	}
+	return nil
 }
 
-func (l *limitedBuffer) Write(p []byte) (int, error) {
-	if room := l.max - l.b.Len(); room > 0 {
-		if len(p) > room {
-			l.b.Write(p[:room])
-		} else {
-			l.b.Write(p)
-		}
+// Probe reports what a worker runs with (capabilities, no_new_privs,
+// oom_score_adj), from /proc/self.
+func (w *Worker) Probe(ctx context.Context) (map[string]string, error) {
+	m, _, err := w.run(ctx, 0, workerRequest{Op: "probe"}, []byte("%PDF-"), nil)
+	if err != nil {
+		return nil, err
 	}
-	return len(p), nil
+	return m.Probe, nil
 }
 
 // Verify checks a PDF's signatures in a worker, for person uid.
@@ -446,8 +542,14 @@ func (w *Worker) Sign(ctx context.Context, uid int64, req Request) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	if len(out) == 0 {
+	// An incremental update: the original bytes, unchanged, then what
+	// signing added (bounded), whose signature this process checks again
+	// (only the CMS is parsed here, never the PDF).
+	if !bytes.HasPrefix(out, req.PDF) || len(out)-len(req.PDF) > MaxSignatureGrowth {
 		return nil, ErrWorker
+	}
+	if err := checkSignedUpdate(out, len(req.PDF), req.Cert); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrWorker, err)
 	}
 	return out, nil
 }

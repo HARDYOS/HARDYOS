@@ -433,6 +433,10 @@ func writeKey(path string) error {
 	if _, err := rand.Read(key); err != nil {
 		return err
 	}
+	// EnsureRootDir also sweeps temporary key files a crash left there.
+	if err := rootfile.EnsureRootDir(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
 	if err := rootfile.CreateExclusive(path, key, 0o400, 0o700); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return fmt.Errorf("%s already exists", path)

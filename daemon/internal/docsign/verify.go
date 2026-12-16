@@ -246,7 +246,18 @@ func check(b []byte, r [4]int64, obj pdf.Value, pool *x509.CertPool, haveRoots b
 		if sig.SignedAt != nil {
 			at = *sig.SignedAt
 		}
-		if _, err := cert.Verify(x509.VerifyOptions{Roots: pool, CurrentTime: at, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}}); err == nil {
+		chains, err := cert.Verify(x509.VerifyOptions{Roots: pool, CurrentTime: at, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}})
+		direct := false
+		for _, ch := range chains {
+			direct = direct || len(ch) == 2
+		}
+		switch {
+		case err != nil:
+		case !direct || cert.IsCA || cert.KeyUsage&x509.KeyUsageDigitalSignature == 0 || !hasOID(cert.UnknownExtKeyUsage, OIDDocumentSigning):
+			// Issued by this server's CA but not one of its signing
+			// certificates: not this server's signature.
+			sig.Problem = "the certificate isn't one of this server's signing certificates"
+		default:
 			sig.Trust = TrustThisServer
 			if t, ok := revoked[sig.Serial]; ok {
 				rt := t
@@ -308,7 +319,7 @@ func checkCMS(der []byte, digest func(crypto.Hash) []byte) (*x509.Certificate, c
 	case a.Equal(oidSHA512):
 		h = crypto.SHA512
 	case a.Equal(oidSHA1):
-		h = crypto.SHA1
+		return cert, attrs, errors.New("the signature uses SHA-1, which isn't trusted")
 	default:
 		return cert, attrs, errDamaged
 	}
@@ -345,16 +356,16 @@ func checkCMS(der []byte, digest func(crypto.Hash) []byte) (*x509.Certificate, c
 	enc := si.SignatureAlgorithm.Algorithm
 	switch {
 	case enc.Equal(oidRSA) || enc.Equal(oidSHA256WithRSA) || enc.Equal(oidSHA384WithRSA) || enc.Equal(oidSHA512WithRSA) || enc.Equal(oidSHA1WithRSA):
-		alg = map[crypto.Hash]x509.SignatureAlgorithm{crypto.SHA256: x509.SHA256WithRSA, crypto.SHA384: x509.SHA384WithRSA, crypto.SHA512: x509.SHA512WithRSA, crypto.SHA1: x509.SHA1WithRSA}[h]
+		alg = map[crypto.Hash]x509.SignatureAlgorithm{crypto.SHA256: x509.SHA256WithRSA, crypto.SHA384: x509.SHA384WithRSA, crypto.SHA512: x509.SHA512WithRSA}[h]
 	case enc.Equal(oidECPublicKey) || enc.Equal(oidECDSASHA256) || enc.Equal(oidECDSASHA384) || enc.Equal(oidECDSASHA512):
-		alg = map[crypto.Hash]x509.SignatureAlgorithm{crypto.SHA256: x509.ECDSAWithSHA256, crypto.SHA384: x509.ECDSAWithSHA384, crypto.SHA512: x509.ECDSAWithSHA512, crypto.SHA1: x509.ECDSAWithSHA1}[h]
+		alg = map[crypto.Hash]x509.SignatureAlgorithm{crypto.SHA256: x509.ECDSAWithSHA256, crypto.SHA384: x509.ECDSAWithSHA384, crypto.SHA512: x509.ECDSAWithSHA512}[h]
 	default:
 		return cert, attrs, errDamaged
 	}
+	if alg == x509.UnknownSignatureAlgorithm {
+		return cert, attrs, errDamaged
+	}
 	if err := cert.CheckSignature(alg, signed, si.Signature); err != nil {
-		if alg == x509.SHA1WithRSA || alg == x509.ECDSAWithSHA1 {
-			return cert, attrs, errors.New("the signature uses SHA-1, which isn't trusted")
-		}
 		return cert, attrs, errors.New("the signature doesn't match its certificate")
 	}
 	return cert, attrs, nil

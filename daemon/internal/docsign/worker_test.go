@@ -1,6 +1,7 @@
 package docsign
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -16,7 +17,68 @@ import (
 
 func TestMain(m *testing.M) {
 	RunWorkerIfAsked()
+	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "__fake-worker-") {
+		os.Exit(fakeWorker(os.Args[1]))
+	}
 	os.Exit(m.Run())
+}
+
+// fakeWorker misbehaves on purpose: two digests, a rewritten PDF, or
+// junk on stdout before a good answer.
+func fakeWorker(mode string) int {
+	out := os.NewFile(resultFD, "results")
+	r := bufio.NewReader(os.Stdin)
+	_, _ = readFrame(r, 4<<20)
+	pdf, _ := readFrame(r, MaxPDFBytes)
+	switch mode {
+	case "__fake-worker-digests":
+		for range 2 {
+			_ = writeJSONFrame(out, workerMessage{Type: "digest", Digest: make([]byte, 32)})
+			_, _ = readFrame(r, 64<<10)
+		}
+	case "__fake-worker-rewrite":
+		_ = writeJSONFrame(out, workerMessage{Type: "result", HasPDF: true})
+		_ = writeFrame(out, append([]byte("%PDF-9.9 rewritten\n"), pdf...))
+	case "__fake-worker-noisy":
+		fmt.Printf("\x00\x00\x00\x10{\"type\":\"result\"}")
+		_ = writeJSONFrame(out, workerMessage{Type: "result", Verification: &Verification{Signatures: []Signature{}}})
+	}
+	return 0
+}
+
+func fakeExe(t *testing.T, mode string) string {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(t.TempDir(), "fake")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nexec '"+self+"' "+mode+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return script
+}
+
+// The parent believes only a well-behaved worker: one 32-byte digest, a
+// signed file that starts with the original, answers on fd 3 only.
+func TestWorkerParentChecks(t *testing.T) {
+	signer := &RemoteSigner{Fn: func(context.Context, []byte) ([]byte, error) { return []byte("sig"), nil }}
+	a := testAuthority(t)
+	r, _ := a.Cert(cade, true)
+	cert, _ := ParseCertPEM(r.Cert.CertPEM)
+	ca, _ := ParseCertPEM(r.CAPEM)
+	req := Request{PDF: docsigntest.PDF(1), Cert: cert, CA: ca, Time: time.Now(), Signer: signer}
+	n := 0
+	signer.Fn = func(context.Context, []byte) ([]byte, error) { n++; return []byte("sig"), nil }
+	if _, err := (&Worker{Exe: fakeExe(t, "__fake-worker-digests")}).Sign(context.Background(), 1, req); !errors.Is(err, ErrWorker) || n != 1 {
+		t.Fatalf("two digests = %v (signed %d)", err, n)
+	}
+	if _, err := (&Worker{Exe: fakeExe(t, "__fake-worker-rewrite")}).Sign(context.Background(), 1, req); !errors.Is(err, ErrWorker) {
+		t.Fatalf("rewritten PDF = %v", err)
+	}
+	v, err := (&Worker{Exe: fakeExe(t, "__fake-worker-noisy")}).Verify(context.Background(), 1, req.PDF, nil, nil)
+	if err != nil || v == nil {
+		t.Fatalf("noise on stdout = %v", err)
+	}
 }
 
 func TestWorkerSignsAndVerifies(t *testing.T) {
@@ -134,5 +196,28 @@ func TestWorkerLimits(t *testing.T) {
 	}
 	if _, err := w.Verify(context.Background(), 1, make([]byte, MaxPDFBytes+1), nil, nil); !errors.Is(err, ErrNotPDF) {
 		t.Fatalf("oversized = %v", err)
+	}
+}
+
+// The worker runs with no capabilities at all (hardyd has
+// CAP_NET_BIND_SERVICE), no_new_privs and the highest OOM score. CI runs
+// this in the Go job's PDF step too, built without the race detector: the
+// production path, where hardening reaches every thread.
+func TestWorkerProbe(t *testing.T) {
+	p, err := (&Worker{}).Probe(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("worker: %v (race detector: %v)", p, raceEnabled)
+	for _, k := range []string{"CapInh", "CapPrm", "CapEff", "CapAmb"} {
+		if p[k] != "0000000000000000" {
+			t.Errorf("%s = %q", k, p[k])
+		}
+	}
+	if p["NoNewPrivs"] != "1" {
+		t.Errorf("NoNewPrivs = %q", p["NoNewPrivs"])
+	}
+	if p["oom_score_adj"] != "1000" {
+		t.Errorf("oom_score_adj = %q", p["oom_score_adj"])
 	}
 }

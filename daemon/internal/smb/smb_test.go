@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -547,5 +548,73 @@ func TestServerName(t *testing.T) {
 		if got := (&Manager{ServerName: in}).serverName(); got != want {
 			t.Errorf("%q -> %q, want %q", in, got, want)
 		}
+	}
+}
+
+// EnsureHome makes one account's home folder now (an approved account
+// request) and sets its quota, but only on a folder that is that
+// account's own.
+func TestEnsureHome(t *testing.T) {
+	root := t.TempDir()
+	f := okFake()
+	f.On("zfs list -H -o name tank", "tank\n")
+	f.On("zfs list -H -o name tank/homes", "tank/homes\n")
+	f.On("zfs get -H -o value mounted,mountpoint tank/homes", "yes\t"+root+"\n")
+	f.OnPrefix("net ads search", sysexec.Result{Stdout: []byte("Got 2 replies\n\nsAMAccountName: alice\n\nsAMAccountName: bob\n")})
+	f.On("zfs list -H -o name -d 1 -r tank/homes", "tank/homes\ntank/homes/home.alice\ntank/homes/home.bob\n")
+	f.On("zfs list -H -o name tank/homes/home.alice", "tank/homes/home.alice\n")
+	f.On("zfs get -H -o value org.hardyos:home tank/homes/home.alice", "HOME\\alice\n")
+	f.OnResult("zfs list -H -o name tank/homes/home.bob", sysexec.Result{ExitCode: 1})
+	f.OnPrefix("zfs set quota=", sysexec.Result{})
+	f.OnPrefix("zfs create -o org.hardyos:home=", sysexec.Result{})
+	m := newTestManager(t, f, nil)
+	ctx := context.Background()
+	if _, err := m.Join(ctx, JoinArgs{AdminPassword: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.EnsureHome(ctx, HomeArgs{Username: "alice"}); err == nil || !strings.Contains(err.Error(), "off") {
+		t.Fatalf("home folders off: %v", err)
+	}
+	if _, err := m.SetSettings(ctx, SettingsArgs{Homes: &HomesSettings{Enabled: true, Pool: "tank", QuotaBytes: 50 << 30}}); err != nil {
+		t.Fatal(err)
+	}
+	tiny := uint64(5)
+	for _, a := range []HomeArgs{{Username: "Bad Name"}, {Username: "krbtgt"}, {Username: "pc1$"}, {Username: "alice", QuotaBytes: &tiny}, {Username: "carol"}} {
+		if _, err := m.EnsureHome(ctx, a); err == nil {
+			t.Errorf("%+v accepted", a)
+		}
+	}
+	// Alice's folder is there: only its quota changes, and only when asked.
+	ten, zero := uint64(10<<30), uint64(0)
+	for _, q := range []*uint64{&ten, nil, &zero} {
+		res, err := m.EnsureHome(ctx, HomeArgs{Username: "Alice", QuotaBytes: q})
+		if err != nil || res.Created || res.Dataset != "tank/homes/home.alice" {
+			t.Fatalf("alice = %+v %v", res, err)
+		}
+	}
+	var sets []string
+	for _, l := range f.Lines() {
+		if strings.HasPrefix(l, "zfs set quota=") {
+			sets = append(sets, l)
+		}
+	}
+	if !reflect.DeepEqual(sets, []string{"zfs set quota=10737418240 tank/homes/home.alice", "zfs set quota=none tank/homes/home.alice"}) {
+		t.Errorf("quota changes %v", sets)
+	}
+	// Bob has none yet: made with the quota asked for (chown needs root).
+	_ = os.Mkdir(filepath.Join(root, "home.bob"), 0o755)
+	five := uint64(5 << 30)
+	res, err := m.EnsureHome(ctx, HomeArgs{Username: "bob", QuotaBytes: &five})
+	if os.Geteuid() == 0 && (err != nil || !res.Created) {
+		t.Fatalf("bob = %+v %v", res, err)
+	}
+	if !slices.Contains(f.Lines(), `zfs create -o org.hardyos:home=HOME\bob -o quota=5368709120 tank/homes/home.bob`) {
+		t.Errorf("bob's folder wasn't made: %v", f.Lines())
+	}
+	// A folder under the name that isn't the account's is left alone.
+	f.On("zfs list -H -o name tank/homes/home.bob", "tank/homes/home.bob\n")
+	f.On("zfs get -H -o value org.hardyos:home tank/homes/home.bob", "HOME\\mallory\n")
+	if _, err := m.EnsureHome(ctx, HomeArgs{Username: "bob", QuotaBytes: &ten}); err == nil || !strings.Contains(err.Error(), "left alone") {
+		t.Errorf("someone else's folder: %v", err)
 	}
 }

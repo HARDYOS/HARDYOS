@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DocumentSigning } from "../control-panel/DocumentSigning";
 import { SaveDialog, SignDialog } from "./dialogs";
 import { VerifyBanner } from "./PdfEditor";
 import type { PdfVerification } from "./pdfApi";
@@ -166,5 +167,26 @@ describe("signing", () => {
     fireEvent.click(sign);
     await waitFor(() => expect(onSign).toHaveBeenCalledWith({ saveAs: "new", name: "a (signed).pdf" }, ""));
     expect(calls.filter((c) => c.path === "/pdf/reauth")).toHaveLength(2);
+  });
+});
+
+describe("Control Panel › Document signing", () => {
+  it("shows the earlier signing authorities a restore brought back, with fingerprints", async () => {
+    const calls: Call[] = [];
+    const fp = "ab".repeat(32);
+    serve(
+      {
+        "GET /pdf/certificates": () => ({
+          ca: { subject: "HardlineOS document signing (nas)", sha256: "cd".repeat(32), notAfter: "2046-12-15T00:00:00Z", certificate: "PEM" },
+          previousCas: [{ subject: "HardlineOS document signing (old)", sha256: fp, notAfter: "2046-01-01T00:00:00Z", certificate: "PEM" }],
+          certificates: [],
+        }),
+      },
+      calls,
+    );
+    wrap(<DocumentSigning />);
+    expect(await screen.findByText("Earlier signing authorities (from a restored backup)")).toBeTruthy();
+    expect(screen.getByText("HardlineOS document signing (old)")).toBeTruthy();
+    expect(screen.getByText(new RegExp(`SHA-256 ${"ab:".repeat(31)}ab`))).toBeTruthy();
   });
 });

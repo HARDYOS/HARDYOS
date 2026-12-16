@@ -49,11 +49,19 @@ Building the ISO (WSL2 or any Linux machine with Docker): see
 make iso          # writes dist/hardyos-<version>-amd64.iso
 ```
 
+## Features
+
+- **Family sign-up with approval**: people can ask for an account on the
+  sign-in page (off by default); an administrator approves and the account,
+  home folder, mailbox, app access and two-factor set-up follow
+  ([docs/users.md](docs/users.md)).
+
 ## Docs
 
 - [Architecture](docs/architecture.md)
 - [Decisions](docs/decisions.md)
 - [S3 storage](docs/s3.md)
+- [Users and account requests](docs/users.md)
 - [Developer setup (WSL2 + VMware Workstation)](docs/dev-setup.md)
 - [PDF editor and signer](docs/pdf-tools.md)
 

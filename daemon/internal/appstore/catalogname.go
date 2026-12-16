@@ -4,49 +4,15 @@ import (
 	"strings"
 	"unicode"
 
-	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/hardyos/hardyos/daemon/internal/apps"
+	"github.com/hardyos/hardyos/daemon/internal/lookalike"
 )
 
 // reservedCatalogNames are the built-in catalog's names, now and before the
 // rename (decision 570), in their skeleton form (see catalogSkeleton).
 var reservedCatalogNames = map[string]bool{catalogSkeleton("HardlineOS"): true, catalogSkeleton("HardyOS"): true}
-
-// confusables maps characters that look like Latin letters (after case
-// folding) to the letter: Cyrillic and Greek look-alikes, digits and the
-// I/l family (0 o, 1 l, i l, ı l, ǀ l, Greek iota l, 5 s), Latin small
-// capitals and regional indicator symbols. It covers what can spell the
-// reserved names and a little more; it isn't Unicode's full table. Both
-// sides of a comparison go through it, so "HardlineOS" itself becomes
-// "hardllneos".
-var confusables = map[rune]rune{
-	// Cyrillic
-	'а': 'a', 'в': 'b', 'с': 'c', 'ԁ': 'd', 'е': 'e', 'ё': 'e', 'һ': 'h', 'н': 'h',
-	'і': 'l', 'ї': 'l', 'ј': 'j', 'к': 'k', 'ӏ': 'l', 'м': 'm', 'п': 'n', 'о': 'o',
-	'р': 'p', 'ԛ': 'q', 'г': 'r', 'ѕ': 's', 'т': 't', 'ц': 'u', 'ѵ': 'v', 'ԝ': 'w',
-	'х': 'x', 'у': 'y', 'з': 'z',
-	// Greek
-	'α': 'a', 'β': 'b', 'ϲ': 'c', 'δ': 'd', 'ε': 'e', 'η': 'h', 'ι': 'l', 'ϳ': 'j',
-	'κ': 'k', 'ν': 'v', 'ο': 'o', 'ρ': 'p', 'τ': 't', 'υ': 'u', 'χ': 'x', 'γ': 'y',
-	'ζ': 'z', 'μ': 'm', 'λ': 'l',
-	// Digits and the I/l family
-	'0': 'o', '1': 'l', '5': 's', 'i': 'l', 'ı': 'l', 'ǀ': 'l', 'ɩ': 'l',
-	// Latin small capitals (IPA extensions and phonetic extensions)
-	'ʙ': 'b', 'ɢ': 'g', 'ʜ': 'h', 'ɪ': 'l', 'ʟ': 'l', 'ɴ': 'n', 'ʀ': 'r', 'ʏ': 'y',
-	'ᴀ': 'a', 'ᴄ': 'c', 'ᴅ': 'd', 'ᴇ': 'e', 'ᴊ': 'j', 'ᴋ': 'k', 'ᴍ': 'm', 'ᴏ': 'o',
-	'ᴘ': 'p', 'ꜱ': 's', 'ᴛ': 't', 'ᴜ': 'u', 'ᴠ': 'v', 'ᴡ': 'w', 'ᴢ': 'z',
-}
-
-// regionalIndicator maps the regional indicator symbols (flag letters,
-// U+1F1E6-U+1F1FF) to a-z.
-func regionalIndicator(r rune) (rune, bool) {
-	if r >= 0x1F1E6 && r <= 0x1F1FF {
-		return 'a' + (r - 0x1F1E6), true
-	}
-	return r, false
-}
 
 // smallCapital reports the Latin small capital letters, which only pass for
 // ordinary letters in a name.
@@ -94,27 +60,12 @@ func mixedScript(name string) bool {
 	return latin && (other || tricks)
 }
 
-// catalogSkeleton reduces a name to what it looks like: NFKC (full-width
-// and other compatibility forms become plain letters), case-folded, accents
-// dropped, look-alikes mapped (see confusables), and everything but letters
-// and digits dropped ("Hardline OS" and "hardline-os" both become
-// "hardllneos").
-func catalogSkeleton(name string) string {
-	s := cases.Fold().String(norm.NFKC.String(name))
-	var b strings.Builder
-	for _, r := range norm.NFD.String(s) { // NFD splits accents off, which then drop out
-		if c, ok := regionalIndicator(r); ok {
-			r = c
-		}
-		if c, ok := confusables[r]; ok {
-			r = c
-		}
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
+// catalogSkeleton reduces a name to what it looks like (lookalike.Skeleton:
+// "Hardline OS" and "hardline-os" both become "hardllneos").
+func catalogSkeleton(name string) string { return lookalike.Skeleton(name) }
+
+// regionalIndicator maps the regional indicator symbols (flag letters) to a-z.
+func regionalIndicator(r rune) (rune, bool) { return lookalike.RegionalIndicator(r) }
 
 // sameCatalogName reports two names that look the same: equal skeletons,
 // or (for names without letters or digits) equal ignoring case.

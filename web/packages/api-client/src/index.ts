@@ -384,3 +384,12 @@ export type S3PersonUsage = S["S3PersonUsage"];
 export type S3Snapshot = S["S3Snapshot"];
 export type S3Attention = S["S3Attention"];
 export type S3RestorableAccount = S["S3RestorableAccount"];
+// Account requests (decisions 590-594).
+export type SignupInfo = S["SignupInfo"];
+export type SignupRequest = S["SignupRequest"];
+export type SignupAccepted = S["SignupAccepted"];
+export type SignupSettings = S["SignupSettings"];
+export type SignupSettingsView = S["SignupSettingsView"];
+export type SignupStep = S["SignupStep"];
+export type SignupRequestRecord = S["SignupRequestRecord"];
+export type SignupApproveRequest = S["SignupApproveRequest"];

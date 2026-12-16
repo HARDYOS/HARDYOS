@@ -739,7 +739,7 @@ func (s *Server) handlePasskeyRemove(w http.ResponseWriter, r *http.Request, u *
 		s.writePasskeyError(w, err)
 		return
 	}
-	if u.IsAdmin() {
+	if auth.MustKeepFactor(ctx, s.cfg.DB, u) {
 		st, err := s.mfa.Status(ctx, u)
 		if err != nil {
 			internalError(s, w, err)

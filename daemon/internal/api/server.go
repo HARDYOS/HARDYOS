@@ -227,6 +227,9 @@ type Server struct {
 	// and the endpoint.
 	s3    *manage3.Service
 	s3run s3State
+	// signup is family sign-up with administrator approval (decisions
+	// 590-594); nil without a database.
+	signup *signupState
 }
 
 // New builds the API server and registers its routes.
@@ -264,7 +267,14 @@ func New(cfg Config) *Server {
 			s.signin.Domain = &privDirectory{pc: cfg.Priv, ttl: cfg.DomainInfoTTL}
 		}
 		if cfg.Installer == nil {
+			s.signup = newSignupState(cfg.DB)
+			s.auditExpiries()
+			s.signin.Claim = s.claimSignup
+			if cfg.Jobs != nil {
+				s.registerSignupJobs(cfg.Jobs)
+			}
 			s.newMFA()
+			s.mfa.FactorConfirmed = s.signupFactorConfirmed
 			if s.cfg.PublicHost == nil {
 				s.cfg.PublicHost = func() string { h, _ := os.Hostname(); return strings.ToLower(h) }
 			}
@@ -301,6 +311,9 @@ func New(cfg Config) *Server {
 	if cfg.CloudBackups != nil && cfg.Jobs != nil && cfg.Installer == nil {
 		s.registerCloudJobs(cfg.Jobs)
 	}
+	if cfg.Jobs != nil && cfg.Installer == nil {
+		s.registerDocSignJobs(cfg.Jobs)
+	}
 	if cfg.DB != nil && cfg.Installer == nil {
 		s.office = s.newOffice()
 	}
@@ -323,6 +336,7 @@ func (s *Server) routes() {
 		m.HandleFunc("POST /api/v1/setup/admin", s.handleSetupAdmin)
 		m.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 		m.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
+		s.signupRoutes() // "Request an account" (public) and Control Panel › Account requests
 
 		// Signed in
 		m.Handle("GET /api/v1/auth/me", s.authed(s.handleMe))

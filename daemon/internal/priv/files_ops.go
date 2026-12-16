@@ -22,6 +22,10 @@ const (
 	// OpFilesSFTPEnd ends a domain account's SFTP sessions started before a
 	// time (SFTPEndArgs -> SFTPEndResult; decision 519).
 	OpFilesSFTPEnd = "files.sftp.end_sessions"
+	// OpFilesHomeEnsure makes one domain account's home folder now and sets
+	// its quota (smb.HomeArgs -> smb.HomeResult; an approved account
+	// request, decision 592). It never removes anything.
+	OpFilesHomeEnsure = "files.home.ensure"
 )
 
 // SFTPEndArgs names the account (HOME\name) and the time: sessions that
@@ -74,6 +78,10 @@ func registerFilesOps(s *Server, m *smb.Manager) {
 	s.Handle(OpFilesSFTPEnd, typed(func(ctx context.Context, a SFTPEndArgs) (any, error) {
 		n, err := m.EndSFTPSessions(ctx, a.Account, a.Before)
 		return SFTPEndResult{Ended: n}, filesErr(err)
+	}))
+	s.Handle(OpFilesHomeEnsure, typed(func(ctx context.Context, a smb.HomeArgs) (any, error) {
+		res, err := m.EnsureHome(ctx, a)
+		return res, filesErr(err)
 	}))
 	s.Handle(OpFilesApply, func(ctx context.Context, _ json.RawMessage) (any, error) {
 		st, err := m.Apply(ctx)

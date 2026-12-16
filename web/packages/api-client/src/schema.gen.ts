@@ -646,6 +646,154 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/signup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the sign-in page offers "Request an account" here (public)
+         * @description Offered only while an administrator has turned account requests on,
+         *     and only at home (LAN or NetBird) unless sign-up from the internet
+         *     is allowed too. When offered, the answer carries a form token (bound
+         *     to the caller's address, good for two hours, and only accepted
+         *     three seconds after it was handed out) and the rules.
+         */
+        get: operations["getSignupForm"];
+        put?: never;
+        /**
+         * Ask for an account (public)
+         * @description Stores a pending request only: no account exists and nothing can
+         *     sign in until an administrator approves. The password is kept only
+         *     as an Argon2id hash. Every attempt counts against the address (5 an
+         *     hour; IPv6 per /64) and the server (60 an hour from home, 60 from
+         *     the internet); at most 3 requests wait per address and 50 in all, of
+         *     which at most 30 from the internet. A reserved name, a look-alike of
+         *     one, an existing account's or another request's name all answer
+         *     the same `name_unavailable`. A filled honeypot field (`website`) or
+         *     a form sent too fast gets the normal answer and nothing is stored.
+         *     Requests expire after 30 days. Bodies are at most 8 KB.
+         */
+        post: operations["requestAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/signup/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Account request settings and what an approval gives (admin) */
+        get: operations["getSignupSettings"];
+        /** Turn account requests on or off, and allow them from the internet (admin, audited) */
+        put: operations["setSignupSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/signup/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account requests, newest first (admin)
+         * @description Where a request came from is shown coarsely (IPv4 /24, IPv6 /48, and home, NetBird or the internet); the full address is only in the audit log.
+         */
+        get: operations["listSignupRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/signup/requests/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a request and set the account up (admin, job, audited)
+         * @description Decided once: a second approval, one after expiry or one racing a
+         *     rejection is 409. The job (`signup.provision`) makes a domain account
+         *     (turned off until its first second factor) when this server runs a
+         *     domain controller (otherwise a local one)
+         *     through the same root operations as Control Panel, then its groups,
+         *     home folder (quota), mailbox, Photos and Office access, and requires
+         *     two-factor set-up at the first sign-in. Every step is recorded on
+         *     the request; a failed step can be run again (`/retry`).
+         */
+        post: operations["approveSignupRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/signup/requests/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a request (admin, job, audited)
+         * @description The password hash goes at once; the job (`signup.reject`) e-mails the person when they left an address and an e-mail channel is set up.
+         */
+        post: operations["rejectSignupRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/signup/requests/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run an approved request's unfinished set-up again (admin, job, audited)
+         * @description Steps already done are skipped. A new username may be given while the account hasn't been made (its name was taken meanwhile); without one, the name is checked again first. 409 `busy` while the request's job is queued or running.
+         */
+        post: operations["retrySignupRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users": {
         parameters: {
             query?: never;
@@ -7464,7 +7612,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Restore S3 accounts and access keys from the storage's record onto a server with no S3 records ("restore S3 accounts and keys" typed; job s3.accounts.restore) */
+        /** Restore S3 accounts and access keys from the storage's record onto a server with no S3 records ("restore S3 accounts and keys from this storage" typed; job s3.accounts.restore) */
         post: operations["restoreS3Accounts"];
         delete?: never;
         options?: never;
@@ -13596,6 +13744,119 @@ export interface components {
             /** @description a cluster app (it opens wherever it runs) */
             cluster: boolean;
         };
+        SignupInfo: {
+            offered: boolean;
+            /** @description send back with the request */
+            formToken?: string;
+            usernameMin?: number;
+            usernameMax?: number;
+            passwordMin?: number;
+        };
+        SignupRequest: {
+            displayName: string;
+            /** @description 2-20 characters: lower-case letters, digits, '.', '-' or '_', starting with a letter */
+            username: string;
+            /** @description at least 10 characters with three of: lower case, upper case, digits, symbols; not containing the username */
+            password: string;
+            /** @description optional contact address, only used to tell the person the decision */
+            email?: string;
+            note?: string;
+            formToken: string;
+            /** @description leave empty (a field people never see) */
+            website?: string;
+        };
+        SignupAccepted: {
+            /** @enum {string} */
+            status: "pending";
+            message: string;
+        };
+        SignupSettings: {
+            /** @description offer "Request an account" on the sign-in page (off by default) */
+            enabled: boolean;
+            /** @description also on the sign-in page reached from the internet (Remote Access); off: home network and NetBird only */
+            allowPublic: boolean;
+        };
+        SignupSettingsView: components["schemas"]["SignupSettings"] & {
+            /** @description approvals make domain accounts (otherwise local ones) */
+            domain: boolean;
+            netbios: string;
+            /** @description empty when approved accounts get a home folder, otherwise why not */
+            homes: string;
+            /** Format: int64 */
+            defaultQuotaBytes: number;
+            /** @description empty when they get a mailbox, otherwise why not */
+            mail: string;
+            /** @description empty when decisions can be e-mailed, otherwise why not */
+            email: string;
+            pending: number;
+            maxPending: number;
+            maxPendingPerAddr: number;
+        };
+        SignupStep: {
+            /** @enum {string} */
+            name: "account" | "groups" | "home" | "mailbox" | "apps" | "twofactor" | "email";
+            /** @enum {string} */
+            status: "running" | "ok" | "skipped" | "failed";
+            detail: string;
+            /** Format: date-time */
+            at: string;
+        };
+        SignupRequestRecord: {
+            /** Format: int64 */
+            id: number;
+            /** @description as asked for */
+            username: string;
+            displayName: string;
+            email: string;
+            note: string;
+            /** @enum {string} */
+            origin: "home" | "public";
+            /** @description coarse: network and home, NetBird or the internet */
+            from: string;
+            /** @enum {string} */
+            state: "pending" | "approved" | "rejected" | "expired";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            decidedAt: string | null;
+            decidedBy: string;
+            rejectReason: string;
+            finalUsername: string;
+            /** @description local or domain once approved */
+            accountSource: string;
+            principal: string;
+            groups: string[];
+            /** Format: int64 */
+            quotaBytes: number | null;
+            steps: components["schemas"]["SignupStep"][];
+            provisioned: boolean;
+            jobId: string;
+            mailed: boolean;
+        };
+        SignupApproveRequest: {
+            /** @description replaces the name asked for */
+            username?: string;
+            /** @description domain groups (domain accounts only) */
+            groups?: string[];
+            /**
+             * Format: int64
+             * @description home folder quota: null for File Services' default, 0 for none
+             */
+            quotaBytes?: number | null;
+            /** @description required (400 confirm_required otherwise) when a group gives power over the domain or this server: administrators', operators', policy and certificate groups, HardyOS Admins */
+            confirmPrivileged?: boolean;
+        };
+        SignupRejectRequest: {
+            reason?: string;
+            /** @description e-mail the person (default: yes for requests from home, no for requests from the internet) */
+            notify?: boolean;
+        };
+        SignupRetryRequest: {
+            /** @description a new name, only while the account hasn't been made */
+            username?: string;
+        };
         PdfReauthRequest: {
             password?: string;
             /** @description an authenticator or recovery code (two-factor sign-in on) */
@@ -13733,8 +13994,8 @@ export interface components {
         };
         PdfCertificateList: {
             ca?: components["schemas"]["PdfCA"];
-            /** @description CA certificates from before a restore whose signatures still count as this server's */
-            previousCas?: number;
+            /** @description CA certificates from before a restore whose signatures still count as this server's (only ones with the document signing CA profile; their keys were never kept) */
+            previousCas?: components["schemas"]["PdfCA"][];
             certificates: components["schemas"]["PdfCertificate"][];
         };
         PdfCertConfirm: {
@@ -14834,6 +15095,222 @@ export interface operations {
                 content?: never;
             };
             404: components["responses"]["NotFound"];
+        };
+    };
+    getSignupForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The form's state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignupInfo"];
+                };
+            };
+        };
+    };
+    requestAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignupRequest"];
+            };
+        };
+        responses: {
+            /** @description The request waits for an administrator */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignupAccepted"];
+                };
+            };
+            /** @description `invalid`, `weak_password`, `name_unavailable` or `form_expired` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `signup_off`: account requests aren't offered here */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `rate_limited` (see Retry-After) or `signup_addr_full` */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `signup_full`: too many requests are waiting */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getSignupSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignupSettingsView"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setSignupSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignupSettings"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignupSettingsView"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listSignupRequests: {
+        parameters: {
+            query?: {
+                state?: "pending" | "approved" | "rejected" | "expired";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Requests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignupRequestRecord"][];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    approveSignupRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignupApproveRequest"];
+            };
+        };
+        responses: {
+            202: components["responses"]["JobAccepted"];
+            400: components["responses"]["Invalid"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    rejectSignupRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignupRejectRequest"];
+            };
+        };
+        responses: {
+            202: components["responses"]["JobAccepted"];
+            400: components["responses"]["Invalid"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    retrySignupRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignupRetryRequest"];
+            };
+        };
+        responses: {
+            202: components["responses"]["JobAccepted"];
+            400: components["responses"]["Invalid"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     listUsers: {
