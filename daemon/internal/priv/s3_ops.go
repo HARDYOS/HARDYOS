@@ -42,6 +42,10 @@ func RegisterS3(s *Server, r *s3.Root) {
 	s.Handle(s3.OpManifest, typed(func(ctx context.Context, a s3.ManifestArgs) (any, error) {
 		return map[string]bool{"written": true}, s3Err(r.WriteManifest(ctx, a))
 	}))
+	s.Handle(s3.OpManifestRead, func(ctx context.Context, _ json.RawMessage) (any, error) {
+		m, err := r.Manifest(ctx)
+		return m, s3Err(err)
+	})
 	s.Handle(s3.OpSnapshot, typed(func(ctx context.Context, a s3.SnapshotArgs) (any, error) {
 		snap, err := r.TakeSnapshot(ctx, a)
 		return snap, s3Err(err)

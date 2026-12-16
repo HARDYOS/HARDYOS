@@ -243,6 +243,15 @@ func (s *Server) RunS3(ctx context.Context, opts S3Options) {
 			tick()
 		case <-health.C:
 			s.s3.CheckHealth(ctx)
+			if s.s3.Down() >= 2 {
+				// Started again by root (a crash systemd gave up on, or a stop
+				// by hand), as mail and Docker are.
+				if st, err := s.s3.Store.Settings(ctx); err == nil && st.Enabled {
+					if _, err := s.s3.Apply(ctx, st, s.s3Domains(ctx, st)); err != nil {
+						s.log.Warn("s3: starting RustFS again", "err", err)
+					}
+				}
+			}
 			s.s3AutoSnapshots(ctx)
 		case <-accts.C:
 			s.refreshS3Accounts(ctx)
@@ -285,8 +294,15 @@ func (s *Server) registerS3Jobs(m *jobs.Manager) {
 		if p.Settings != nil {
 			st.QuotaBytes, st.DefaultLimit = p.Settings.QuotaBytes, p.Settings.DefaultLimit
 		}
-		if st.Enabled && st.Pool != "" && st.Pool != p.Pool {
-			return nil, s3.Invalid("S3 storage is on the pool %s", st.Pool)
+		if st.Pool != "" && st.Pool != p.Pool {
+			if st.Enabled {
+				return nil, s3.Invalid("S3 storage is on the pool %s", st.Pool)
+			}
+			// Turning it on elsewhere would start an empty S3 storage and the
+			// records of the buckets on the old pool would be dropped.
+			if b, err := s.s3.Store.Buckets(ctx); err == nil && len(b) > 0 {
+				return nil, s3.Invalid("S3 storage has buckets on the pool %s; turn it on there (moving it to another pool isn't possible yet)", st.Pool)
+			}
 		}
 		st.Enabled, st.Pool = true, p.Pool
 		return s.s3.Apply(ctx, st, s.s3Domains(ctx, st))

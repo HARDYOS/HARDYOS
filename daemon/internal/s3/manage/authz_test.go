@@ -3,7 +3,10 @@ package manage
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/hardyos/hardyos/daemon/internal/auth"
@@ -138,5 +141,62 @@ func TestPurgeSQL(t *testing.T) {
 	}
 	if _, err := st.User(ctx, a.ID); err == nil {
 		t.Fatal("IAM record kept")
+	}
+}
+
+type statusCaller struct{ st s3.Status }
+
+func (c statusCaller) Call(_ context.Context, op string, _, out any) error {
+	if op != s3.OpStatus {
+		return errors.New("not in the test: " + op)
+	}
+	if p, ok := out.(*s3.Status); ok {
+		*p = c.st
+	}
+	return nil
+}
+
+// A RustFS that isn't the one the records are about (not running, its
+// dataset not mounted, empty) changes nothing: no record dropped, no key
+// revoked.
+func TestReconcileGuard(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "h.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	us := &auth.Users{DB: db}
+	a, _ := us.Create(ctx, auth.NewUser{Username: "alice", Role: auth.RoleUser, Password: "correct horse battery a"})
+	st := &Store{DB: db}
+	_ = st.SaveSettings(ctx, Settings{Enabled: true, Pool: "tank", MaxBuckets: 100})
+	_ = st.PutUser(ctx, a.ID, "secret")
+	_ = st.AddBucket(ctx, "alice-b", a.ID)
+	_ = st.AddKey(ctx, Key{AccessKey: "HLAAAAAAAAAAAAAAAAAA", UserID: a.ID, Name: "x"})
+	// An empty RustFS: no users, no buckets.
+	empty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/rustfs/admin/") {
+			_, _ = w.Write([]byte("{}"))
+			return
+		}
+		_, _ = w.Write([]byte(`<ListAllMyBucketsResult><Buckets></Buckets></ListAllMyBucketsResult>`))
+	}))
+	defer empty.Close()
+	accts := &fakeAccounts{m: map[int64]Account{a.ID: {ID: a.ID, Username: "alice", Active: true}}}
+	for _, stt := range []s3.Status{
+		{On: true, Mounted: false, Active: "active"},
+		{On: true, Mounted: true, Active: "failed"},
+		{On: true, Mounted: true, Active: "active"}, // mounted and running, but empty
+	} {
+		svc := &Service{Store: st, Accounts: accts, Endpoint: empty.URL, Priv: statusCaller{stt}}
+		if _, err := svc.Reconcile(ctx); !errors.Is(err, ErrUnsafe) {
+			t.Fatalf("%+v: %v", stt, err)
+		}
+	}
+	if k, _ := st.Keys(ctx, a.ID); len(k) != 1 {
+		t.Fatal("a key record was dropped")
+	}
+	if _, err := st.Bucket(ctx, "alice-b"); err != nil {
+		t.Fatal("a bucket record was dropped")
 	}
 }

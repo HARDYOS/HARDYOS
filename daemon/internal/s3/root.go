@@ -37,6 +37,7 @@ const (
 	OpStop           = "s3.stop"
 	OpStatus         = "s3.status"
 	OpManifest       = "s3.manifest"
+	OpManifestRead   = "s3.manifest.read"
 	OpSnapshot       = "s3.snapshot"
 	OpSnapshots      = "s3.snapshots"
 	OpSnapshotDelete = "s3.snapshot.delete"
@@ -566,6 +567,18 @@ func (r *Root) WriteManifest(ctx context.Context, a ManifestArgs) error {
 	}
 	b, _ := json.MarshalIndent(m, "", "  ")
 	return rootfile.WriteInRootDir(filepath.Join(mp, MetaDir, ManifestName), b, 0o600, 0o700)
+}
+
+// Manifest reads the manifest in the dataset (hardyd adopts owners from
+// it for buckets its records lost).
+func (r *Root) Manifest(ctx context.Context) (*Manifest, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, mp, err := r.mountpoint(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return ReadManifest(mp)
 }
 
 // ReadManifest reads the manifest from a dataset's folder (restores).

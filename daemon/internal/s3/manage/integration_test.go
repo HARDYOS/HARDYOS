@@ -77,6 +77,8 @@ func (c rootCaller) Call(ctx context.Context, op string, args, out any) error {
 		var a s3.ManifestArgs
 		_ = json.Unmarshal(b, &a)
 		err = c.r.WriteManifest(ctx, a)
+	case s3.OpManifestRead:
+		res, err = c.r.Manifest(ctx)
 	case s3.OpSnapshot:
 		var a s3.SnapshotArgs
 		_ = json.Unmarshal(b, &a)
@@ -132,12 +134,14 @@ func (c *procCaller) Call(ctx context.Context, op string, args, out any) error {
 		return nil
 	case s3.OpStatus:
 		if out != nil {
-			b, _ := json.Marshal(s3.Status{On: true, Active: "active"})
+			b, _ := json.Marshal(s3.Status{On: true, Active: "active", Mounted: true})
 			return json.Unmarshal(b, out)
 		}
 		return nil
 	case s3.OpStop:
 		return nil
+	case s3.OpManifestRead:
+		return errors.New("no manifest without a dataset")
 	}
 	return fmt.Errorf("op %s not in the test", op)
 }
