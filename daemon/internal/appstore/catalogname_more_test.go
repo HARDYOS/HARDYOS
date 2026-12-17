@@ -57,7 +57,15 @@ func TestSameCatalogName(t *testing.T) {
 	}{
 		{"Friends", "Friеnds", true}, // Cyrillic е
 		{"Friends", "FRIENDS!", true},
-		{"Friends", "Fr1ends", true},
+		{"Friends", "Fr1ends", false}, // digits aren't read as letters for duplicates
+		{"Mail", "Mall", false},
+		{"MAIL", "Mall", false},
+		{"Lab10", "LabIO", false},
+		{"Lab10", "lab10", true},
+		{"Friends", "Frіends", true}, // Cyrillic і
+		{"Friends", "ꓝꓣiends", true}, // Lisu F and R
+		{"Cafe apps", "Café apps", true},
+		{"Friends", "Ｆｒｉｅｎｄｓ", true}, // full-width
 		{"Friends", "Friend", false},
 		{"★", "★", true},
 		{"★", "☆", false},
@@ -119,7 +127,7 @@ func TestRefreshKeepsTheImportedName(t *testing.T) {
 func TestImportRefusesLookalikeOfExistingCatalog(t *testing.T) {
 	ctx := context.Background()
 	db := catalogDB(t)
-	srv, u := catalogServer(t, `{"name":"Fr1ends","apps":[]}`)
+	srv, u := catalogServer(t, `{"name":"Fríends","apps":[]}`)
 	storeCatalog(t, db, "https://old.example/index.json", "Friends")
 	storeCatalog(t, db, "https://older.example/index.json", "FRIENDS!") // from before: still listed
 	s := &Store{DB: db, Client: srv.Client()}
@@ -129,5 +137,49 @@ func TestImportRefusesLookalikeOfExistingCatalog(t *testing.T) {
 	}
 	if cs, _ := s.Catalogs(ctx); len(cs) != 2 {
 		t.Fatalf("catalogs = %d, want the 2 existing", len(cs))
+	}
+}
+
+// Review of #61-#68, Low: Lisu, Coptic and Canadian Syllabics look-alikes
+// and vertical bars for l still spelled the reserved names.
+func TestCatalogNameRefusesOtherScriptLookalikes(t *testing.T) {
+	for name, why := range map[string]string{
+		"ꓧꓮꓣꓓꓡꓲꓠꓰꓳꓢ":  "all Lisu",
+		"ꓧꓮꓣꓓꓬꓳꓢ":     "HardyOS in Lisu",
+		"ⲎⲀrdlineOS":  "Coptic H and A",
+		"ⲎⲀrdyOS":     "Coptic H and A in HardyOS",
+		"ᕼardyOS":     "Canadian Syllabics H",
+		"Hard|ineOS":  "vertical line for l",
+		"Hard｜ineOS":  "full-width vertical line",
+		"Hard∣ineOS":  "divides sign",
+		"Hard│ineOS":  "box-drawing vertical",
+		"HardꓲineOS":  "Lisu I",
+		"Hardline ꓳS": "Lisu O",
+	} {
+		if err := checkCatalogName(name); err == nil {
+			t.Errorf("accepted %q (%s)", name, why)
+		}
+	}
+}
+
+// Latin with any other script's letters is refused, not just the scripts
+// known to have look-alikes; Japanese, Chinese and Korean mixes aren't.
+func TestCatalogNameRefusesLatinWithAnyOtherScript(t *testing.T) {
+	for name, why := range map[string]string{
+		"ꓝriends apps": "Lisu F",
+		"Ⲁpps":         "Coptic A",
+		"ᑭhotos":       "Canadian Syllabics P",
+		"Apps שלום":    "Hebrew",
+		"Apps ⴰⴱ":      "Tifinagh",
+		"Apps あ ㄅ":     "Hiragana with Bopomofo",
+	} {
+		if err := checkCatalogName(name); err == nil {
+			t.Errorf("accepted %q (%s)", name, why)
+		}
+	}
+	for _, name := range []string{"Tokyo 東京 apps", "Anime アニメ apps", "Seoul 서울 apps", "Taipei 臺北 ㄅㄆ", "ⲀⲠⲠⲤ", "ᐊᐳᐸ", "שלום 2"} {
+		if err := checkCatalogName(name); err != nil {
+			t.Errorf("refused %q: %v", name, err)
+		}
 	}
 }
