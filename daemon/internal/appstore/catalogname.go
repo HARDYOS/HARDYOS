@@ -33,44 +33,98 @@ func invisibleRune(r rune) bool {
 		unicode.Is(unicode.Variation_Selector, r)
 }
 
-// lookalikeScripts are the scripts with letters that pass for Latin ones.
-var lookalikeScripts = []*unicode.RangeTable{unicode.Cyrillic, unicode.Greek, unicode.Armenian, unicode.Cherokee}
+// cjkScripts are the scripts that are written together with Han (and
+// Latin) in Japanese, Chinese and Korean text: UTS #39's "highly
+// restrictive" level allows Latin with Han and Hiragana and Katakana, with
+// Han and Bopomofo, or with Han and Hangul.
+var cjkScripts = []*unicode.RangeTable{unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Bopomofo, unicode.Hangul}
 
-// mixedScript reports a name that mixes Latin letters with Cyrillic, Greek,
-// Armenian or Cherokee ones, or with Latin small capitals or regional
-// indicator letters. A name in one of those scripts alone (or in any other
-// script, with or without Latin) is fine.
+// letterScript is the script of a letter or digit, nil for Common and
+// Inherited ones (ASCII digits, combining marks) and for anything else.
+func letterScript(r rune) *unicode.RangeTable {
+	if !unicode.IsLetter(r) && !unicode.IsDigit(r) || unicode.Is(unicode.Common, r) || unicode.Is(unicode.Inherited, r) {
+		return nil
+	}
+	if unicode.Is(unicode.Latin, r) {
+		return unicode.Latin
+	}
+	for _, t := range unicode.Scripts {
+		if unicode.Is(t, r) {
+			return t
+		}
+	}
+	return nil
+}
+
+// mixedScript reports a name that mixes Latin letters with letters or
+// digits of any other script (Cyrillic, Greek, Lisu, Coptic, Canadian
+// Syllabics, ...), or with Latin small capitals or regional indicator
+// letters. The one exception is UTS #39's "highly restrictive" set: Latin
+// with Han, Hiragana and Katakana (Japanese), Han and Bopomofo (Chinese) or
+// Han and Hangul (Korean). A name in one script other than Latin (with
+// Common characters such as digits, spaces and punctuation) is fine.
 func mixedScript(name string) bool {
-	latin, other, tricks := false, false, false
+	latin, tricks := false, false
+	others := map[*unicode.RangeTable]bool{}
 	for _, r := range name {
 		if _, ok := regionalIndicator(r); ok || smallCapital(r) {
 			tricks = true
 			continue
 		}
-		if unicode.Is(unicode.Latin, r) {
+		switch t := letterScript(r); t {
+		case nil:
+		case unicode.Latin:
 			latin = true
-			continue
-		}
-		for _, t := range lookalikeScripts {
-			if unicode.Is(t, r) {
-				other = true
-			}
+		default:
+			others[t] = true
 		}
 	}
-	return latin && (other || tricks)
+	if !latin {
+		return false
+	}
+	if tricks {
+		return true
+	}
+	if len(others) == 0 {
+		return false
+	}
+	for _, t := range cjkScripts {
+		delete(others, t)
+	}
+	return len(others) > 0 || mixedCJK(name)
+}
+
+// mixedCJK reports a name that mixes the CJK scripts in a way no language
+// does: Hiragana or Katakana with Bopomofo or Hangul, or Bopomofo with
+// Hangul.
+func mixedCJK(name string) bool {
+	has := func(t *unicode.RangeTable) bool {
+		return strings.IndexFunc(name, func(r rune) bool { return unicode.Is(t, r) }) >= 0
+	}
+	japanese := has(unicode.Hiragana) || has(unicode.Katakana)
+	n := 0
+	for _, b := range []bool{japanese, has(unicode.Bopomofo), has(unicode.Hangul)} {
+		if b {
+			n++
+		}
+	}
+	return n > 1
 }
 
 // catalogSkeleton reduces a name to what it looks like (lookalike.Skeleton:
-// "Hardline OS" and "hardline-os" both become "hardllneos").
+// "Hardline OS", "hardline-os" and "Hard|ine OS" all become "hardllneos").
 func catalogSkeleton(name string) string { return lookalike.Skeleton(name) }
 
 // regionalIndicator maps the regional indicator symbols (flag letters) to a-z.
 func regionalIndicator(r rune) (rune, bool) { return lookalike.RegionalIndicator(r) }
 
-// sameCatalogName reports two names that look the same: equal skeletons,
-// or (for names without letters or digits) equal ignoring case.
+// sameCatalogName reports two names that look the same: equal
+// lookalike.Confusable forms (other scripts' look-alikes, case, accents and
+// punctuation ignored, but not digits for letters or i/I/l, so "Mail" and
+// "Mall" are two names), or (for names without letters or digits) equal
+// ignoring case. The reserved-name check uses the stricter skeleton.
 func sameCatalogName(a, b string) bool {
-	sa, sb := catalogSkeleton(a), catalogSkeleton(b)
+	sa, sb := lookalike.Confusable(a), lookalike.Confusable(b)
 	if sa == "" || sb == "" {
 		return strings.EqualFold(a, b)
 	}
@@ -89,7 +143,7 @@ func checkCatalogName(name string) error {
 		return apps.Problems{`a third-party catalog can't be called "HardlineOS" (or "HardyOS"), however it's written`}
 	}
 	if mixedScript(norm.NFKC.String(name)) {
-		return apps.Problems{"the catalog's name mixes Latin letters with look-alike letters of another script (Cyrillic, Greek, Armenian, Cherokee, small capitals or flag letters)"}
+		return apps.Problems{"the catalog's name mixes Latin letters with letters of another script (such as Cyrillic, Greek or Lisu), small capitals or flag letters"}
 	}
 	return nil
 }

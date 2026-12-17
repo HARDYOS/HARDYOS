@@ -9875,7 +9875,7 @@ export interface components {
             name?: string;
             password?: string;
         };
-        /** @description The result of a boot disk job (replace, attach, detach). */
+        /** @description The result of a boot disk job (replace, attach, detach). Documentation only: no operation returns it directly, because a job's `result` is a free-form object (see Job); the boot disk endpoints' descriptions name it as the shape their job's result takes. */
         BootJobResult: components["schemas"]["PoolStatus"] & {
             /** @description Problems that didn't stop the operation, such as the firmware's boot entries (decision 571) */
             warnings: string[];

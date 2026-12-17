@@ -723,7 +723,7 @@ func (s *Service) migrate(ctx context.Context, snap *cluster.Snapshot, self clus
 	after, _, ok := s.snapshot()
 	for _, p := range body.Creds {
 		key := state.CredKey(p.ID)
-		if err == nil && ok && after.Passkeys != nil && after.Passkeys.Creds[key] != nil {
+		if err == nil && ok && took(after.Passkeys, p) {
 			taken++
 			continue
 		}
@@ -735,6 +735,17 @@ func (s *Service) migrate(ctx context.Context, snap *cluster.Snapshot, self clus
 	if taken > 0 {
 		s.audit(ctx, "auth.passkey.share", ps.Base, fmt.Sprintf("%d passkeys of domain accounts made on this server now work on every server of the cluster", taken))
 	}
+}
+
+// took reports whether the state now has this passkey, not just its
+// credential id: another server may have shared a colliding id first, which
+// the cluster didn't take from here (so it isn't counted or audited).
+func took(ps *cluster.PasskeyState, p cluster.SyncedPasskey) bool {
+	if ps == nil {
+		return false
+	}
+	c := ps.Creds[state.CredKey(p.ID)]
+	return c != nil && c.Anchor == p.Anchor && bytes.Equal(c.PublicKey, p.PublicKey)
 }
 
 // migrationRetry is how long a passkey the cluster didn't take isn't
@@ -760,8 +771,16 @@ func (s *Service) refuseMigration(key string) {
 				delete(s.migRefused, k)
 			}
 		}
-		if len(s.migRefused) >= maxLimited {
-			return
+		// Still full of live entries: the oldest makes room, so the newest
+		// refusal is always recorded (it is the one that would loop now).
+		for len(s.migRefused) >= maxLimited {
+			oldest, ot := "", time.Time{}
+			for k, t := range s.migRefused {
+				if oldest == "" || t.Before(ot) || t.Equal(ot) && k < oldest {
+					oldest, ot = k, t
+				}
+			}
+			delete(s.migRefused, oldest)
 		}
 	}
 	s.migRefused[key] = s.now()

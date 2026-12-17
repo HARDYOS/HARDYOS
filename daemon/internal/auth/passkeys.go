@@ -1216,18 +1216,24 @@ func (p *Passkeys) Remove(ctx context.Context, uid, id int64) error {
 		}
 		return p.Cluster.Sync(ctx)
 	}
-	return immediateTx(ctx, p.DB, func(q txConn) error { return deleteLocal(ctx, q, r, p.now(), false) })
+	return immediateTx(ctx, p.DB, func(q txConn) error { return deleteLocal(ctx, q, r, p.now(), false, true) })
 }
 
 // deleteLocal deletes a passkey of this server's own, or a dormant copy:
 // that one is remembered (never copied here again) and removed from the
-// cluster once it can be (decision 560).
-func deleteLocal(ctx context.Context, q txConn, r *pkRow, now time.Time, keepOne bool) error {
+// cluster once it can be (decision 560). admin: an administrator's removal
+// of the passkey everywhere (Remove), whose keepOne replaces a pending
+// one's; a person's own removal only ever adds keep-one (decision 560).
+func deleteLocal(ctx context.Context, q txConn, r *pkRow, now time.Time, keepOne, admin bool) error {
 	if r.synced {
 		// One record per credential id and anchor; a new removal of the
 		// same pair pends again with what is known now.
+		keep := "MAX(keep_one, excluded.keep_one)"
+		if admin {
+			keep = "excluded.keep_one"
+		}
 		if _, err := q.ExecContext(ctx, `INSERT INTO passkey_sync_removed (credential_id, anchor, passkey_created, keep_one, created_at) VALUES (?, ?, ?, ?, ?)
-			ON CONFLICT (credential_id, anchor) DO UPDATE SET passkey_created = excluded.passkey_created, keep_one = MAX(keep_one, excluded.keep_one), done = 0, created_at = excluded.created_at`,
+			ON CONFLICT (credential_id, anchor) DO UPDATE SET passkey_created = excluded.passkey_created, keep_one = `+keep+`, done = 0, created_at = excluded.created_at`,
 			r.credID, r.anchor, r.created, keepOne, store.FormatTime(now)); err != nil {
 			return err
 		}
@@ -1344,7 +1350,7 @@ func (p *Passkeys) RemoveKeepingFactor(ctx context.Context, u *User, id int64, r
 				keepOne = own == 0
 			}
 		}
-		return deleteLocal(ctx, q, r, p.now(), keepOne)
+		return deleteLocal(ctx, q, r, p.now(), keepOne, false)
 	})
 }
 

@@ -109,6 +109,18 @@ export function jobWarnings(job: Job): string[] {
   return Array.isArray(w) ? w.filter((x): x is string => typeof x === "string" && x !== "") : [];
 }
 
+/**
+ * Whether a job's output can hold text an app's catalog provided (an app
+ * job, or one whose parameters name a catalog): the catalog's name if it
+ * gave one, "" if not, undefined for jobs about HardlineOS's own things.
+ */
+export function jobCatalogSource(job: Pick<Job, "kind" | "params">): string | undefined {
+  const p = (job.params ?? {}) as { sourceName?: unknown };
+  const name = typeof p.sourceName === "string" ? p.sourceName : "";
+  if (job.kind.startsWith("apps.") || name) return name;
+  return undefined;
+}
+
 /** Live progress for one job, with its outcome when it finishes. */
 export function JobProgress({ id, onDone }: { id: string; onDone?: (job: Job) => void }) {
   const { data: job } = useJob(id);
@@ -122,12 +134,26 @@ export function JobProgress({ id, onDone }: { id: string; onDone?: (job: Job) =>
   if (job.state === "failed") return <Alert tone="bad" title={`${job.title} failed`}>{job.error}</Alert>;
   if (job.state === "cancelled") return <Alert tone="warn" title={`${job.title} was cancelled`} />;
   if (job.state === "succeeded") {
-    // Problems that didn't stop the job (for example the firmware's boot entries, decision 571).
+    // Problems that didn't stop the job (for example the firmware's boot
+    // entries, decision 571), shown for every kind as the job's own output:
+    // each line names the job kind, and stays React text (never HTML).
     const warnings = jobWarnings(job);
     if (warnings.length) {
+      const catalog = jobCatalogSource(job);
       return (
-        <Alert tone="warn" title={`${job.title}: done, with a warning`}>
-          {warnings.join(" ")}
+        <Alert tone="warn" title={`${job.title}: done, with ${warnings.length === 1 ? "a warning" : `${warnings.length} warnings`}`}>
+          <ul className="job-warnings" aria-label="Job output" style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+            {warnings.map((w, i) => (
+              <li key={i}>
+                <span className="mono muted">{job.kind}:</span> {w}
+              </li>
+            ))}
+          </ul>
+          {catalog !== undefined && (
+            <span className="small muted" style={{ display: "block", marginTop: 4 }}>
+              {catalog ? `Names and text in these lines come from the app's catalog (${catalog}).` : "Names and text in these lines come from the app's catalog."}
+            </span>
+          )}
         </Alert>
       );
     }

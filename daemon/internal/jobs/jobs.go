@@ -146,7 +146,9 @@ type Manager struct {
 // ErrUnknownKind is returned when submitting an unregistered job kind.
 var ErrUnknownKind = errors.New("unknown job kind")
 
-// Register adds a job kind. Call before Start.
+// Register adds a job kind. It is safe at any time, before or after Start
+// (several kinds register after Start; the manager's lock covers it): a job
+// of the kind can be submitted once Register returns.
 func (m *Manager) Register(k Kind) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

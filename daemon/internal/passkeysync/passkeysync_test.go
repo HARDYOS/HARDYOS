@@ -1365,3 +1365,52 @@ func TestMigrationRefusedBackstop(t *testing.T) {
 		t.Fatal("never retried")
 	}
 }
+
+// Review of #58, Low: when the backstop is full of live entries, the oldest
+// makes room and the new refusal is recorded.
+func TestMigrationRefusedBackstopFull(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	s := &Service{Now: func() time.Time { return now }}
+	for i := 0; i < maxLimited; i++ {
+		s.refuseMigration(fmt.Sprintf("k%d", i))
+		if i == 0 {
+			now = now.Add(time.Second) // k0 is the oldest
+		}
+	}
+	now = now.Add(time.Second)
+	s.refuseMigration("new")
+	if !s.migrationRefused("new") {
+		t.Fatal("a new refusal was dropped when the backstop was full")
+	}
+	if s.migrationRefused("k0") || !s.migrationRefused("k1") || len(s.migRefused) != maxLimited {
+		t.Fatalf("eviction: k0 %v, k1 %v, %d entries", s.migrationRefused("k0"), s.migrationRefused("k1"), len(s.migRefused))
+	}
+}
+
+// Review of #58, Low: a passkey counts as taken only when the state holds
+// it (anchor and public key), not when a colliding credential id another
+// server shared first is there.
+func TestTookComparesAnchorAndKey(t *testing.T) {
+	p := cluster.SyncedPasskey{ID: []byte{1, 2, 3}, Anchor: aliceGUID, PublicKey: []byte{9, 9}}
+	ps := &cluster.PasskeyState{Creds: map[string]*cluster.SyncedPasskey{}}
+	if took(nil, p) || took(ps, p) {
+		t.Fatal("taken without being in the state")
+	}
+	other := p
+	other.Anchor = otherGUID
+	ps.Creds[state.CredKey(p.ID)] = &other
+	if took(ps, p) {
+		t.Fatal("a colliding id of another account counted as taken")
+	}
+	otherKey := p
+	otherKey.PublicKey = []byte{8, 8}
+	ps.Creds[state.CredKey(p.ID)] = &otherKey
+	if took(ps, p) {
+		t.Fatal("a colliding id with another key counted as taken")
+	}
+	same := p
+	ps.Creds[state.CredKey(p.ID)] = &same
+	if !took(ps, p) {
+		t.Fatal("the passkey itself not counted")
+	}
+}
