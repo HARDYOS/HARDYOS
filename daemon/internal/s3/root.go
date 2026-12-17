@@ -479,6 +479,14 @@ func (r *Root) Stop(ctx context.Context) error {
 		}
 	}
 	_ = os.Remove(filepath.Join(r.dropInDir(), "hardyos-volume.conf"))
+	if r.held() && r.heldReason() == HeldRestoreFailed {
+		// Half-written data from a failed restore: turning S3 storage off
+		// and on again mustn't start RustFS on it. The hold and the setup
+		// stay (rollbacks and restores need the pool), and only a rollback
+		// or another restore ends it (final check of #63, Low-2).
+		r.log().Warn("s3: stopped; the data a failed restore left stays held until it's rolled back or restored again")
+		return nil
+	}
 	r.unhold()
 	if err := os.Remove(r.stateFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -812,6 +820,12 @@ func (r *Root) ReplaceFrom(ctx context.Context, snapshot string) (string, error)
 var snapLabelRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,200}$`)
 
 // ---- backups -----------------------------------------------------------
+
+// HalfRestored reports whether the dataset holds what a failed restore
+// left half written (held, restore-failed): it isn't a source for backups
+// or replication until a rollback or another restore replaces it (review
+// of #69, L3).
+func (r *Root) HalfRestored() bool { return r.held() && r.heldReason() == HeldRestoreFailed }
 
 // BackupSource is the dataset cloud backups snapshot (ErrNotSetUp when
 // S3 storage isn't on). The manifest hardyd keeps in it is the

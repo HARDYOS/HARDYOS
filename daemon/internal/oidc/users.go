@@ -173,7 +173,7 @@ func (p *Provider) CheckAnchor(ctx context.Context, u *auth.User, anchor string,
 			// Another person with the same name: nothing of the old one
 			// carries over. Everything they held goes in this transaction, or
 			// nothing changes (fail closed).
-			if err := p.purgePredecessor(ctx, q, u); err != nil {
+			if err := p.purgePredecessor(ctx, q, u, curGUID); err != nil {
 				return err
 			}
 			if !interactive {
@@ -207,7 +207,7 @@ func (p *Provider) CheckAnchor(ctx context.Context, u *auth.User, anchor string,
 // notices, recovery codes, the record of wrong codes). The new owner then
 // starts like any account: administrators must set up two-factor sign-in,
 // others may (decision 541).
-func (p *Provider) purgePredecessor(ctx context.Context, q auth.TxConn, u *auth.User) error {
+func (p *Provider) purgePredecessor(ctx context.Context, q auth.TxConn, u *auth.User, fromAnchor string) error {
 	if _, err := revokeWhere(ctx, q, p.now(), `user_id = ?`, u.ID); err != nil {
 		return err
 	}
@@ -241,6 +241,15 @@ func (p *Provider) purgePredecessor(ctx context.Context, q auth.TxConn, u *auth.
 		if _, err := q.ExecContext(ctx, stmt, u.ID); err != nil {
 			return err
 		}
+	}
+	// A tombstone with the predecessor's anchor (as manage.TombstoneSQL):
+	// their IAM user and keys are never offered for restore to the new
+	// owner, and the row has no S3 access until the new owner's anchor is
+	// recorded. oidc_subjects keeps its guid (a non-interactive replace
+	// records the new one at the next sign-in).
+	if _, err := q.ExecContext(ctx, `INSERT INTO s3_purged (user_id, from_anchor, at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+	ON CONFLICT(user_id, from_anchor) DO UPDATE SET at = excluded.at`, u.ID, fromAnchor); err != nil {
+		return err
 	}
 	return nil
 }

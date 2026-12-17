@@ -228,6 +228,23 @@ func TestRootRestoreDataFailure(t *testing.T) {
 			if _, err := r.Apply(context.Background(), goodArgs()); err == nil || !strings.Contains(err.Error(), "half way") {
 				t.Fatalf("applied over a failed restore: %v", err)
 			}
+			// Turning it off and on again doesn't end the hold (final
+			// check of #63, Low-2); the setup stays for a rollback.
+			if err := r.Stop(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if !r.HalfRestored() {
+				t.Fatal("not a backup or replication source to refuse")
+			}
+			if r.heldReason() != HeldRestoreFailed || !r.held() {
+				t.Fatalf("stop ended the hold: %q", r.heldReason())
+			}
+			if _, err := r.load(); err != nil {
+				t.Fatalf("setup gone: %v", err)
+			}
+			if _, err := r.Apply(context.Background(), goodArgs()); err == nil || !strings.Contains(err.Error(), "half way") {
+				t.Fatalf("applied after off and on: %v", err)
+			}
 		}
 		lines := strings.Join(f.Lines(), "\n")
 		if strings.Contains(lines, "systemctl start") || strings.Contains(lines, "systemctl restart") {

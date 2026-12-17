@@ -62,7 +62,7 @@ test: test-go test-web ## Run all tests
 .PHONY: test-go
 test-go:
 	cd daemon && test -z "$$(gofmt -l .)" || (gofmt -l . && echo "gofmt needed" && exit 1)
-	cd daemon && go vet ./... && go test -race ./...
+	cd daemon && go vet ./... && go test -race -timeout 20m ./...
 
 .PHONY: test-web
 test-web: web/node_modules

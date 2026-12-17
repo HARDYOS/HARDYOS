@@ -60,6 +60,7 @@ const (
 	JobKindS3Rollback       = "s3.rollback"
 	JobKindS3CleanUp        = "s3.accounts.cleanup"
 	JobKindS3Restore        = "s3.accounts.restore"
+	JobKindS3Dismiss        = "s3.attention.dismiss"
 )
 
 // s3Params is every S3 job's parameters (only what applies is set; never
@@ -138,12 +139,57 @@ func (a s3Accounts) List(ctx context.Context) ([]manage.Account, error) {
 	if err != nil {
 		return nil, err
 	}
+	anchors, err := a.anchors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	purged, err := a.s.s3.Store.Purged(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]manage.Account, 0, len(list))
 	for _, u := range list {
+		// A row whose recorded anchor is still a predecessor's (replaced
+		// non-interactively, the new owner hasn't signed in) has no S3
+		// access (review of #69).
+		pending := manage.PurgedPending(anchors[u.ID], purged[u.ID])
 		out = append(out, manage.Account{ID: u.ID, Username: u.Username, Principal: u.Principal, Groups: u.Groups,
-			Admin: u.IsAdmin(), Active: !u.Disabled && !gone[u.ID]})
+			Admin: u.IsAdmin(), Active: !u.Disabled && !gone[u.ID] && !pending, Domain: u.Source == auth.SourceDomain, Anchor: anchors[u.ID]})
 	}
 	return out, nil
+}
+
+// anchors are the directory objects domain account rows are recorded to
+// (oidc_subjects; decision 541).
+func (a s3Accounts) anchors(ctx context.Context) (map[int64]string, error) {
+	rows, err := a.s.cfg.DB.QueryContext(ctx, `SELECT user_id, guid FROM oidc_subjects`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var g string
+		if err := rows.Scan(&id, &g); err != nil {
+			return nil, err
+		}
+		out[id] = g
+	}
+	return out, rows.Err()
+}
+
+// s3Purge removes the IAM user and keys of an account row that passed to
+// another person, at once and whatever waits (final check of #63, M1).
+func (s *Server) s3Purge(ctx context.Context, uid int64) {
+	if s.s3 == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if err := s.s3.Purge(ctx, uid); err != nil {
+		s.log.Warn("s3: removing a replaced account's IAM user", "user", uid, "err", err)
+	}
 }
 
 // s3AccountGone: a domain account was found deleted, turned off or
@@ -524,6 +570,13 @@ func (s *Server) registerS3Jobs(m *jobs.Manager) {
 		s.s3Kick()
 		return res, nil
 	}))
+	kind(JobKindS3Dismiss, true, same(func(ctx context.Context, p s3Params) (any, error) {
+		if err := s.s3.Dismiss(ctx, p.Confirm); err != nil {
+			return nil, err
+		}
+		s.s3Kick()
+		return map[string]bool{"dismissed": true}, nil
+	}))
 	kind(JobKindS3Restore, true, same(func(ctx context.Context, p s3Params) (any, error) {
 		got, err := s.s3.RestoreAccounts(ctx, p.Confirm, p.Digest)
 		if len(got) > 0 {
@@ -623,6 +676,10 @@ func (s *Server) writeS3Error(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalid", err.Error())
 	case errors.Is(err, manage.ErrOff):
 		writeError(w, http.StatusConflict, "off", err.Error())
+	case errors.Is(err, manage.ErrUnsafe):
+		writeError(w, http.StatusConflict, "unsafe", err.Error())
+	case errors.Is(err, manage.ErrStillUnknown):
+		writeError(w, http.StatusConflict, "still_unknown", err.Error())
 	case errors.Is(err, manage.ErrWaitingForAdmin):
 		writeError(w, http.StatusServiceUnavailable, "waiting_for_admin", err.Error())
 	case errors.Is(err, manage.ErrNoBucket), errors.Is(err, manage.ErrNoKey), errors.Is(err, sql.ErrNoRows):
@@ -665,6 +722,7 @@ func (s *Server) s3Routes() {
 	m.Handle("POST /api/v1/s3/snapshots/{name}/rollback", s.admin(s.handleS3Rollback))
 	m.Handle("GET /api/v1/s3/attention", s.admin(s.handleS3Attention))
 	m.Handle("POST /api/v1/s3/accounts/cleanup", s.admin(s.handleS3CleanUp))
+	m.Handle("POST /api/v1/s3/attention/dismiss", s.admin(s.handleS3Dismiss))
 	m.Handle("POST /api/v1/s3/accounts/restore", s.admin(s.handleS3RestoreAccounts))
 	m.Handle("GET /api/v1/s3/buckets", s.authed(s.handleS3Buckets))
 	m.Handle("POST /api/v1/s3/buckets", s.authed(s.handleS3CreateBucket))
@@ -910,6 +968,19 @@ func (s *Server) handleS3Attention(w http.ResponseWriter, r *http.Request, u *au
 		return
 	}
 	writeJSON(w, http.StatusOK, att)
+}
+
+// handleS3Dismiss ends a wait with nothing unknown left ("dismiss the S3
+// wait" typed; 409 while anything unknown is there; never removes
+// anything).
+func (s *Server) handleS3Dismiss(w http.ResponseWriter, r *http.Request, u *auth.User) {
+	var req ConfirmRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if out, ok := s.runS3Job(w, r, u, JobKindS3Dismiss, "End S3 storage's wait for an administrator", "s3", s3Params{Confirm: req.Confirm}); ok {
+		writeJSON(w, http.StatusOK, out)
+	}
 }
 
 // handleS3CleanUp deletes the accounts and keys RustFS has that

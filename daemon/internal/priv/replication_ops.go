@@ -223,6 +223,13 @@ func (r *ReplicationItems) s3Item(ctx context.Context) (*replica.LocalItem, erro
 	return &replica.LocalItem{Kind: replica.KindS3, ID: replica.S3Item, Name: "S3 storage", Pool: pool, Dataset: ds}, nil
 }
 
+// s3HalfRestored: S3 storage holds what a failed restore left half
+// written; it's no source for replication (review of #69, L3).
+func (r *ReplicationItems) s3HalfRestored() bool {
+	h, ok := r.S3.(interface{ HalfRestored() bool })
+	return ok && h.HalfRestored()
+}
+
 // S3Pool implements replica.Restorer.
 func (r *ReplicationItems) S3Pool(ctx context.Context) (string, error) {
 	li, err := r.s3Item(ctx)
@@ -350,7 +357,7 @@ func (r *ReplicationItems) List(ctx context.Context) ([]replica.LocalItem, error
 	if li, err := r.mailItem(ctx); err == nil {
 		out = append(out, *li)
 	}
-	if li, err := r.s3Item(ctx); err == nil {
+	if li, err := r.s3Item(ctx); err == nil && !r.s3HalfRestored() {
 		out = append(out, *li)
 	}
 	return out, nil
@@ -402,6 +409,9 @@ func (r *ReplicationItems) Resolve(ctx context.Context, kind, id string) (string
 		li, err := r.s3Item(ctx)
 		if err != nil || id != replica.S3Item {
 			return "", fmt.Errorf("s3: %w", replica.ErrNotFound)
+		}
+		if r.s3HalfRestored() {
+			return "", errors.New("S3 storage isn't replicated while a restore that stopped half way is held; roll it back or restore again first")
 		}
 		return li.Dataset, nil
 	case replica.KindMail:

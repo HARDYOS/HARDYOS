@@ -1,7 +1,7 @@
 import type { S3Bucket, S3Key, S3NewKey, S3Share } from "@hardy/api-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, errorMessage, unwrap } from "../../api";
+import { api, unwrap } from "../../api";
 import { bytes, dateTime } from "../../format";
 import { BucketIcon, KeyIcon, PlusIcon, TrashIcon, UsersIcon } from "../../icons";
 import { type AppProps, useShell } from "../../shell";
@@ -9,7 +9,7 @@ import { Alert, AppLayout, Badge, Button, Card, EmptyState, ErrorBox, Field, Loa
 import { ConfirmDialog, Dialog } from "../../ui/Dialog";
 import { toast } from "../../ui/toasts";
 import { BucketBrowser } from "./BucketBrowser";
-import { bucketNameProblem, s3Keys, useAccessKeys, useBuckets, useS3Info } from "./s3Api";
+import { bucketNameProblem, s3Error, s3ErrorMessage, s3Keys, useAccessKeys, useBuckets, useS3Info } from "./s3Api";
 import "./s3.css";
 
 const KEYS = "__keys";
@@ -25,7 +25,7 @@ export default function S3Buckets({ args }: AppProps) {
   const [creating, setCreating] = useState(false);
 
   if (info.isPending) return <Loading label="Opening S3 Buckets…" />;
-  if (info.isError) return <ErrorBox error={info.error} onRetry={() => info.refetch()} />;
+  if (info.isError) return <ErrorBox error={s3Error(info.error)} onRetry={() => info.refetch()} />;
   if (!info.data.enabled)
     return (
       <div className="pad">
@@ -178,7 +178,7 @@ function CreateBucket({ onClose, onMade }: { onClose: () => void; onMade: (n: st
           onMade(name);
           onClose();
         } catch (e) {
-          setErr(errorMessage(e));
+          setErr(s3ErrorMessage(e));
           setBusy(false);
         }
       }}
@@ -246,7 +246,7 @@ function Sharing({ bucket }: { bucket: S3Bucket }) {
       await qc.invalidateQueries({ queryKey: ["s3", "buckets"] });
       toast("success", "Sharing saved");
     } catch (e) {
-      setErr(errorMessage(e));
+      setErr(s3ErrorMessage(e));
     }
     setBusy(false);
   };
@@ -325,7 +325,7 @@ function BucketSettings({ bucket, admin, onGone }: { bucket: S3Bucket; admin: bo
         {versioning.isPending ? (
           <Loading />
         ) : versioning.isError ? (
-          <ErrorBox error={versioning.error} />
+          <ErrorBox error={s3Error(versioning.error)} />
         ) : (
           <Toggle
             label="Keep older versions"
@@ -336,7 +336,7 @@ function BucketSettings({ bucket, admin, onGone }: { bucket: S3Bucket; admin: bo
                 await unwrap(api.PUT("/s3/buckets/{bucket}/versioning", { params: { path: { bucket: bucket.name } }, body: { enabled: on } }));
                 await versioning.refetch();
               } catch (e) {
-                toast("error", "Couldn't change versioning", errorMessage(e));
+                toast("error", "Couldn't change versioning", s3ErrorMessage(e));
               }
             }}
           />
@@ -355,7 +355,7 @@ function BucketSettings({ bucket, admin, onGone }: { bucket: S3Bucket; admin: bo
                   await qc.invalidateQueries({ queryKey: ["s3", "buckets"] });
                   toast("success", "Owner changed");
                 } catch (e) {
-                  toast("error", "Couldn't change the owner", errorMessage(e));
+                  toast("error", "Couldn't change the owner", s3ErrorMessage(e));
                 }
               }}
             >
@@ -419,7 +419,7 @@ function AccessKeys() {
         {keys.isPending ? (
           <Loading />
         ) : keys.isError ? (
-          <ErrorBox error={keys.error} />
+          <ErrorBox error={s3Error(keys.error)} />
         ) : keys.data.length === 0 ? (
           <EmptyState icon={<KeyIcon size={26} />} title="No access keys yet" />
         ) : (
@@ -539,7 +539,7 @@ function CreateKey({ onClose, onMade }: { onClose: () => void; onMade: (k: S3New
           onMade(k);
           onClose();
         } catch (e) {
-          setErr(errorMessage(e));
+          setErr(s3ErrorMessage(e));
           setBusy(false);
         }
       }}
