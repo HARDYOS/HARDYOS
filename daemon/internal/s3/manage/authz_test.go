@@ -740,6 +740,28 @@ func TestWaitingSyncAndFailedRestore(t *testing.T) {
 	}
 }
 
+func latchNow(t *testing.T, svc *Service) string {
+	t.Helper()
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	l, err := svc.latchLocked(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+func markerNow(t *testing.T, svc *Service) *restoreMarker {
+	t.Helper()
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	mk, err := svc.markerLocked(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mk
+}
+
 func waitingNow(t *testing.T, svc *Service) bool {
 	t.Helper()
 	svc.mu.Lock()
@@ -801,7 +823,11 @@ func TestGuardRefusalLatchesWithUnknowns(t *testing.T) {
 	delete(rfs.users, s3.IAMUser(b.ID))
 	delete(rfs.keys, "HLBBBBBBBBBBBBBBBBBB")
 	rfs.mu.Unlock()
-	if err := svc.Dismiss(ctx, ConfirmDismiss); err != nil || waitingNow(t, svc) {
+	// A marker goes with the wait (one transaction).
+	svc.mu.Lock()
+	_ = svc.saveMarkerLocked(ctx, &restoreMarker{Run: "x", Digest: "x", Latch: "x"})
+	svc.mu.Unlock()
+	if err := svc.Dismiss(ctx, ConfirmDismiss); err != nil || waitingNow(t, svc) || markerNow(t, svc) != nil {
 		t.Fatalf("dismiss with nothing unknown: %v", err)
 	}
 	if _, err := svc.Reconcile(ctx); err != nil {
@@ -942,7 +968,11 @@ func TestInterruptedRestoreCanFinish(t *testing.T) {
 	svc.mu.Lock()
 	plan, err := svc.planLocked(ctx)
 	if err == nil {
-		err = svc.saveMarkerLocked(ctx, markerFor(plan, planDigest(plan), "an-earlier-run"))
+		mk := markerFor(plan, planDigest(plan), "an-earlier-run")
+		mk.Latch, err = svc.latchLocked(ctx)
+		if err == nil {
+			err = svc.saveMarkerLocked(ctx, mk)
+		}
 	}
 	svc.mu.Unlock()
 	if err != nil {
@@ -1000,7 +1030,7 @@ func TestStaleRestoreMarkerUndone(t *testing.T) {
 		t.Fatal(err)
 	}
 	mk := &restoreMarker{Run: "an-earlier-run", Digest: "x", Users: []markerUser{{UserID: a.ID, IAM: s3.IAMUser(a.ID)}},
-		Keys: []s3.ManifestKey{{AccessKey: "HLAAAAAAAAAAAAAAAAAA", UserID: a.ID, Name: "laptop"}}}
+		Keys: []s3.ManifestKey{{AccessKey: "HLAAAAAAAAAAAAAAAAAA", UserID: a.ID, Name: "laptop"}}, Latch: latchNow(t, svc)}
 	svc.mu.Lock()
 	_ = svc.saveMarkerLocked(ctx, mk)
 	svc.mu.Unlock()
@@ -1067,5 +1097,248 @@ func TestRevokedKeyAfterRollbackNeverRestored(t *testing.T) {
 	}
 	if u, _ := st.User(ctx, a.ID); u == nil || u.Limit != 7<<30 {
 		t.Fatalf("limit overwritten: %+v", u)
+	}
+}
+
+// Low finding of earlier reviews: finishing a restore ends the wait and
+// drops the marker in one transaction. When that fails both stay, so a
+// restart undoes the unfinished restore (the wait is still latched) and it
+// can be done again; once it finished, a restart never undoes the live
+// records, and a marker left without a wait (an older version's failed
+// clear) is only dropped.
+func TestRestoreClearFailsThenRestart(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "h.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	us := &auth.Users{DB: db}
+	a, _ := us.Create(ctx, auth.NewUser{Username: "alice", Role: auth.RoleUser, Password: "correct horse battery a"})
+	st := &Store{DB: db}
+	_ = st.SaveSettings(ctx, Settings{Enabled: true, Pool: "tank", MaxBuckets: 100})
+	rfs := newFakeRustFS(map[string]string{s3.IAMUser(a.ID): "enabled"}, map[string]string{"HLAAAAAAAAAAAAAAAAAA": s3.IAMUser(a.ID)})
+	defer rfs.Close()
+	m := s3.Manifest{Format: 1, Users: []s3.ManifestUser{{ID: a.ID, Principal: "alice", Limit: -1}},
+		Keys: []s3.ManifestKey{{AccessKey: "HLAAAAAAAAAAAAAAAAAA", UserID: a.ID, Name: "laptop"}}}
+	accts := &fakeAccounts{m: map[int64]Account{a.ID: {ID: a.ID, Username: "alice", Principal: "alice", Active: true}}}
+	svc := &Service{Store: st, Accounts: accts, Endpoint: rfs.URL, Priv: manifestCaller{m: m}}
+	if _, err := svc.Reconcile(ctx); !errors.Is(err, ErrNeedsAdmin) {
+		t.Fatal(err)
+	}
+	att, _ := svc.Attention(ctx)
+	if !att.CanRestore {
+		t.Fatalf("attention: %+v", att)
+	}
+	// Ending the wait fails.
+	if _, err := db.ExecContext(ctx, `CREATE TRIGGER fail_end BEFORE UPDATE ON settings WHEN NEW.key = 's3.attention' AND NEW.value = ''
+		BEGIN SELECT RAISE(ABORT, 'injected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RestoreAccounts(ctx, ConfirmRestore, att.PlanDigest); err == nil {
+		t.Fatal("finished although the wait couldn't be ended")
+	}
+	if mk := markerNow(t, svc); mk == nil || !waitingNow(t, svc) {
+		t.Fatalf("marker %+v and wait %v must stay together", mk, waitingNow(t, svc))
+	}
+	if _, err := db.ExecContext(ctx, `DROP TRIGGER fail_end`); err != nil {
+		t.Fatal(err)
+	}
+	// Restart: still waiting, so the unfinished restore is undone.
+	svc2 := &Service{Store: st, Accounts: accts, Endpoint: rfs.URL, Priv: manifestCaller{m: m}}
+	if _, err := svc2.Reconcile(ctx); !errors.Is(err, ErrNeedsAdmin) {
+		t.Fatal(err)
+	}
+	if empty, _ := svc2.recordsEmptyLocked(ctx); !empty || markerNow(t, svc2) != nil {
+		t.Fatal("unfinished restore not undone")
+	}
+	// Done again, finished this time: no marker, no wait.
+	att, _ = svc2.Attention(ctx)
+	if _, err := svc2.RestoreAccounts(ctx, ConfirmRestore, att.PlanDigest); err != nil {
+		t.Fatal(err)
+	}
+	if markerNow(t, svc2) != nil || waitingNow(t, svc2) {
+		t.Fatal("marker or wait left after finishing")
+	}
+	// A marker an older version left behind (its clear failed, the wait
+	// ended): the next run drops it and undoes nothing.
+	svc2.mu.Lock()
+	_ = svc2.saveMarkerLocked(ctx, markerFor([]restorePlan{{view: RestorableAccount{UserID: a.ID}, iam: s3.IAMUser(a.ID),
+		keys: []s3.ManifestKey{{AccessKey: "HLAAAAAAAAAAAAAAAAAA", UserID: a.ID, Name: "laptop"}}}}, att.PlanDigest, "an-older-run"))
+	svc2.mu.Unlock()
+	svc3 := &Service{Store: st, Accounts: accts, Endpoint: rfs.URL, Priv: manifestCaller{m: m}}
+	if _, err := svc3.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if k, _ := st.Keys(ctx, a.ID); len(k) != 1 || markerNow(t, svc3) != nil {
+		t.Fatalf("live records undone (keys %+v) or marker kept", k)
+	}
+	if rfs.keyStatus("HLAAAAAAAAAAAAAAAAAA") != "on" || rfs.userStatus(s3.IAMUser(a.ID)) != "enabled" {
+		t.Fatalf("live key or user turned off:\n%s", rfs.log())
+	}
+}
+
+// Low finding of earlier reviews: a restore finished but its marker
+// survived; a later rollback brought back key K (revoked since, listed in
+// the manifest and the marker) and a transient guard refusal latched a new
+// wait. The marker is from an earlier wait: never used to "finish" a
+// restore, so K isn't offered or turned on; the pass drops it without
+// undoing alice's live records. The same marker written in this wait
+// would be taken (the latch is what refuses it).
+func TestOldMarkerRefusedAfterRollbackAndRefusal(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "h.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	us := &auth.Users{DB: db}
+	a, _ := us.Create(ctx, auth.NewUser{Username: "alice", Role: auth.RoleUser, Password: "correct horse battery a"})
+	st := &Store{DB: db}
+	_ = st.SaveSettings(ctx, Settings{Enabled: true, Pool: "tank", MaxBuckets: 100})
+	_ = st.PutUser(ctx, a.ID, strings.Repeat("s", 40))
+	_ = st.SetLimit(ctx, a.ID, 7<<30)
+	_ = st.AddKey(ctx, Key{AccessKey: "HLAAAAAAAAAAAAAAAAAA", UserID: a.ID, Name: "laptop"})
+	rfs := newFakeRustFS(map[string]string{s3.IAMUser(a.ID): "enabled"},
+		map[string]string{"HLAAAAAAAAAAAAAAAAAA": s3.IAMUser(a.ID), "HLKKKKKKKKKKKKKKKKKK": s3.IAMUser(a.ID)})
+	defer rfs.Close()
+	m := s3.Manifest{Format: 1, Users: []s3.ManifestUser{{ID: a.ID, Principal: "alice", Limit: -1}},
+		Keys: []s3.ManifestKey{{AccessKey: "HLAAAAAAAAAAAAAAAAAA", UserID: a.ID, Name: "laptop"}, {AccessKey: "HLKKKKKKKKKKKKKKKKKK", UserID: a.ID, Name: "revoked"}}}
+	accts := &fakeAccounts{m: map[int64]Account{a.ID: {ID: a.ID, Username: "alice", Principal: "alice", Active: true}}}
+	svc := &Service{Store: st, Accounts: accts, Endpoint: rfs.URL, Priv: statusCaller{s3.Status{On: true, Mounted: false, Active: "active"}}}
+	if _, err := svc.Reconcile(ctx); !errors.Is(err, ErrUnsafe) || !waitingNow(t, svc) {
+		t.Fatalf("guard: %v", err)
+	}
+	svc.Priv = manifestCaller{m: m}
+	svc.mu.Lock()
+	plan, err := svc.planLocked(ctx)
+	svc.mu.Unlock()
+	if err != nil || len(plan) != 1 || len(plan[0].keys) != 2 {
+		t.Fatalf("plan: %+v %v", plan, err)
+	}
+	digest := planDigest(plan)
+	save := func(latch string) {
+		mk := markerFor(plan, digest, "an-older-run")
+		mk.Latch = latch
+		svc.mu.Lock()
+		defer svc.mu.Unlock()
+		if err := svc.saveMarkerLocked(ctx, mk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Control: written in this wait, it would be finished.
+	save(latchNow(t, svc))
+	svc.attView.Store(nil)
+	if att, _ := svc.Attention(ctx); !att.CanRestore {
+		t.Fatal("the latch isn't what decides")
+	}
+	// Left from the earlier wait (and one from before latches were kept).
+	for _, old := range []string{"an-earlier-wait", ""} {
+		save(old)
+		svc.attView.Store(nil)
+		if att, err := svc.Attention(ctx); err != nil || att.CanRestore {
+			t.Fatalf("latch %q: offered: %+v %v", old, att, err)
+		}
+		if _, err := svc.RestoreAccounts(ctx, ConfirmRestore, digest); err == nil {
+			t.Fatalf("latch %q: restored with an old marker", old)
+		}
+		if rfs.keyStatus("HLKKKKKKKKKKKKKKKKKK") != "off" {
+			t.Fatalf("revoked key turned on again:\n%s", rfs.log())
+		}
+	}
+	// The next pass (another run) drops it and undoes nothing.
+	svc2 := &Service{Store: st, Accounts: accts, Endpoint: rfs.URL, Priv: manifestCaller{m: m}}
+	if _, err := svc2.Reconcile(ctx); !errors.Is(err, ErrNeedsAdmin) {
+		t.Fatal(err)
+	}
+	if markerNow(t, svc2) != nil {
+		t.Fatal("old marker kept")
+	}
+	if u, _ := st.User(ctx, a.ID); u == nil || u.Limit != 7<<30 {
+		t.Fatalf("alice's record undone: %+v", u)
+	}
+	if k, _ := st.Keys(ctx, a.ID); len(k) != 1 || rfs.keyStatus("HLKKKKKKKKKKKKKKKKKK") != "off" {
+		t.Fatalf("keys %+v\n%s", k, rfs.log())
+	}
+	// CleanUp ends the wait and takes any marker with it.
+	save(latchNow(t, svc2))
+	if _, err := svc2.CleanUp(ctx, ConfirmCleanUp); err != nil || waitingNow(t, svc2) || markerNow(t, svc2) != nil {
+		t.Fatalf("clean up: %v", err)
+	}
+	if rfs.keyStatus("HLKKKKKKKKKKKKKKKKKK") != "" {
+		t.Fatalf("K not removed:\n%s", rfs.log())
+	}
+}
+
+// Low finding of earlier reviews: A's directory object loses the name to
+// B and comes back (AD's Recycle Bin keeps its objectGUID). Recording an
+// anchor removes only the tombstone naming that anchor, so A isn't kept
+// from S3 for good, while B (and A while B holds the row) never match the
+// other's manifest entries.
+func TestReturningObjectTombstones(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "h.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	us := &auth.Users{DB: db}
+	row, _ := us.Create(ctx, auth.NewUser{Username: "alice", Role: auth.RoleUser, Password: "correct horse battery a"})
+	st := &Store{DB: db}
+	entry := func(anchor string) s3.ManifestUser {
+		return s3.ManifestUser{ID: row.ID, Principal: `HOME\alice`, Domain: true, Anchor: anchor}
+	}
+	acct := func(anchor string) Account {
+		return Account{ID: row.ID, Principal: `HOME\alice`, Domain: true, Anchor: anchor}
+	}
+	// handOver: the row passes from one object to another, which signs in.
+	handOver := func(from, to string) []string {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, TombstoneSQL, row.ID, from); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, AnchorRecordedSQL, row.ID, to); err != nil {
+			t.Fatal(err)
+		}
+		p, err := st.Purged(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p[row.ID]
+	}
+	// A -> B, B signs in: B has access, never A's entry.
+	purged := handOver("guid-a", "guid-b")
+	if len(purged) != 1 || purged[0] != "guid-a" || PurgedPending("guid-b", purged) {
+		t.Fatalf("A->B: %v", purged)
+	}
+	if sameIdentity(acct("guid-b"), entry("guid-a"), purged) || !sameIdentity(acct("guid-b"), entry("guid-b"), purged) {
+		t.Fatal("A->B: identity")
+	}
+	// B -> A (A came back with its objectGUID): A has access again and its
+	// own entry matches; B's never does.
+	purged = handOver("guid-b", "GUID-A")
+	if len(purged) != 1 || purged[0] != "guid-b" || PurgedPending("guid-a", purged) {
+		t.Fatalf("A->B->A: %v", purged)
+	}
+	if !sameIdentity(acct("guid-a"), entry("guid-a"), purged) || sameIdentity(acct("guid-a"), entry("guid-b"), purged) {
+		t.Fatal("A->B->A: identity")
+	}
+	// Before anyone signs in after a hand-over, the row stays pending.
+	if _, err := db.ExecContext(ctx, TombstoneSQL, row.ID, "guid-a"); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := st.Purged(ctx)
+	if !PurgedPending("guid-a", p[row.ID]) || sameIdentity(acct("guid-a"), entry("guid-a"), p[row.ID]) {
+		t.Fatal("non-interactive replace: not pending")
+	}
+	// An empty anchor never removes the tombstone of a row without one.
+	if _, err := db.ExecContext(ctx, TombstoneSQL, row.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, AnchorRecordedSQL, row.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := st.Purged(ctx); len(p[row.ID]) != 3 {
+		t.Fatalf("tombstones: %v", p[row.ID])
 	}
 }
