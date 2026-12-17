@@ -1399,6 +1399,14 @@ func (s *Service) reconcileLocked(ctx context.Context) (*ReconcileResult, bool, 
 		// that failed) doesn't latch (review of #69, M2).
 		att := &Attention{Waiting: waiting || (u.any() && (len(rows) == 0 || guard != nil)), Reason: reason, Unknown: unknown, StrayKeys: countKeys(u.strays), CheckedAt: s.now().UTC(),
 			Restorable: []RestorableAccount{}}
+		if att.Waiting {
+			// The same wait keeps its latch; a new one gets a new latch.
+			if prev != nil && prev.Waiting && prev.Latch != "" {
+				att.Latch = prev.Latch
+			} else {
+				att.Latch = newLatch()
+			}
+		}
 		if err := s.setAttentionLocked(ctx, att); err != nil {
 			res.Errors = append(res.Errors, "keeping the administrator's decision pending: "+err.Error())
 		}
@@ -1530,6 +1538,11 @@ type Attention struct {
 	CheckedAt time.Time `json:"checkedAt"`
 	// planAt is when Restorable was worked out.
 	planAt time.Time
+	// Latch names this wait: a random value chosen when the wait latches
+	// and kept until it ends. A restore's marker records it, so a marker
+	// from an earlier wait is never used or undone in a later one. Kept in
+	// the database only, never served.
+	Latch string `json:"latch,omitempty"`
 }
 
 func noAttention() Attention {
@@ -1583,6 +1596,7 @@ func (s *Service) setAttentionLocked(ctx context.Context, a *Attention) error {
 	nv := noAttention()
 	if a != nil {
 		nv = *a
+		nv.Latch = ""
 		if nv.Unknown == nil {
 			nv.Unknown = []string{}
 		}
@@ -1651,6 +1665,7 @@ func (s *Service) Attention(ctx context.Context) (*Attention, error) {
 		return empty(), nil
 	}
 	out := *att
+	out.Latch = ""
 	if out.Unknown == nil {
 		out.Unknown = []string{}
 	}
@@ -1842,8 +1857,18 @@ func (s *Service) RestoreAccounts(ctx context.Context, confirm, digest string) (
 	if err != nil {
 		return nil, err
 	}
-	if !empty && !waiting {
-		return nil, s3.Invalid("HardlineOS already has S3 records; accounts and keys are only restored from the storage onto a server that has none")
+	if !waiting {
+		// Only an administrator's answer to a wait (a pass that hasn't
+		// looked yet has nothing to answer); every marker is then bound to
+		// that wait's latch.
+		if !empty {
+			return nil, s3.Invalid("HardlineOS already has S3 records; accounts and keys are only restored from the storage onto a server that has none")
+		}
+		return nil, s3.Invalid("S3 storage isn't waiting for an administrator's decision; look again in Control Panel › S3 Storage after its next check")
+	}
+	latch, err := s.latchLocked(ctx)
+	if err != nil {
+		return nil, err
 	}
 	root, err := s.root(ctx)
 	if err != nil {
@@ -1865,6 +1890,7 @@ func (s *Service) RestoreAccounts(ctx context.Context, confirm, digest string) (
 		return nil, s3.Invalid("the storage's record names no account that can be restored here")
 	}
 	mk := markerFor(plan, digest, s.runID())
+	mk.Latch = latch
 	if !empty {
 		// Records while waiting: only what an interrupted restore of this
 		// same plan provably left (its marker, written before the first
@@ -1921,12 +1947,11 @@ func (s *Service) RestoreAccounts(ctx context.Context, confirm, digest string) (
 		}
 		return nil, fmt.Errorf("restoring S3 accounts failed and nothing was kept, try again: %w", err)
 	}
-	if err := s.saveMarkerLocked(ctx, nil); err != nil {
-		return out, err
-	}
-	// The administrator decided: the next pass removes what's left.
-	if err := s.setAttentionLocked(ctx, nil); err != nil {
-		return out, err
+	// The administrator decided: the next pass removes what's left. The
+	// marker and the wait end together (one transaction), so a marker never
+	// outlives its wait and a later run never undoes live records.
+	if err := s.endWaitLocked(ctx); err != nil {
+		return out, fmt.Errorf("the accounts were restored but the wait couldn't be ended (try again to finish): %w", err)
 	}
 	return out, nil
 }
@@ -1937,10 +1962,14 @@ func (s *Service) RestoreAccounts(ctx context.Context, confirm, digest string) (
 // undo (after a failure, or at the first pass of a later run) removes only
 // what it lists.
 type restoreMarker struct {
-	Run    string           `json:"run"`
-	Digest string           `json:"digest"`
-	Users  []markerUser     `json:"users"`
-	Keys   []s3.ManifestKey `json:"keys"`
+	Run    string `json:"run"`
+	Digest string `json:"digest"`
+	// Latch is the wait's latch when the marker was written: the marker
+	// belongs to that wait only (a marker without one, or from an earlier
+	// wait, is never used to finish or undo anything).
+	Latch string           `json:"latch"`
+	Users []markerUser     `json:"users"`
+	Keys  []s3.ManifestKey `json:"keys"`
 }
 
 type markerUser struct {
@@ -2006,12 +2035,18 @@ func sameExpiry(a, b *time.Time) bool {
 // plan exists, the wait is latched, and every account and key record is
 // one the marker lists (key names and expiry included).
 func (s *Service) interruptedLocked(ctx context.Context, plan []restorePlan, digest string) (bool, error) {
-	if waiting, err := s.waitingLocked(ctx); err != nil || !waiting {
+	att, err := s.attentionLocked(ctx)
+	if err != nil || att == nil || !att.Waiting || att.Latch == "" {
 		return false, err
 	}
 	mk, err := s.markerLocked(ctx)
 	if err != nil || mk == nil || mk.Digest != digest || planDigest(plan) != digest {
 		return false, err
+	}
+	// Only a marker written during this wait (an older one is left from a
+	// restore that finished, whatever happened since).
+	if mk.Latch != att.Latch {
+		return false, nil
 	}
 	want := markerFor(plan, digest, "")
 	if !sameMarkerSets(mk, want) {
@@ -2107,14 +2142,73 @@ func (s *Service) undoMarkerLocked(ctx context.Context, root *s3.Client, mk *res
 }
 
 // undoStaleMarkerLocked undoes a restore of accounts a previous run of
-// hardyd didn't finish (its marker is from another run).
+// hardyd didn't finish (its marker is from another run), only while the
+// wait it was written in is still latched. A marker with no wait, or from
+// an earlier wait (without a latch, or another one), belongs to a restore
+// that ended: its records are live, so the marker is only dropped.
 func (s *Service) undoStaleMarkerLocked(ctx context.Context, root *s3.Client) error {
 	mk, err := s.markerLocked(ctx)
 	if err != nil || mk == nil || mk.Run == s.runID() {
 		return err
 	}
+	att, err := s.attentionLocked(ctx)
+	if err != nil {
+		return err
+	}
+	if att == nil || !att.Waiting || att.Latch == "" || mk.Latch != att.Latch {
+		s.log().Warn("s3: dropping a restore-of-accounts marker from a wait that ended; nothing undone")
+		return s.saveMarkerLocked(ctx, nil)
+	}
 	s.log().Warn("s3: undoing a restore of accounts that a previous run didn't finish")
 	return s.undoMarkerLocked(ctx, root, mk)
+}
+
+// newLatch names a new wait.
+func newLatch() string { return s3.RandomAlnum(24, false) }
+
+// latchLocked returns the current wait's latch, giving a wait recorded
+// without one (by an earlier version) one now. Only while waiting.
+func (s *Service) latchLocked(ctx context.Context) (string, error) {
+	att, err := s.attentionLocked(ctx)
+	if err != nil {
+		return "", err
+	}
+	if att == nil || !att.Waiting {
+		return "", errors.New("S3 storage isn't waiting for an administrator's decision")
+	}
+	if att.Latch != "" {
+		return att.Latch, nil
+	}
+	a := *att
+	a.Latch = newLatch()
+	if err := s.setAttentionLocked(ctx, &a); err != nil {
+		return "", err
+	}
+	return a.Latch, nil
+}
+
+// endWaitLocked ends the wait and drops any restore marker in one
+// transaction (an administrator's decision: RestoreAccounts, Dismiss,
+// CleanUp), so neither outlives the other.
+func (s *Service) endWaitLocked(ctx context.Context) error {
+	tx, err := s.Store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, k := range []string{SettingAttention, SettingRestoreMarker} {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES (?, '', ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, k, store.Now()); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.attention, s.attLoaded = nil, true
+	nv := noAttention()
+	s.attView.Store(&nv)
+	return nil
 }
 
 // ConfirmDismiss ends a wait that has nothing left to decide.
@@ -2140,7 +2234,8 @@ func (s *Service) Dismiss(ctx context.Context, confirm string) error {
 	if waiting, err := s.waitingLocked(ctx); err != nil {
 		return err
 	} else if !waiting {
-		return nil
+		// Nothing waits; a marker left over has no wait to belong to.
+		return s.saveMarkerLocked(ctx, nil)
 	}
 	root, err := s.root(ctx)
 	if err != nil {
@@ -2167,7 +2262,7 @@ func (s *Service) Dismiss(ctx context.Context, confirm string) error {
 	if u.any() {
 		return ErrStillUnknown
 	}
-	return s.setAttentionLocked(ctx, nil)
+	return s.endWaitLocked(ctx)
 }
 
 // CleanUp deletes RustFS's IAM users and access keys hardyd has no
@@ -2210,7 +2305,7 @@ func (s *Service) CleanUp(ctx context.Context, confirm string) (*ReconcileResult
 	s.removeLocked(ctx, root, u, res)
 	if len(res.Errors) == 0 {
 		// The administrator decided; a failed removal keeps the wait.
-		if err := s.setAttentionLocked(ctx, nil); err != nil {
+		if err := s.endWaitLocked(ctx); err != nil {
 			return res, err
 		}
 	}

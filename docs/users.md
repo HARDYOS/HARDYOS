@@ -64,7 +64,9 @@ To stop an approved account before its first sign-in, delete it or turn it
 off in Domain › Users; turning it off with samba-tool has no effect at that
 point. (The account is already off, so Domain › Users shows **Keep off** for
 it.) Setting its password, turning it on or off, or deleting it there ends
-the waiting request before the change is made.
+the waiting request before the change is made. If you do that while the
+account is still being set up, its step says it was made and is as you set
+it, rather than "off until two-factor sign-in is set up".
 
 If a step fails (for example the mail server was busy), the request shows
 which and why. **Run again** finishes what's left; nothing done is done

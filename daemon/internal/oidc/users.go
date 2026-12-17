@@ -122,6 +122,14 @@ func (p *Provider) CheckAnchor(ctx context.Context, u *auth.User, anchor string,
 	case err != nil && !errors.Is(err, sql.ErrNoRows):
 		return err
 	case err == nil && curGUID == anchor:
+		if interactive {
+			// A non-interactive replace keeps the predecessor's anchor
+			// recorded; when that same object signs in again (it came back
+			// before anyone else signed in), its tombstone goes as below.
+			if _, err := db.ExecContext(ctx, `DELETE FROM s3_purged WHERE user_id = ? AND lower(from_anchor) = lower(?) AND from_anchor != ''`, u.ID, anchor); err != nil {
+				return err
+			}
+		}
 		p.anchorConfirmed(u.ID)
 		return nil
 	}
@@ -182,6 +190,14 @@ func (p *Provider) CheckAnchor(ctx context.Context, u *auth.User, anchor string,
 		}
 		// A row of a forgotten-and-recreated users row with this GUID goes.
 		if _, err := q.ExecContext(ctx, `DELETE FROM oidc_subjects WHERE sub = ? OR user_id = ?`, anchor, u.ID); err != nil {
+			return err
+		}
+		// This object holds the row again (an account that came back with
+		// its objectGUID, e.g. from AD's Recycle Bin, after the name was
+		// someone else's): the tombstone naming it as a predecessor goes, so
+		// the row isn't kept from S3 for good. The other tombstones stay, so
+		// the people in between never match (as manage.AnchorRecordedSQL).
+		if _, err := q.ExecContext(ctx, `DELETE FROM s3_purged WHERE user_id = ? AND lower(from_anchor) = lower(?) AND from_anchor != ''`, u.ID, anchor); err != nil {
 			return err
 		}
 		_, err := q.ExecContext(ctx, `INSERT INTO oidc_subjects (user_id, sub, guid) VALUES (?, ?, ?)`, u.ID, anchor, anchor)

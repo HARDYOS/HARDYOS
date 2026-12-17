@@ -16,6 +16,15 @@ DEFAULT_IMAGE=debian:trixie
 MIRROR_IMAGE=public.ecr.aws/docker/library/debian:trixie
 IMAGE=${IMAGE:-$DEFAULT_IMAGE}
 
+# An image reference never starts with "-": refuse one that would be read
+# as an option by docker.
+case $IMAGE in
+  -*|*[[:space:]]*)
+    echo "IMAGE must be an image reference (got \"$IMAGE\")." >&2
+    exit 1
+    ;;
+esac
+
 if ! command -v docker >/dev/null; then
   echo "Docker is required. In WSL2, install Docker Desktop with WSL integration or Docker Engine." >&2
   exit 1
@@ -49,7 +58,20 @@ if ! pull_image "$IMAGE"; then
     exit 1
   fi
 fi
-echo "Build image: $IMAGE ($(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE" 2>/dev/null || echo 'local'))"
+# Resolve the image once and build with exactly what is logged: its ID
+# (sha256 of its configuration) names one local image, whatever the tag
+# points at later. The registry digest is logged too when there is one (a
+# locally built or loaded image has none).
+IMAGE_ID=$(docker image inspect --format '{{.Id}}' "$IMAGE")
+case $IMAGE_ID in
+  sha256:[0-9a-f]*) ;;
+  *)
+    echo "Couldn't read the ID of the build image $IMAGE." >&2
+    exit 1
+    ;;
+esac
+REPO_DIGEST=$(docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{end}}' "$IMAGE" 2>/dev/null || true)
+echo "Build image: $IMAGE (${REPO_DIGEST:-no registry digest, local image}; id $IMAGE_ID)"
 
 mkdir -p "$ROOT/dist"
 echo "Building HardlineOS $VERSION ISO in $IMAGE (this takes 15-40 minutes)..."
@@ -57,4 +79,4 @@ docker run --rm --privileged \
   -e VERSION="$VERSION" \
   -v "$ROOT:/src" \
   -v hardyos-live-build:/build \
-  "$IMAGE" bash /src/os/build-in-container.sh
+  "$IMAGE_ID" bash /src/os/build-in-container.sh

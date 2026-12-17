@@ -438,6 +438,12 @@ func (p *Provisioner) domainAccount(ctx context.Context, req *Request, _ Step) S
 			return failed(StepAccount, err)
 		}
 	}
+	if hash == "" && !hasClaim {
+		// An administrator acted in Domain › Users after it was made (which
+		// ended the claim and forgot the hash): it's as they set it, and
+		// this step didn't turn it off.
+		return ok(StepAccount, "domain account "+req.Principal+" made; an administrator changed it in Domain › Users, so it's as they set it")
+	}
 	return ok(StepAccount, "domain account "+req.Principal+", off until two-factor sign-in is set up at the first sign-in with the password asked for")
 }
 
