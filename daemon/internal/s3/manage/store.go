@@ -451,6 +451,14 @@ var PurgeSQL = []string{
 const TombstoneSQL = `INSERT INTO s3_purged (user_id, from_anchor, at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 	ON CONFLICT(user_id, from_anchor) DO UPDATE SET at = excluded.at`
 
+// AnchorRecordedSQL runs (in oidc's CheckAnchor transaction) when an
+// anchor ? is recorded for account row ?: a directory object that held the
+// row before, lost it and came back (AD's Recycle Bin keeps the
+// objectGUID) is that row's again, so the tombstone naming it as a
+// predecessor goes. Every other tombstone stays: the people in between
+// never match the row's manifest entries. Arguments: user id, anchor.
+const AnchorRecordedSQL = `DELETE FROM s3_purged WHERE user_id = ? AND lower(from_anchor) = lower(?) AND from_anchor != ''`
+
 // Purged lists account rows that passed to another person, with every
 // predecessor's anchor (s3_purged; "" when none was recorded).
 func (s *Store) Purged(ctx context.Context) (map[int64][]string, error) {

@@ -304,3 +304,67 @@ func TestManagedClientsTakeManyOrNoRedirectURIs(t *testing.T) {
 func itoa(i int) string {
 	return strings.TrimLeft(strings.Repeat("0", 1)+string(rune('0'+i/10))+string(rune('0'+i%10)), "0")
 }
+
+// A's directory object loses the name to B, then comes back with its
+// objectGUID (AD's Recycle Bin). Each interactive sign-in that records an
+// anchor drops only the S3 tombstone naming that anchor: the row isn't
+// kept from S3 for good, and the person in between stays a predecessor.
+func TestReturningObjectDropsItsOwnTombstone(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	const bGUID = "99999999-8888-7777-6666-555555555555"
+	e.domain.add("alice", "pw", aliceGUID)
+	_, f := confidentialClient(e, ClientSpec{})
+	if e.browser().login(f, "alice", "pw").Get("code") == "" {
+		t.Fatal("alice")
+	}
+	tombs := func() []string {
+		t.Helper()
+		rows, err := e.db.QueryContext(ctx, `SELECT from_anchor FROM s3_purged ORDER BY from_anchor`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var a string
+			_ = rows.Scan(&a)
+			out = append(out, a)
+		}
+		return out
+	}
+	// A -> B, B signs in.
+	e.domain.add("alice", "pw2", bGUID)
+	if e.browser().login(newFlow(f.clientID, f.secret), "alice", "pw2").Get("code") == "" {
+		t.Fatal("B")
+	}
+	if got := tombs(); len(got) != 1 || got[0] != aliceGUID {
+		t.Fatalf("A->B: %v", got)
+	}
+	// B -> A, A signs in: only B's tombstone is left.
+	e.domain.add("alice", "pw", aliceGUID)
+	if e.browser().login(newFlow(f.clientID, f.secret), "alice", "pw").Get("code") == "" {
+		t.Fatal("A again")
+	}
+	if got := tombs(); len(got) != 1 || got[0] != bGUID {
+		t.Fatalf("A->B->A: %v", got)
+	}
+	u, _ := e.users.GetByName(ctx, `HOME\alice`)
+	if a, _ := e.p.RecordedAnchor(ctx, u.ID); a != aliceGUID {
+		t.Fatalf("anchor %q", a)
+	}
+	// A non-interactive replace keeps A's anchor recorded; when A itself
+	// signs in next, its tombstone goes the same way.
+	if _, err := e.db.ExecContext(ctx, `INSERT INTO s3_purged (user_id, from_anchor, at) VALUES (?, ?, 'x')`, u.ID, aliceGUID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.p.CheckAnchor(ctx, u, aliceGUID, false); err != nil || len(tombs()) != 2 {
+		t.Fatalf("non-interactive: %v %v", err, tombs())
+	}
+	if err := e.p.CheckAnchor(ctx, u, aliceGUID, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := tombs(); len(got) != 1 || got[0] != bGUID {
+		t.Fatalf("after A signed in: %v", got)
+	}
+}

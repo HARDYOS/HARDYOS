@@ -2,6 +2,7 @@ package signup
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/hardyos/hardyos/daemon/internal/auth"
@@ -84,5 +85,19 @@ func TestAdminOverrideRightAfterCreate(t *testing.T) {
 	_, _ = p.Run(ctx, r.ID)
 	if s.HasClaim(ctx, "olga") || dir.setEnabled != 0 {
 		t.Fatalf("claim %t, turned on/off %d times after the administrator's change", s.HasClaim(ctx, "olga"), dir.setEnabled)
+	}
+	// The account step says so, not "off until two-factor sign-in".
+	req, err := s.Get(ctx, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var acct *Step
+	for i := range req.Steps {
+		if req.Steps[i].Name == StepAccount {
+			acct = &req.Steps[i]
+		}
+	}
+	if acct == nil || acct.Status != StepOK || !strings.Contains(acct.Detail, "an administrator changed it in Domain › Users") || strings.Contains(acct.Detail, "off until") {
+		t.Fatalf("account step: %+v", acct)
 	}
 }
